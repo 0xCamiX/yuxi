@@ -1,0 +1,9 @@
+---
+// Thin page: the document shell plus one client-only React screen.
+import AppLayout from '@/layouts/AppLayout.astro'
+import WorkspaceScreen from '@/features/workspace/WorkspaceScreen'
+---
+
+<AppLayout title="Project">
+  <WorkspaceScreen client:only="react" />
+</AppLayout>

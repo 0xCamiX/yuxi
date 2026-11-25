@@ -1,0 +1,33 @@
+---
+// Document shell shared by every page. The inline script applies the saved
+// theme and language before first paint, so there is no flash on navigation.
+import '@/styles/globals.css'
+
+interface Props {
+  title: string
+}
+const { title } = Astro.props
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>{title} · Yuxi</title>
+    <script is:inline>
+      ;(() => {
+        try {
+          const theme = localStorage.getItem('yuxi.theme') || 'system'
+          const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+          document.documentElement.classList.toggle('dark', dark)
+          document.documentElement.lang = localStorage.getItem('yuxi.locale') || (navigator.language.startsWith('es') ? 'es' : 'en')
+        } catch {}
+      })()
+    </script>
+  </head>
+  <body class="antialiased">
+    <slot />
+  </body>
+</html>

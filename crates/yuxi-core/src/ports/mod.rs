@@ -1,0 +1,19 @@
+//! Traits the application needs from the outside world.
+
+pub mod ai;
+pub mod elevation;
+pub mod repository;
+pub mod secrets;
+pub mod weather;
+
+use crate::domain::message::AppResult;
+use crate::domain::settings::{AiSettings, WeatherSettings};
+
+/// Builds the active providers from the settings. The application asks for one
+/// each time it needs it, so a change of settings applies to the next call.
+pub trait ProviderFactory: Send + Sync {
+    /// Gateway for the configured AI mode, authenticated with `credential`.
+    fn ai(&self, settings: &AiSettings, credential: &str) -> AppResult<Box<dyn ai::AiGateway>>;
+    fn weather(&self, settings: &WeatherSettings) -> Box<dyn weather::WeatherProvider>;
+    fn elevation(&self, settings: &WeatherSettings) -> Box<dyn elevation::ElevationProvider>;
+}

@@ -1,0 +1,163 @@
+# Yuxi architecture
+
+Yuxi is a desktop app (Tauri 2) that models a building from site photos and measurements, simulates its natural ventilation with and without wind turbine ventilators, recommends a turbine layout and produces a client report.
+
+Code, identifiers, comments and developer docs are in English. The UI ships in English and Spanish. Business documents for the Colombian customer (`docs/REVISION_DISENO.md`, the original design document) stay in Spanish.
+
+## Principles
+
+1. **The core owns the truth.** All calculation, storage and network calls live in the Rust core. The UI holds no domain logic it cannot re-request.
+2. **The core is locale- and unit-agnostic.** It computes in metric units and returns message *keys* with raw parameters. Translation and unit conversion happen only in the UI.
+3. **One typed boundary.** `src/lib/types.ts` (payloads) and `src/lib/commands.ts` (command map) are the contract. The core serializes exactly those shapes: camelCase fields, snake_case enum values.
+4. **Depend on ports, not vendors.** Claude, the weather service, the keychain and SQLite sit behind traits, so each can be swapped, mocked or offered in more than one flavour.
+5. **Features are vertical slices.** A feature can be added by registering commands in the core and adding a folder in the UI, without editing a central file that knows about everything.
+
+## Core (`crates/yuxi-core`)
+
+```
+src/
+  domain/          Pure types and rules. No I/O, no clock, no globals.
+    building.rs      BuildingModel, geometry, validation -> Vec<Finding>
+    project.rs       Project, Scenario, Proposal, Parameters
+    catalog.rs       TurbineModel (curve, suction), TurbineBase, ACH ranges, material properties
+    climate.rs       Climate, monthly summaries, scenario generation
+    photo.rs         Photo, quality, capture guide
+    message.rs       Message { key, params }, AppError
+    settings.rs      Settings, Branding, Preferences, User, Role
+  engine/          Numerical code. Depends only on domain.
+    physics.rs       Air density, wind profile, pressure coefficients
+    network.rs       Level 1: flow network, mass and energy balance
+    flow_field.rs    Level 2 (simplified): potential flow + temperature transport on voxels
+    recommend.rs     Quantity search, inlet check, louver placement
+    layout/          Strategy pattern: one LayoutStrategy impl per file (ridge, uniform, heat_sources, away_from_inlets)
+    calibration.rs   Field measurements -> correction factor
+  ports/           Traits the application needs from the outside world.
+    ai.rs            AiGateway: send a vision request, test a credential
+    weather.rs       WeatherProvider: hourly series for a coordinate and year
+    elevation.rs     ElevationProvider
+    secrets.rs       SecretStore
+    repository.rs    ProjectRepository, PhotoRepository, ModelRepository, CatalogRepository, UsageRepository, UserRepository, SettingsRepository
+  adapters/        Implementations of the ports.
+    anthropic.rs     AiGateway over the Claude Messages API (BYOK key or managed proxy + licence token)
+    simulated_ai.rs  Recorded responses (feature `simulated-ai`), for tests and the dev bridge
+    open_meteo.rs    WeatherProvider + ElevationProvider
+    nasa_power.rs    WeatherProvider (free for commercial use, coarser grid)
+    keychain.rs      SecretStore over the OS keychain; in-memory variant for tests
+    sqlite/          Repositories over rusqlite, schema migrations, project archive (.yuxi)
+  services/        Use cases that orchestrate domain, engine and ports.
+    reconstruction.rs  Photo analysis + fusion, cost estimate, job progress
+    photo_import.rs    Decode, orient, resize, quality check
+    simulation.rs      Run scenarios, build report data
+    seeding.rs         First-run catalog, admin user, sample project (localized)
+  app/
+    core.rs          Core: holds repositories, providers, session, jobs. `Core::dispatch(name, args)`
+    registry.rs      Command registry: name -> handler + minimum role
+    commands/        One file per feature; each exposes `register(&mut Registry)`
+```
+
+### Patterns
+
+| Pattern | Where | Why |
+| --- | --- | --- |
+| Ports and adapters (hexagonal) | `ports/`, `adapters/` | Swap or add vendors (a second weather source, a managed AI proxy) without touching use cases. Tests run on in-memory adapters. |
+| Command + registry | `app/registry.rs`, `app/commands/*` | Each feature registers its commands with a required role. The dispatcher is a lookup, not a growing `match`. Authorization lives in one place. |
+| Strategy | `engine/layout/`, weather providers, AI modes | A new turbine layout or provider is a new type implementing a trait, selected by a setting. |
+| Repository | `ports/repository.rs`, `adapters/sqlite/` | Storage details stay out of the use cases; a sync backend can later implement the same traits. |
+| Factory | `adapters::providers(settings)` | Builds the active weather provider and AI gateway from settings. |
+| Structured messages | `domain/message.rs` | The core emits `Message { key, params }`; no display text crosses the boundary. |
+| Observer (job progress) | `services/reconstruction.rs` | The reconstruction reports progress through a `ProgressSink` trait that the app implements to persist analyses and update job state. |
+
+### Messages and errors
+
+- A `Message` is `{ key, params }`. Keys are dot-separated and namespaced by origin: `error.*`, `finding.*`, `engine.*`, `recommend.*`, `report.*`, `recon.*`.
+- `AppError` has a `code` (`validation`, `not_found`, `forbidden`, `budget_exceeded`, `network`, `ai`, `storage`, `io`, `internal`), a message key, parameters and an English fallback string.
+- Parameters are raw values in metric units. Templates name the unit so the UI can convert: `{wind:speed_ms}`, `{area:area_m2}`, `{height:length_m}`, `{flow:flow_m3h}`, `{temp:temp_c}`, `{cost:usd}`, `{n}`.
+- The catalogs live in `src/i18n/messages/en.json` and `es.json` (flat `key -> template`). A core test fails if the core can emit a key missing from either file.
+- Text written by Claude (questions, summaries, photo descriptions) is requested in the signed-in user's language.
+
+### Monetization hooks already in the design
+
+- **AI access** is an `AiGateway` port with two modes: `byok` (the customer's own Claude API key, sent straight to Anthropic) and `managed` (requests go to a vendor-run proxy authorised by a licence token, so usage can be metered and billed).
+- **White label**: `Settings.branding` (company identity, logo, accent colour, footer) is applied to every report.
+- A licence/entitlement check would be one more port (`LicenseProvider`) consulted by the command registry before feature-gated commands.
+
+## UI (`src/`)
+
+Astro builds a static multi-page site that Tauri serves. Each page is a thin `.astro` file that mounts one React screen with `client:only="react"`; the screen renders inside the shared `AppShell`. shadcn/ui (Radix + Tailwind CSS v4) provides the primitives.
+
+```
+src/
+  pages/             index (projects), project, catalog, calibration, usage, settings
+  layouts/           AppLayout.astro: document shell, theme bootstrap, fonts
+  styles/            globals.css: Tailwind + design tokens
+  components/
+    ui/              shadcn/ui primitives (owned source)
+    shell/           AppShell, sidebar, command palette, shortcuts dialog, status bar, sign-in, first-launch language
+    fields/          Field, NumberField, QuantityField (unit-aware), etc.
+  features/          One folder per feature: projects, workspace, site, photos, model-editor,
+                     viewer3d, climate, simulation, proposal, report, catalog, calibration, usage, settings
+  lib/
+    types.ts         Payload contract
+    commands.ts      Command map
+    api.ts           call<K>(command, args): Tauri IPC or dev bridge
+    units.ts         Metric <-> user units
+    shortcuts.ts     Shortcut registry
+    save-queue.ts    Debounced saves that flush before navigation
+  i18n/
+    index.ts         useT(), locale state, number/date formatting
+    locales/en|es/   UI strings, one module per feature
+    messages/        Core message catalogs
+  stores/            zustand stores: session, project, catalog
+```
+
+- **State**: the core is the source of truth. Stores cache the last bundle returned by a command; mutations go through a serial queue so the newest read always wins.
+- **i18n**: `useT('namespace')` returns a typed `t(key, params)`. English is the reference; the Spanish dictionary must have the same shape (checked by the compiler).
+- **Units**: `QuantityField` and `useUnits()` convert between the core's metric values and the user's preference.
+- **Keyboard**: every action is reachable from the command palette (Ctrl/Cmd+K); the shortcut registry feeds both the palette and the help dialog (`?`). The registry keeps single keys out of text fields and open overlays, leaves native undo and clipboard keys to the field being typed in, and tries a pending sequence (`g c`) before a single key.
+- **Saving**: form data auto-saves through `useDraft`; organization-wide forms (settings, catalog datasheets) save explicitly and register with `useUnsavedChanges`, so Ctrl/Cmd+S saves them and leaving the page asks first.
+- **First launch**: the shell asks for the language before the first `app_info`, because that call seeds the installation in that language.
+- **Layouts**: project steps use `StepScroll` (forms) or `StepSplit` (viewport plus a resizable inspector) from `features/workspace/layout.tsx`.
+
+## Testing
+
+- `cargo test -p yuxi-core`: engine checks against the hand calculations of the design document, reconstruction against recorded AI responses, storage round trips, the command contract.
+- `npm run typecheck`: the UI against the contract.
+- `npm run e2e`: Playwright drives the built UI against the real core through the dev bridge (`crates/yuxi-dev`) with the simulated AI.
+
+## Glossary (legacy Spanish -> English)
+
+| Spanish | English | Notes |
+| --- | --- | --- |
+| recinto | building / envelope | `BuildingModel.envelope` holds the dimensions |
+| cubierta, cumbrera, alero | roof, ridge, eave | |
+| dos aguas, un agua, arco, plana | gable, mono_pitch, arched, flat | |
+| muro medianero | party wall | |
+| abertura | opening | |
+| ventana, puerta, portón, rejilla, celosía | window, door, gate, louver, lattice | |
+| antepecho | sill height | |
+| anjeo, reja | insect screen, security bars | |
+| cielo raso, entretecho | ceiling, attic | |
+| extractor eólico, garganta, cuello | wind turbine (ventilator), throat, neck | |
+| renovaciones por hora | air changes per hour (ACH) | |
+| efecto chimenea | stack effect | |
+| asesor, ingeniero, administrador | advisor, engineer, admin | |
+| toma (guía de captura) | shot (capture guide) | |
+| tope de costo | AI budget | |
+| escenario de diseño | design scenario | |
+| propuesta | proposal | |
+| fibrocemento, zinc, termoacústica, barro, losa | fiber_cement, metal, insulated_panel, clay_tile, concrete_slab | |
+
+## Core notes
+
+Where the core ended up different from the layout above, and why:
+
+- `domain/ai.rs` (new) holds what `domain/` needed about the AI: models and prices, usage records, the cost estimate and the state of a reconstruction job.
+- `clock.rs` (new, crate root) is the only place that reads the system clock; domain functions take the timestamp as an argument.
+- `Terrain` and `Shelter` live in `domain/project.rs` (the engine reads them from there), and `Measurement` in `domain/catalog.rs`; `engine/calibration.rs` only computes.
+- `engine/layout/scored.rs` is the helper the `heat_sources` and `away_from_inlets` strategies share (best-scored grid points at a minimum spacing). The strategy trait is `engine::layout::Layout`; `LayoutStrategy` is the enum of the contract that selects it.
+- `ports/mod.rs` declares `ProviderFactory` (AI gateway, weather and elevation providers built from `Settings`); `adapters::LiveProviders` is the production factory and `adapters::simulated_ai::SimulatedProviders` the one for tests and the dev bridge.
+- `ports/repository.rs` also declares `ProjectArchive` (the `.yuxi` export/import) and the `Repositories` bundle `adapters::sqlite::open` returns. Simulations and reports are part of `ProjectRepository`; measurements, of `CatalogRepository`.
+- `adapters/sqlite/` is one `SqliteStore` implementing every repository trait, one file per trait. Database `yuxi-v2.db`, project files under `projects/<id>/`. Schema changes are a list of migrations applied by `PRAGMA user_version`.
+- `services/reconstruction.rs` owns the prompts and JSON schemas (`PROMPT_VERSION`); `adapters/anthropic.rs` only transports the request (BYOK or managed).
+- The English message catalog is compiled into the core (`include_str!` of `src/i18n/messages/en.json`) to render the fallback text of errors, so it cannot drift from what the UI shows.
+- First run: the first `app_info { locale }` seeds an empty installation (admin, catalog) in that language. No other command seeds, so until then there is no user to sign in as.

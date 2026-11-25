@@ -1,0 +1,835 @@
+//! Parametric model of the building.
+//!
+//! This is the product's central contract: Claude produces it from the photos,
+//! the advisor corrects it in the editor and the engine consumes it. All lengths
+//! are in metres.
+//!
+//! Local frame (seen from above, Z up):
+//!
+//! ```text
+//!        y = width ┌──────── wall C ────────┐
+//!                  │                        │
+//!           wall D │                        │ wall B
+//!                  │                        │
+//!            y = 0 └──────── wall A ────────┘
+//!                x = 0                x = length
+//! ```
+//!
+//! Wall A is the main facade. Standing outside facing it, wall B is to the
+//! right, C at the back and D to the left. `wall_a_azimuth_deg` is the compass
+//! bearing (degrees clockwise from north) the facade A faces. An opening's
+//! `position_m` is the distance from the wall's left end, seen from outside, to
+//! the centre of the opening.
+
+use super::message::{keys, Message};
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum UseType {
+    Residential,
+    Office,
+    AssemblyWorkshop,
+    Warehouse,
+    Foundry,
+    Kitchen,
+    PollutingWorkshop,
+    WeldingWorkshop,
+    Other,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum WallId {
+    A,
+    B,
+    C,
+    D,
+}
+
+impl WallId {
+    pub const ALL: [WallId; 4] = [WallId::A, WallId::B, WallId::C, WallId::D];
+
+    /// Bearing of the wall's outward normal, given the bearing of facade A.
+    pub fn azimuth(self, wall_a_azimuth_deg: f64) -> f64 {
+        let d = match self {
+            WallId::A => 0.0,
+            WallId::B => -90.0,
+            WallId::C => 180.0,
+            WallId::D => 90.0,
+        };
+        (wall_a_azimuth_deg + d).rem_euclid(360.0)
+    }
+
+    pub fn letter(self) -> &'static str {
+        match self {
+            WallId::A => "A",
+            WallId::B => "B",
+            WallId::C => "C",
+            WallId::D => "D",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RoofShape {
+    Flat,
+    MonoPitch,
+    Gable,
+    Arched,
+}
+
+/// Direction of the ridge: parallel to the length (walls A and C) or to the width.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RidgeAxis {
+    Length,
+    Width,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum RoofMaterial {
+    FiberCement,
+    Metal,
+    Pvc,
+    InsulatedPanel,
+    Polycarbonate,
+    ClayTile,
+    ConcreteSlab,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorTone {
+    Light,
+    Medium,
+    Dark,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WallMaterial {
+    Masonry,
+    Concrete,
+    MetalSheet,
+    Lightweight,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CeilingConnection {
+    /// The ceiling is continuous: a turbine only ventilates the attic.
+    None,
+    /// Grilles in the ceiling connect the room with the attic.
+    Grilles,
+    /// Each turbine has a duct down to the ceiling.
+    Ducts,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OpeningKind {
+    Window,
+    Door,
+    Gate,
+    Louver,
+    Lattice,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DataOrigin {
+    Ai,
+    Advisor,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ExistingVentKind {
+    WindTurbine,
+    RoofOpening,
+    ExhaustFan,
+}
+
+/// Opening fields the AI could not estimate and that hold a typical value. The
+/// missing-data assistant asks for them one by one. Serialized as the name of
+/// the field in the JSON contract.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PendingField {
+    PositionM,
+    WidthM,
+    HeightM,
+    SillHeightM,
+    OpenableFraction,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Envelope {
+    #[serde(rename = "use")]
+    pub use_type: UseType,
+    /// Length of walls A and C.
+    pub length_m: f64,
+    /// Length of walls B and D.
+    pub width_m: f64,
+    pub eave_height_m: f64,
+    pub ridge_height_m: f64,
+    /// Compass bearing wall A faces, in degrees clockwise from north.
+    pub wall_a_azimuth_deg: f64,
+    #[serde(default = "one")]
+    pub confidence: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Ceiling {
+    pub exists: bool,
+    pub height_m: f64,
+    pub connection: CeilingConnection,
+    /// Gross grille area in the ceiling (only with `connection = grilles`).
+    pub grille_area_m2: f64,
+}
+
+impl Default for Ceiling {
+    fn default() -> Self {
+        Ceiling { exists: false, height_m: 0.0, connection: CeilingConnection::None, grille_area_m2: 0.0 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Roof {
+    pub shape: RoofShape,
+    pub ridge_axis: RidgeAxis,
+    pub material: RoofMaterial,
+    pub tone: ColorTone,
+    #[serde(default)]
+    pub insulated: bool,
+    #[serde(default)]
+    pub ceiling: Ceiling,
+    #[serde(default = "one")]
+    pub confidence: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Wall {
+    /// Wall shared with the neighbour: no openings and no wind.
+    pub party_wall: bool,
+    pub material: WallMaterial,
+}
+
+impl Default for Wall {
+    fn default() -> Self {
+        Wall { party_wall: false, material: WallMaterial::Masonry }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Walls {
+    #[serde(rename = "A")]
+    pub a: Wall,
+    #[serde(rename = "B")]
+    pub b: Wall,
+    #[serde(rename = "C")]
+    pub c: Wall,
+    #[serde(rename = "D")]
+    pub d: Wall,
+}
+
+impl Walls {
+    pub fn get(&self, id: WallId) -> &Wall {
+        match id {
+            WallId::A => &self.a,
+            WallId::B => &self.b,
+            WallId::C => &self.c,
+            WallId::D => &self.d,
+        }
+    }
+
+    pub fn get_mut(&mut self, id: WallId) -> &mut Wall {
+        match id {
+            WallId::A => &mut self.a,
+            WallId::B => &mut self.b,
+            WallId::C => &mut self.c,
+            WallId::D => &mut self.d,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Opening {
+    pub id: String,
+    pub kind: OpeningKind,
+    pub wall: WallId,
+    pub position_m: f64,
+    pub width_m: f64,
+    pub height_m: f64,
+    /// Height of the lower edge above the floor.
+    pub sill_height_m: f64,
+    /// Share of the opening that actually lets air through when open (0 to 1).
+    pub openable_fraction: f64,
+    #[serde(default)]
+    pub insect_screen: bool,
+    #[serde(default)]
+    pub security_bars: bool,
+    #[serde(default = "one")]
+    pub confidence: f64,
+    /// Labels of the photos that support this element.
+    #[serde(default)]
+    pub photos: Vec<String>,
+    #[serde(default = "origin_advisor")]
+    pub origin: DataOrigin,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub pending_fields: Vec<PendingField>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatSource {
+    pub id: String,
+    pub description: String,
+    /// Heat the source releases to the air, in kW. `None` until confirmed.
+    pub power_kw: Option<f64>,
+    #[serde(default)]
+    pub x_m: Option<f64>,
+    #[serde(default)]
+    pub y_m: Option<f64>,
+    #[serde(default = "one")]
+    pub confidence: f64,
+    #[serde(default)]
+    pub photos: Vec<String>,
+    #[serde(default = "origin_advisor")]
+    pub origin: DataOrigin,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExistingVentilation {
+    pub id: String,
+    pub kind: ExistingVentKind,
+    pub quantity: u32,
+    #[serde(default)]
+    pub description: String,
+    /// Existing wind turbines: throat diameter.
+    #[serde(default)]
+    pub throat_cm: Option<f64>,
+    /// Roof openings (ventilated ridge, open skylight): free area per unit.
+    #[serde(default)]
+    pub area_m2: Option<f64>,
+    /// Mechanical exhaust fans: flow per unit.
+    #[serde(default)]
+    pub flow_m3h: Option<f64>,
+    #[serde(default = "one")]
+    pub confidence: f64,
+    #[serde(default)]
+    pub photos: Vec<String>,
+    #[serde(default = "origin_advisor")]
+    pub origin: DataOrigin,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub id: String,
+    /// Text written by the AI or the advisor. Empty when `message` is set.
+    pub text: String,
+    /// Critical questions block the simulation until answered.
+    pub critical: bool,
+    #[serde(default)]
+    pub answer: String,
+    #[serde(default)]
+    pub resolved: bool,
+    /// Set for questions the core itself raises, so the UI can translate them.
+    #[serde(default)]
+    pub message: Option<Message>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildingModel {
+    pub envelope: Envelope,
+    pub roof: Roof,
+    #[serde(default)]
+    pub walls: Walls,
+    #[serde(default)]
+    pub openings: Vec<Opening>,
+    #[serde(default)]
+    pub heat_sources: Vec<HeatSource>,
+    #[serde(default)]
+    pub existing_ventilation: Vec<ExistingVentilation>,
+    #[serde(default)]
+    pub questions: Vec<Question>,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn origin_advisor() -> DataOrigin {
+    DataOrigin::Advisor
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    /// Blocks the simulation.
+    Error,
+    /// Only informs.
+    Warning,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Finding {
+    pub severity: Severity,
+    /// `envelope`, `roof`, `openings`, `questions`, or the id of the affected element.
+    pub element: String,
+    pub message: Message,
+}
+
+impl Finding {
+    fn error(element: &str, message: Message) -> Self {
+        Finding { severity: Severity::Error, element: element.into(), message }
+    }
+
+    fn warning(element: &str, message: Message) -> Self {
+        Finding { severity: Severity::Warning, element: element.into(), message }
+    }
+
+    pub fn is_error(&self) -> bool {
+        self.severity == Severity::Error
+    }
+}
+
+/// Where a model version came from.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelOrigin {
+    Ai,
+    Manual,
+    Base,
+    Sample,
+    Imported,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelVersion {
+    pub version: i64,
+    pub origin: ModelOrigin,
+    pub note: String,
+    pub author: String,
+    pub created_at: String,
+}
+
+/// Confidence below which an AI value is highlighted for review.
+pub const CONFIDENCE_THRESHOLD: f64 = 0.6;
+
+impl BuildingModel {
+    /// Empty shell from the advisor's measurements: the starting point when
+    /// working without AI.
+    pub fn base(use_type: UseType, length_m: f64, width_m: f64, eave_height_m: f64) -> Self {
+        let span = width_m.min(length_m);
+        BuildingModel {
+            envelope: Envelope {
+                use_type,
+                length_m,
+                width_m,
+                eave_height_m,
+                // Starting pitch of 20 %, usual for corrugated sheets.
+                ridge_height_m: round_to(eave_height_m + 0.10 * span, 2),
+                wall_a_azimuth_deg: 180.0,
+                confidence: 1.0,
+            },
+            roof: Roof {
+                shape: RoofShape::Gable,
+                ridge_axis: if length_m >= width_m { RidgeAxis::Length } else { RidgeAxis::Width },
+                material: RoofMaterial::FiberCement,
+                tone: ColorTone::Medium,
+                insulated: false,
+                ceiling: Ceiling::default(),
+                confidence: 1.0,
+            },
+            walls: Walls::default(),
+            openings: vec![],
+            heat_sources: vec![],
+            existing_ventilation: vec![],
+            questions: vec![],
+        }
+    }
+
+    pub fn wall_length(&self, wall: WallId) -> f64 {
+        match wall {
+            WallId::A | WallId::C => self.envelope.length_m,
+            WallId::B | WallId::D => self.envelope.width_m,
+        }
+    }
+
+    /// Span the roof covers (perpendicular to the ridge) and length of the ridge.
+    pub fn span_and_ridge(&self) -> (f64, f64) {
+        match self.roof.ridge_axis {
+            RidgeAxis::Length => (self.envelope.width_m, self.envelope.length_m),
+            RidgeAxis::Width => (self.envelope.length_m, self.envelope.width_m),
+        }
+    }
+
+    fn rise(&self) -> f64 {
+        match self.roof.shape {
+            RoofShape::Flat => 0.0,
+            _ => (self.envelope.ridge_height_m - self.envelope.eave_height_m).max(0.0),
+        }
+    }
+
+    /// Height of the roof above the plan point (x, y).
+    pub fn roof_height_at(&self, x: f64, y: f64) -> f64 {
+        let (span, _) = self.span_and_ridge();
+        let s = match self.roof.ridge_axis {
+            RidgeAxis::Length => y,
+            RidgeAxis::Width => x,
+        };
+        let t = if span > 0.0 { (s / span).clamp(0.0, 1.0) } else { 0.5 };
+        let f = match self.roof.shape {
+            RoofShape::Flat => 0.0,
+            RoofShape::MonoPitch => t,
+            RoofShape::Gable => 1.0 - (2.0 * t - 1.0).abs(),
+            RoofShape::Arched => 1.0 - (2.0 * t - 1.0).powi(2),
+        };
+        self.envelope.eave_height_m + self.rise() * f
+    }
+
+    /// Highest point of the roof.
+    pub fn max_height(&self) -> f64 {
+        self.envelope.eave_height_m + self.rise()
+    }
+
+    /// Height of the wall under the roof at position `pos` along the wall.
+    pub fn wall_height_at(&self, wall: WallId, pos: f64) -> f64 {
+        let (x, y) = self.point_on_wall(wall, pos);
+        self.roof_height_at(x, y)
+    }
+
+    /// Plan coordinates of the point `pos` metres from the wall's left end,
+    /// seen from outside.
+    pub fn point_on_wall(&self, wall: WallId, pos: f64) -> (f64, f64) {
+        let (l, w) = (self.envelope.length_m, self.envelope.width_m);
+        match wall {
+            WallId::A => (pos, 0.0),
+            WallId::B => (l, pos),
+            WallId::C => (l - pos, w),
+            WallId::D => (0.0, w - pos),
+        }
+    }
+
+    pub fn floor_area(&self) -> f64 {
+        self.envelope.length_m * self.envelope.width_m
+    }
+
+    /// Total volume under the roof.
+    pub fn total_volume(&self) -> f64 {
+        let k = match self.roof.shape {
+            RoofShape::Flat => 0.0,
+            RoofShape::MonoPitch | RoofShape::Gable => 0.5,
+            RoofShape::Arched => 2.0 / 3.0,
+        };
+        self.floor_area() * (self.envelope.eave_height_m + k * self.rise())
+    }
+
+    /// Volume people occupy: up to the ceiling if there is one.
+    pub fn occupied_volume(&self) -> f64 {
+        let c = &self.roof.ceiling;
+        if c.exists && c.height_m > 0.0 {
+            self.floor_area() * c.height_m.min(self.envelope.eave_height_m)
+        } else {
+            self.total_volume()
+        }
+    }
+
+    pub fn roof_area(&self) -> f64 {
+        let (span, ridge) = self.span_and_ridge();
+        let dh = self.rise();
+        match self.roof.shape {
+            RoofShape::Flat => span * ridge,
+            RoofShape::MonoPitch => ridge * (span * span + dh * dh).sqrt(),
+            RoofShape::Gable => 2.0 * ridge * ((span / 2.0).powi(2) + dh * dh).sqrt(),
+            RoofShape::Arched => {
+                // Length of the parabola by numerical integration.
+                let n = 64;
+                let mut length = 0.0;
+                let mut previous = 0.0;
+                for i in 1..=n {
+                    let t = i as f64 / n as f64;
+                    let z = dh * (1.0 - (2.0 * t - 1.0).powi(2));
+                    length += ((span / n as f64).powi(2) + (z - previous).powi(2)).sqrt();
+                    previous = z;
+                }
+                ridge * length
+            }
+        }
+    }
+
+    /// Representative pitch of the roof, in degrees.
+    pub fn pitch_deg(&self) -> f64 {
+        let (span, _) = self.span_and_ridge();
+        let dh = self.rise();
+        if span <= 0.0 {
+            return 0.0;
+        }
+        match self.roof.shape {
+            RoofShape::Flat => 0.0,
+            RoofShape::MonoPitch => (dh / span).atan().to_degrees(),
+            RoofShape::Gable | RoofShape::Arched => (dh / (span / 2.0)).atan().to_degrees(),
+        }
+    }
+
+    /// Mean height of the wall, including the gable if the roof rises over it.
+    pub fn mean_wall_height(&self, id: WallId) -> f64 {
+        let length = self.wall_length(id);
+        let n = 16;
+        (0..n).map(|i| self.wall_height_at(id, length * (i as f64 + 0.5) / n as f64)).sum::<f64>() / n as f64
+    }
+
+    /// Area of walls exposed to the outside (no party walls, openings removed).
+    pub fn exterior_wall_area(&self) -> f64 {
+        let area: f64 = WallId::ALL
+            .into_iter()
+            .filter(|id| !self.walls.get(*id).party_wall)
+            .map(|id| self.wall_length(id) * self.mean_wall_height(id))
+            .sum();
+        let openings: f64 = self.openings.iter().map(|o| o.width_m * o.height_m).sum();
+        (area - openings).max(0.0)
+    }
+
+    pub fn open_critical_questions(&self) -> usize {
+        self.questions.iter().filter(|q| q.critical && !q.resolved).count()
+    }
+
+    /// Deterministic geometric validation (step 5 of the reconstruction process).
+    pub fn validate(&self) -> Vec<Finding> {
+        let mut f = vec![];
+        let e = &self.envelope;
+        for (key, v) in [
+            (keys::FINDING_ENVELOPE_LENGTH_NOT_POSITIVE, e.length_m),
+            (keys::FINDING_ENVELOPE_WIDTH_NOT_POSITIVE, e.width_m),
+            (keys::FINDING_ENVELOPE_EAVE_HEIGHT_NOT_POSITIVE, e.eave_height_m),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                f.push(Finding::error("envelope", Message::new(key)));
+            }
+        }
+        if e.length_m > 300.0 || e.width_m > 300.0 {
+            f.push(Finding::warning("envelope", Message::new(keys::FINDING_ENVELOPE_PLAN_DIMENSION_LARGE).with("limit", 300.0)));
+        }
+        if e.eave_height_m > 30.0 {
+            f.push(Finding::warning("envelope", Message::new(keys::FINDING_ENVELOPE_EAVE_HEIGHT_LARGE).with("limit", 30.0)));
+        }
+        if self.roof.shape != RoofShape::Flat && e.ridge_height_m < e.eave_height_m {
+            f.push(Finding::error("roof", Message::new(keys::FINDING_ROOF_RIDGE_BELOW_EAVE)));
+        }
+        if self.pitch_deg() > 60.0 {
+            f.push(Finding::warning("roof", Message::new(keys::FINDING_ROOF_PITCH_STEEP).with("limit", 60)));
+        }
+        if !(0.0..360.0).contains(&e.wall_a_azimuth_deg) {
+            f.push(Finding::error("envelope", Message::new(keys::FINDING_ENVELOPE_AZIMUTH_OUT_OF_RANGE)));
+        }
+        let c = &self.roof.ceiling;
+        if c.exists {
+            if c.height_m <= 0.0 || c.height_m > e.eave_height_m + 1e-6 {
+                f.push(Finding::error("roof", Message::new(keys::FINDING_ROOF_CEILING_HEIGHT_OUT_OF_RANGE)));
+            }
+            if c.connection == CeilingConnection::Grilles && c.grille_area_m2 <= 0.0 {
+                f.push(Finding::error("roof", Message::new(keys::FINDING_ROOF_CEILING_GRILLE_AREA_MISSING)));
+            }
+            if c.connection == CeilingConnection::None {
+                f.push(Finding::warning("roof", Message::new(keys::FINDING_ROOF_CEILING_SEALED)));
+            }
+        }
+
+        let mut ids = std::collections::HashSet::new();
+        for o in &self.openings {
+            let el = o.id.as_str();
+            if !ids.insert(el) {
+                f.push(Finding::error(el, Message::new(keys::FINDING_OPENING_DUPLICATE_ID)));
+            }
+            if !(o.width_m > 0.0 && o.height_m > 0.0) {
+                f.push(Finding::error(el, Message::new(keys::FINDING_OPENING_SIZE_NOT_POSITIVE)));
+                continue;
+            }
+            if self.walls.get(o.wall).party_wall {
+                f.push(Finding::error(el, Message::new(keys::FINDING_OPENING_ON_PARTY_WALL).with("wall", o.wall.letter())));
+            }
+            let length = self.wall_length(o.wall);
+            if o.position_m - o.width_m / 2.0 < -0.01 || o.position_m + o.width_m / 2.0 > length + 0.01 {
+                f.push(Finding::error(el, Message::new(keys::FINDING_OPENING_OUTSIDE_WALL).with("wall", o.wall.letter()).with("wallLength", length)));
+            }
+            if o.sill_height_m < 0.0 {
+                f.push(Finding::error(el, Message::new(keys::FINDING_OPENING_SILL_NEGATIVE)));
+            }
+            let limit = if c.exists { c.height_m } else { self.wall_height_at(o.wall, o.position_m.clamp(0.0, length)) };
+            if o.sill_height_m + o.height_m > limit + 0.05 {
+                f.push(Finding::error(el, Message::new(keys::FINDING_OPENING_TOO_TALL).with("top", o.sill_height_m + o.height_m).with("limit", limit)));
+            }
+            if !(0.0..=1.0).contains(&o.openable_fraction) {
+                f.push(Finding::error(el, Message::new(keys::FINDING_OPENING_OPENABLE_FRACTION_OUT_OF_RANGE)));
+            }
+            if o.confidence < CONFIDENCE_THRESHOLD && o.origin == DataOrigin::Ai {
+                f.push(Finding::warning(el, Message::new(keys::FINDING_OPENING_LOW_CONFIDENCE)));
+            }
+        }
+        // Overlaps between openings on the same wall.
+        for (i, a) in self.openings.iter().enumerate() {
+            for b in self.openings.iter().skip(i + 1) {
+                if a.wall != b.wall {
+                    continue;
+                }
+                let overlap_h = (a.position_m - b.position_m).abs() < (a.width_m + b.width_m) / 2.0 - 0.01;
+                let overlap_v = a.sill_height_m < b.sill_height_m + b.height_m - 0.01 && b.sill_height_m < a.sill_height_m + a.height_m - 0.01;
+                if overlap_h && overlap_v {
+                    f.push(Finding::warning(&a.id, Message::new(keys::FINDING_OPENING_OVERLAP).with("other", b.id.as_str()).with("wall", a.wall.letter())));
+                }
+            }
+        }
+
+        for h in &self.heat_sources {
+            match h.power_kw {
+                None => f.push(Finding::warning(&h.id, Message::new(keys::FINDING_HEAT_SOURCE_POWER_MISSING).with("description", h.description.as_str()))),
+                Some(p) if p < 0.0 => f.push(Finding::error(&h.id, Message::new(keys::FINDING_HEAT_SOURCE_POWER_NEGATIVE))),
+                _ => {}
+            }
+            if let (Some(x), Some(y)) = (h.x_m, h.y_m) {
+                if x < 0.0 || x > e.length_m || y < 0.0 || y > e.width_m {
+                    f.push(Finding::warning(&h.id, Message::new(keys::FINDING_HEAT_SOURCE_OUTSIDE_PLAN)));
+                }
+            }
+        }
+        for v in &self.existing_ventilation {
+            let missing = match v.kind {
+                ExistingVentKind::WindTurbine => v.throat_cm.map_or(true, |d| d <= 0.0),
+                ExistingVentKind::RoofOpening => v.area_m2.map_or(true, |a| a <= 0.0),
+                ExistingVentKind::ExhaustFan => v.flow_m3h.map_or(true, |q| q <= 0.0),
+            };
+            if missing {
+                f.push(Finding::warning(&v.id, Message::new(keys::FINDING_EXISTING_SIZE_MISSING)));
+            }
+        }
+        if self.openings.iter().filter(|o| o.openable_fraction > 0.0).count() == 0 {
+            f.push(Finding::warning("openings", Message::new(keys::FINDING_OPENINGS_NO_INLETS)));
+        }
+        let open = self.open_critical_questions();
+        if open > 0 {
+            f.push(Finding::error("questions", Message::new(keys::FINDING_QUESTIONS_CRITICAL_OPEN).with("count", open)));
+        }
+        f
+    }
+
+    pub fn has_errors(&self) -> bool {
+        self.validate().iter().any(Finding::is_error)
+    }
+}
+
+pub fn round_to(v: f64, decimals: i32) -> f64 {
+    let f = 10f64.powi(decimals);
+    (v * f).round() / f
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub fn opening(id: &str, kind: OpeningKind, wall: WallId, position_m: f64, width_m: f64, height_m: f64, sill_height_m: f64, openable_fraction: f64) -> Opening {
+        Opening {
+            id: id.into(),
+            kind,
+            wall,
+            position_m,
+            width_m,
+            height_m,
+            sill_height_m,
+            openable_fraction,
+            insect_screen: false,
+            security_bars: false,
+            confidence: 1.0,
+            photos: vec![],
+            origin: DataOrigin::Advisor,
+            note: String::new(),
+            pending_fields: vec![],
+        }
+    }
+
+    /// Warehouse of the design document's example: 30 × 20 m, 6 m to the eave and 8 m to the ridge.
+    pub fn sample_warehouse() -> BuildingModel {
+        let mut m = BuildingModel::base(UseType::Warehouse, 30.0, 20.0, 6.0);
+        m.envelope.ridge_height_m = 8.0;
+        m.openings = vec![
+            opening("P1", OpeningKind::Gate, WallId::A, 15.0, 4.0, 4.5, 0.0, 1.0),
+            opening("V1", OpeningKind::Window, WallId::C, 8.0, 2.0, 1.0, 1.5, 0.5),
+            opening("V2", OpeningKind::Window, WallId::C, 22.0, 2.0, 1.0, 1.5, 0.5),
+        ];
+        m
+    }
+
+    #[test]
+    fn volume_of_the_design_example() {
+        // "A 20 × 30 m warehouse with a mean height of 7 m: 4,200 m³."
+        let m = sample_warehouse();
+        assert!((m.total_volume() - 4200.0).abs() < 1e-6);
+        assert!((m.roof_height_at(15.0, 10.0) - 8.0).abs() < 1e-9);
+        assert!((m.roof_height_at(15.0, 0.0) - 6.0).abs() < 1e-9);
+        assert!((m.pitch_deg() - 11.31).abs() < 0.01);
+    }
+
+    #[test]
+    fn walls_go_around_the_plan_in_order() {
+        let m = sample_warehouse();
+        assert_eq!(m.point_on_wall(WallId::A, 5.0), (5.0, 0.0));
+        assert_eq!(m.point_on_wall(WallId::B, 5.0), (30.0, 5.0));
+        assert_eq!(m.point_on_wall(WallId::C, 5.0), (25.0, 20.0));
+        assert_eq!(m.point_on_wall(WallId::D, 5.0), (0.0, 15.0));
+        // Facade A facing south: B faces east, C north, D west.
+        assert_eq!(WallId::B.azimuth(180.0), 90.0);
+        assert_eq!(WallId::C.azimuth(180.0), 0.0);
+        assert_eq!(WallId::D.azimuth(180.0), 270.0);
+    }
+
+    #[test]
+    fn validation_catches_openings_outside_the_wall() {
+        let mut m = sample_warehouse();
+        assert!(!m.has_errors(), "{:?}", m.validate());
+        m.openings[1].position_m = 29.8;
+        assert!(m.validate().iter().any(|f| f.element == "V1" && f.is_error()));
+        m.openings[1].position_m = 8.0;
+        m.openings[1].height_m = 6.0;
+        assert!(m.has_errors());
+        m.openings[1].height_m = 1.0;
+        m.walls.c.party_wall = true;
+        assert!(m.validate().iter().any(|f| f.message.key == keys::FINDING_OPENING_ON_PARTY_WALL && f.message.params["wall"] == "C"));
+    }
+
+    #[test]
+    fn critical_questions_block() {
+        let mut m = sample_warehouse();
+        m.questions.push(Question { id: "Q1".into(), text: "Does the gate stay open?".into(), critical: true, answer: String::new(), resolved: false, message: None });
+        assert!(m.has_errors());
+        m.questions[0].resolved = true;
+        assert!(!m.has_errors());
+    }
+
+    #[test]
+    fn serializes_with_the_contract_names() {
+        let v = serde_json::to_value(sample_warehouse()).unwrap();
+        assert_eq!(v["envelope"]["use"], "warehouse");
+        assert_eq!(v["envelope"]["wallAAzimuthDeg"], 180.0);
+        assert_eq!(v["roof"]["ridgeAxis"], "length");
+        assert_eq!(v["roof"]["material"], "fiber_cement");
+        assert_eq!(v["walls"]["B"]["partyWall"], false);
+        assert_eq!(v["openings"][0]["sillHeightM"], 0.0);
+        assert_eq!(v["openings"][0]["kind"], "gate");
+        assert_eq!(serde_json::to_value(PendingField::SillHeightM).unwrap(), "sillHeightM");
+        assert_eq!(serde_json::to_value(vec![PendingField::PositionM, PendingField::OpenableFraction]).unwrap(), serde_json::json!(["positionM", "openableFraction"]));
+    }
+}

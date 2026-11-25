@@ -1,0 +1,112 @@
+// Controls and legends drawn over the 3D view. Hidden in `bare` mode.
+
+import { HouseIcon, PauseIcon, PersonStandingIcon, PlayIcon, RulerIcon, ScanIcon, SliceIcon, type LucideIcon } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Slider } from '@/components/ui/slider'
+import { IconButton, Tip } from '@/components/fields'
+import { Glass, ViewportOverlay } from '@/features/workspace/layout'
+import { useMessage, useT } from '@/i18n'
+import type { FlowField } from '@/lib/types'
+import { useUnits } from '@/lib/units'
+import { PERSON_HEIGHT_M, type ColorBy } from './contract'
+import { PALETTE_GRADIENT } from './scene/colors'
+import { speedScaleMax, temperatureRange } from './scene/particles'
+
+export interface ViewOptions {
+  /** Opaque roof; off shows the interior through a faint shell. */
+  roof: boolean
+  dimensions: boolean
+  person: boolean
+  /** Section cut, as a share of the width measured from wall A (0 = none). */
+  cut: number
+}
+
+export const DEFAULT_VIEW: ViewOptions = { roof: false, dimensions: true, person: true, cut: 0 }
+export const MAX_CUT = 0.95
+
+function ToggleButton({ icon, label, keys, pressed, onToggle, testId }: { icon: LucideIcon; label: string; keys: string; pressed: boolean; onToggle: () => void; testId: string }) {
+  return <IconButton icon={icon} label={label} keys={keys} side="bottom" variant={pressed ? 'secondary' : 'ghost'} aria-pressed={pressed} onClick={onToggle} data-testid={testId} />
+}
+
+export function ViewerControls({ view, onChange, onFit, particles, paused, onTogglePause }: {
+  view: ViewOptions
+  onChange: (patch: Partial<ViewOptions>) => void
+  onFit: () => void
+  /** A flow field is animating: offers pause. */
+  particles: boolean
+  paused: boolean
+  onTogglePause: () => void
+}) {
+  const t = useT('viewer')
+  const f = useUnits()
+  return (
+    // Top-left: the steps that host the viewer put their own switches top-right.
+    <ViewportOverlay corner="top-left">
+      <Glass>
+        <IconButton icon={ScanIcon} label={t('fit')} keys="f" side="bottom" onClick={onFit} data-testid="viewer-fit" />
+        <ToggleButton icon={HouseIcon} label={t('roof')} keys="r" pressed={view.roof} onToggle={() => onChange({ roof: !view.roof })} testId="viewer-roof" />
+        <ToggleButton icon={RulerIcon} label={t('dimensions')} keys="m" pressed={view.dimensions} onToggle={() => onChange({ dimensions: !view.dimensions })} testId="viewer-dimensions" />
+        <ToggleButton icon={PersonStandingIcon} label={t('person', { height: f.length(PERSON_HEIGHT_M, 2) })} keys="h" pressed={view.person} onToggle={() => onChange({ person: !view.person })} testId="viewer-person" />
+        <Popover>
+          <Tip label={t('cut')} side="bottom">
+            <PopoverTrigger asChild>
+              <Button variant={view.cut > 0 ? 'secondary' : 'ghost'} size="icon-sm" aria-label={t('cut')} data-testid="viewer-cut">
+                <SliceIcon />
+              </Button>
+            </PopoverTrigger>
+          </Tip>
+          <PopoverContent align="start" className="w-64">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-medium">{t('cut')}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{t('cutValue', { percent: f.num(view.cut * 100, 0) })}</span>
+            </div>
+            <Slider aria-label={t('cut')} min={0} max={MAX_CUT} step={0.01} value={[view.cut]} onValueChange={([cut]) => onChange({ cut })} />
+            <p className="text-xs leading-snug text-muted-foreground">{t('cutHint')}</p>
+          </PopoverContent>
+        </Popover>
+        {particles && <IconButton icon={paused ? PlayIcon : PauseIcon} label={paused ? t('resume') : t('pause')} keys="space" side="bottom" aria-pressed={paused} onClick={onTogglePause} data-testid="viewer-pause" />}
+      </Glass>
+    </ViewportOverlay>
+  )
+}
+
+/** Colour scale of the particles and the reminder that the animation is illustrative. */
+export function ViewerLegend({ field, colorBy }: { field: FlowField; colorBy: ColorBy }) {
+  const t = useT('viewer')
+  const f = useUnits()
+  const say = useMessage()
+  const [coolest, hottest] = temperatureRange(field)
+  return (
+    <>
+      <ViewportOverlay corner="bottom-left">
+        <Glass className="flex-col items-stretch gap-1 px-2.5 py-2">
+          {field.notice ? (
+            <span className="max-w-xs font-medium">{say(field.notice)}</span>
+          ) : (
+            <>
+              <span className="font-medium">{colorBy === 'temperature' ? t('legendTemperature') : t('legendSpeed')}</span>
+              <div className="h-2 w-44 rounded-full" style={{ background: PALETTE_GRADIENT }} aria-hidden />
+              <div className="flex justify-between gap-4 text-muted-foreground tabular-nums">
+                {colorBy === 'temperature' ? (
+                  <>
+                    <span>{t('legendFresh', { value: f.temp(coolest) })}</span>
+                    <span>{t('legendOrMore', { value: f.temp(hottest) })}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{f.windMs(0, 0)}</span>
+                    <span>{t('legendOrMore', { value: f.windMs(speedScaleMax(field), 2) })}</span>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </Glass>
+      </ViewportOverlay>
+      <ViewportOverlay corner="bottom-right">
+        <Glass className="max-w-xs px-2.5 py-2 leading-snug text-muted-foreground">{t('illustrative')}</Glass>
+      </ViewportOverlay>
+    </>
+  )
+}

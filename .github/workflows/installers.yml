@@ -1,0 +1,121 @@
+# Builds the desktop installers from the same code.
+# Runs by hand (Windows; tick "macos" to build that one too) or when a `v*`
+# tag is pushed (both). Without signing certificates the installers are
+# unsigned and the OS warns on install; see the README.
+name: Installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also build the macOS installer
+        type: boolean
+        default: false
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p yuxi-core
+      - run: npm ci
+      - run: npm run typecheck
+
+  windows:
+    needs: checks
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm run tauri build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yuxi-windows-x64
+          if-no-files-found: error
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+
+      # The installer is what people receive, so it is the thing to try:
+      # install it without questions, start the app and see that it stays up
+      # and creates its database.
+      - name: Install and start the app
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+
+          $folder = Join-Path $env:LOCALAPPDATA 'Yuxi'
+          $exe = Get-ChildItem $folder -Filter *.exe | Where-Object Name -ne 'uninstall.exe' | Select-Object -First 1
+          if (-not $exe) { throw "Nothing was installed in $folder" }
+
+          $app = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 25
+          if ($app.HasExited) { throw "The app exited with code $($app.ExitCode)" }
+
+          $database = Join-Path $env:APPDATA 'co.yuxi.simulador\yuxi-v2.db'
+          if (-not (Test-Path $database)) { throw "The app did not create $database" }
+
+          $app.Refresh()
+          Write-Host "Installed: $($exe.FullName)"
+          Write-Host "Window: '$($app.MainWindowTitle)'"
+          Write-Host "Database: $database ($((Get-Item $database).Length) bytes)"
+
+          # A picture of the screen, to look at. Not having one is not a failure.
+          try {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+            New-Item -ItemType Directory -Force smoke | Out-Null
+            $picture.Save((Join-Path $PWD 'smoke\windows.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+          } catch {
+            Write-Host "No screenshot: $_"
+          }
+
+          Stop-Process -Id $app.Id -Force
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: yuxi-windows-screenshot
+          if-no-files-found: ignore
+          path: smoke/*.png
+
+  macos:
+    needs: checks
+    if: github.event_name == 'push' || inputs.macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm run tauri build -- --target universal-apple-darwin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yuxi-macos-universal
+          if-no-files-found: error
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg

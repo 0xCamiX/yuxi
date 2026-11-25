@@ -1,0 +1,147 @@
+// Heat sources and the ventilation the building already has. Both change the
+// result as much as the geometry does: heat drives the stack effect, and what
+// is installed counts before anything new is proposed.
+
+import { cn } from 'cn'
+import { ChevronDownIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Field, FieldGrid, IconButton, NumberField, QuantityField, Section, SelectField, TextField } from '@/components/fields'
+import { useT } from '@/i18n'
+import type { ExistingVentilation, HeatSource } from '@/lib/types'
+import { useUnits } from '@/lib/units'
+import { useSession } from '@/stores/session'
+import { nextId } from '../openings'
+import { UNIT, useEnumOptions, VENT_KINDS } from '../options'
+import { ElementFindings, ITEM_CARD, type TabProps } from './shared'
+
+const SELECTED = 'border-primary ring-2 ring-primary/20'
+
+export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps & { selection: string | null; onSelect: (id: string) => void }) {
+  const t = useT('model')
+  const te = useT('enums')
+  const f = useUnits()
+  const options = useEnumOptions()
+  const typicalLoads = useSession((s) => s.lists?.typicalLoads) ?? []
+
+  const updateSource = (id: string, mutate: (h: HeatSource) => void) =>
+    edit((m) => {
+      const h = m.heatSources.find((x) => x.id === id)
+      if (h) mutate(h)
+    })
+  const updateVent = (id: string, mutate: (v: ExistingVentilation) => void, atomic = false) =>
+    edit((m) => {
+      const v = m.existingVentilation.find((x) => x.id === id)
+      if (v) mutate(v)
+    }, { atomic })
+
+  const addSource = (description: string, powerKw: number | null) => {
+    const id = nextId(model.heatSources, 'H')
+    edit((m) => void m.heatSources.push({ id, description, powerKw, xM: m.envelope.lengthM / 2, yM: m.envelope.widthM / 2, confidence: 1, photos: [], origin: 'advisor' }), { atomic: true })
+    onSelect(id)
+  }
+  const addVent = () => {
+    const id = nextId(model.existingVentilation, 'X')
+    edit((m) => void m.existingVentilation.push({ id, kind: 'wind_turbine', quantity: 1, description: '', throatCm: 50, areaM2: null, flowM3h: null, confidence: 1, photos: [], origin: 'advisor' }), { atomic: true })
+    onSelect(id)
+  }
+
+  return (
+    <>
+      <Section
+        title={t('heatSources')}
+        description={t('heatSourcesText')}
+        actions={
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" data-testid="heat-add">
+                <PlusIcon data-icon="inline-start" />
+                {t('add')}
+                <ChevronDownIcon data-icon="inline-end" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              <DropdownMenuItem onSelect={() => addSource('', null)}>{t('heatBlank')}</DropdownMenuItem>
+              {typicalLoads.length > 0 && <DropdownMenuSeparator />}
+              {typicalLoads.map((load) => (
+                <DropdownMenuItem key={load.id} onSelect={() => addSource(te.dyn(`load.${load.id}`), load.powerKw)}>
+                  <span className="truncate">{te.dyn(`load.${load.id}`)}</span>
+                  <span className="ml-auto text-xs text-muted-foreground tabular-nums">{f.num(load.powerKw, 1)} {UNIT.power}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          {model.heatSources.length === 0 && <p className="text-sm text-muted-foreground">{t('heatEmpty')}</p>}
+          {model.heatSources.map((source) => (
+            <div key={source.id} className={cn(ITEM_CARD, selection === source.id && SELECTED)} onFocusCapture={() => selection !== source.id && onSelect(source.id)} data-testid={`heat-${source.id}`}>
+              <div className="flex items-center gap-2">
+                <TextField className="flex-1" value={source.description} placeholder={t('heatPlaceholder')} aria-label={t('heatDescription')} onChange={(v) => updateSource(source.id, (h) => (h.description = v))} />
+                <IconButton icon={Trash2Icon} label={t('removeHeat')} className="text-destructive hover:text-destructive" onClick={() => edit((m) => void (m.heatSources = m.heatSources.filter((h) => h.id !== source.id)), { atomic: true })} />
+              </div>
+              <ElementFindings findings={findings} elements={[source.id]} />
+              <FieldGrid columns={3}>
+                <Field label={t('heatToAir')}>
+                  <NumberField optional value={source.powerKw} min={0} max={5000} unit={UNIT.power} placeholder={t('missingPlaceholder')} onChange={(v) => updateSource(source.id, (h) => (h.powerKw = v))} />
+                </Field>
+                <Field label={t('positionX')}>
+                  <QuantityField quantity="length" optional value={source.xM} min={0} max={model.envelope.lengthM} onChange={(v) => updateSource(source.id, (h) => (h.xM = v))} />
+                </Field>
+                <Field label={t('positionY')}>
+                  <QuantityField quantity="length" optional value={source.yM} min={0} max={model.envelope.widthM} onChange={(v) => updateSource(source.id, (h) => (h.yM = v))} />
+                </Field>
+              </FieldGrid>
+            </div>
+          ))}
+          {typicalLoads.length > 0 && <p className="text-xs leading-snug text-muted-foreground">{t('typicalLoadsHint')}</p>}
+        </div>
+      </Section>
+
+      <Section
+        title={t('existingVentilation')}
+        description={t('existingVentilationText')}
+        actions={
+          <Button variant="outline" size="sm" onClick={addVent} data-testid="vent-add">
+            <PlusIcon data-icon="inline-start" />
+            {t('add')}
+          </Button>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          {model.existingVentilation.length === 0 && <p className="text-sm text-muted-foreground">{t('ventEmpty')}</p>}
+          {model.existingVentilation.map((item) => (
+            <div key={item.id} className={cn(ITEM_CARD, selection === item.id && SELECTED)} onFocusCapture={() => selection !== item.id && onSelect(item.id)} data-testid={`vent-${item.id}`}>
+              <div className="flex items-center gap-2">
+                <SelectField className="flex-1" aria-label={t('ventKind')} value={item.kind} options={options('existingVent', VENT_KINDS)} onChange={(kind) => updateVent(item.id, (v) => (v.kind = kind), true)} />
+                <IconButton icon={Trash2Icon} label={t('removeVent')} className="text-destructive hover:text-destructive" onClick={() => edit((m) => void (m.existingVentilation = m.existingVentilation.filter((v) => v.id !== item.id)), { atomic: true })} />
+              </div>
+              <ElementFindings findings={findings} elements={[item.id]} />
+              <FieldGrid>
+                <Field label={t('quantity')}>
+                  <NumberField value={item.quantity} min={1} max={500} decimals={0} onChange={(n) => n !== null && updateVent(item.id, (v) => (v.quantity = Math.round(n)))} />
+                </Field>
+                {item.kind === 'wind_turbine' && (
+                  <Field label={t('throat')}>
+                    <NumberField optional value={item.throatCm} min={5} max={200} decimals={0} unit={UNIT.throat} onChange={(n) => updateVent(item.id, (v) => (v.throatCm = n))} />
+                  </Field>
+                )}
+                {item.kind === 'roof_opening' && (
+                  <Field label={t('freeAreaPerUnit')}>
+                    <QuantityField quantity="area" optional value={item.areaM2} min={0.01} max={500} onChange={(n) => updateVent(item.id, (v) => (v.areaM2 = n))} />
+                  </Field>
+                )}
+                {item.kind === 'exhaust_fan' && (
+                  <Field label={t('flowPerUnit')}>
+                    <QuantityField quantity="flow" optional value={item.flowM3h} min={1} max={500000} decimals={0} onChange={(n) => updateVent(item.id, (v) => (v.flowM3h = n))} />
+                  </Field>
+                )}
+              </FieldGrid>
+            </div>
+          ))}
+        </div>
+      </Section>
+    </>
+  )
+}

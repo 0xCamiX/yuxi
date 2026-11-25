@@ -1,0 +1,23 @@
+[workspace]
+members = ["crates/yuxi-core", "crates/yuxi-dev", "src-tauri"]
+resolver = "2"
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "UNLICENSED"
+
+# Dependencies (image decoding, SQLite) are optimized in development too. Own
+# code gets light optimization: the flow field and the recommendation search
+# are numerical loops.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

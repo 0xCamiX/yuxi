@@ -1,0 +1,9 @@
+---
+// Thin page: the document shell plus one client-only React screen.
+import AppLayout from '@/layouts/AppLayout.astro'
+import CalibrationScreen from '@/features/calibration/CalibrationScreen'
+---
+
+<AppLayout title="Calibration">
+  <CalibrationScreen client:only="react" />
+</AppLayout>

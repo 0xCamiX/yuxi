@@ -1,0 +1,228 @@
+// The building-model editor: the 3D view beside an inspector with one tab per
+// part of the model. Every edit shows at once in 3D, validates against the
+// core, auto-saves as a new version and can be undone.
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Redo2Icon, Undo2Icon, WandSparklesIcon } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { IconButton, Notice, Pill, Tip } from '@/components/fields'
+import { Viewer3D } from '@/features/viewer3d/Viewer3D'
+import { pressedOnArrowControl, unlessInTransientUi } from '@/features/viewer3d/keyboard'
+import { WARNING_CSS } from '@/features/viewer3d/scene/colors'
+import { Glass, StepSplit, ViewportOverlay } from '@/features/workspace/layout'
+import { useT } from '@/i18n'
+import { notify } from '@/lib/notify'
+import { formatKeys, isMac, useShortcuts, type Shortcut } from '@/lib/shortcuts'
+import type { BuildingModel, OpeningKind, ProjectBundle } from '@/lib/types'
+import { useUnits } from '@/lib/units'
+import { useSession } from '@/stores/session'
+import { pendingTasks } from './assistant/tasks'
+import { InspectorTabs, type TabId } from './InspectorTabs'
+import { MissingDataAssistant } from './MissingDataAssistant'
+import { clampPosition, createOpening, duplicateOpening, isUncertain, setMeasure } from './openings'
+import { useModelDraft } from './useModelDraft'
+
+const NUDGE_M = 0.1
+const NUDGE_BIG_M = 0.5
+
+export function ModelEditor({ bundle, saved }: { bundle: ProjectBundle; saved: NonNullable<ProjectBundle['model']> }) {
+  const t = useT('model')
+  const te = useT('enums')
+  const f = useUnits()
+  const threshold = useSession((s) => s.lists?.confidenceThreshold) ?? 0.6
+  const projectId = bundle.project.id
+  const draft = useModelDraft(projectId, saved.model, saved.findings)
+  const { model, edit, findings } = draft
+  const [tab, setTab] = useState<TabId>('envelope')
+  const [selection, setSelection] = useState<string | null>(null)
+  const tasks = useMemo(() => pendingTasks(model, threshold), [model, threshold])
+  // Fresh from the AI, the model opens with the missing-data assistant.
+  const [assistant, setAssistant] = useState(() => saved.version.origin === 'ai' && pendingTasks(saved.model, threshold).length > 0)
+
+  const selectedOpening = model.openings.find((o) => o.id === selection) ?? null
+  const errors = findings.filter((finding) => finding.severity === 'error').length
+  const uncertain = model.openings.some((o) => isUncertain(o, threshold))
+
+  // An undo or a removal can take the selected element away.
+  useEffect(() => {
+    if (selection && ![...model.openings, ...model.heatSources, ...model.existingVentilation].some((item) => item.id === selection)) setSelection(null)
+  }, [model, selection])
+
+  const addOpening = (kind: OpeningKind = 'window') => {
+    const opening = createOpening(model, kind)
+    if (!opening) {
+      notify.warning(t('noFreeWalls'))
+      return
+    }
+    edit((m) => void m.openings.push(opening), { atomic: true })
+    setSelection(opening.id)
+    setTab('openings')
+  }
+  const removeOpening = (id: string) => {
+    edit((m) => void (m.openings = m.openings.filter((o) => o.id !== id)), { atomic: true })
+    if (selection === id) setSelection(null)
+    // No confirmation: undo brings it back, and the toast says how.
+    notify.info(t('openingRemoved', { id }), t('undoHint', { keys: formatKeys('mod+z')[0].join(isMac ? '' : '+') }))
+  }
+  const duplicateOpeningById = (id: string) => {
+    const source = model.openings.find((o) => o.id === id)
+    if (!source) return
+    const copy = duplicateOpening(model, source)
+    edit((m) => void m.openings.push(copy), { atomic: true })
+    setSelection(copy.id)
+    setTab('openings')
+  }
+  const nudge = (delta: number) => {
+    if (!selectedOpening || pressedOnArrowControl()) return
+    const id = selectedOpening.id
+    edit((m) => {
+      const o = m.openings.find((x) => x.id === id)
+      if (o) setMeasure(o, 'positionM', clampPosition(m, o, o.positionM + delta))
+    })
+  }
+  const selectInView = (id: string | null) => {
+    setSelection(id)
+    if (id) setTab(model.openings.some((o) => o.id === id) ? 'openings' : 'heat')
+  }
+  /** Opens the tab (and selects the element) a finding is about. */
+  const locate = (element: string) => {
+    if (element === 'envelope' || element === 'roof') return setTab('envelope')
+    if (element === 'openings' || element === 'questions') return setTab(element)
+    selectInView(element)
+  }
+  const restore = (version: BuildingModel, number: number) => draft.replaceWith(version, t('restoredNote', { version: number }))
+
+  // Shortcuts call through a ref, so they always act on the latest draft.
+  const actions = { undo: draft.undo, redo: draft.redo, addOpening, removeOpening, duplicateOpeningById, nudge, selectedOpening, openAssistant: () => setAssistant(true), deselect: () => setSelection(null) }
+  const latest = useRef(actions)
+  latest.current = actions
+  const hasSelection = selection !== null
+  const hasOpening = selectedOpening !== null
+  const hasTasks = tasks.length > 0
+  useShortcuts(
+    [
+      { id: 'model.undo', keys: 'mod+z', group: 'editor', label: t('undo'), run: () => latest.current.undo() },
+      { id: 'model.redo', keys: 'mod+shift+z', group: 'editor', label: t('redo'), run: () => latest.current.redo() },
+      // While the assistant leads, the keys that edit the selection stay out of the way.
+      ...(assistant ? [] : editingShortcuts()),
+    ],
+    [t, f, assistant, hasSelection, hasOpening, hasTasks],
+  )
+  function editingShortcuts(): Shortcut[] {
+    const onOpening = (run: (id: string) => void) => unlessInTransientUi(() => latest.current.selectedOpening && run(latest.current.selectedOpening.id))
+    const move = (keys: string, id: string, delta: number, label: string): Shortcut => ({ id, keys, group: 'editor', label, palette: false, run: unlessInTransientUi(() => latest.current.nudge(delta)) })
+    return [
+      { id: 'model.add-opening', keys: 'a', group: 'editor', label: t('scAddOpening'), run: unlessInTransientUi(() => latest.current.addOpening()) },
+      ...(hasTasks ? [{ id: 'model.assistant', keys: 'mod+enter', group: 'editor' as const, label: t('completeMissing'), run: () => latest.current.openAssistant() }] : []),
+      ...(hasSelection ? [{ id: 'model.deselect', keys: 'escape', group: 'editor' as const, label: t('scDeselect'), palette: false, run: unlessInTransientUi(() => latest.current.deselect()) }] : []),
+      ...(hasOpening
+        ? [
+            { id: 'model.duplicate', keys: 'mod+d', group: 'editor' as const, label: t('scDuplicate'), run: onOpening((id) => latest.current.duplicateOpeningById(id)) },
+            { id: 'model.remove', keys: 'delete', group: 'editor' as const, label: t('scRemove'), run: onOpening((id) => latest.current.removeOpening(id)) },
+            { id: 'model.remove-backspace', keys: 'backspace', group: 'editor' as const, label: t('scRemove'), palette: false, run: onOpening((id) => latest.current.removeOpening(id)) },
+            move('arrowleft', 'model.nudge-left', -NUDGE_M, t('scNudgeLeft', { step: f.length(NUDGE_M, 1) })),
+            move('arrowright', 'model.nudge-right', NUDGE_M, t('scNudgeRight', { step: f.length(NUDGE_M, 1) })),
+            move('shift+arrowleft', 'model.nudge-left-big', -NUDGE_BIG_M, t('scNudgeLeft', { step: f.length(NUDGE_BIG_M, 1) })),
+            move('shift+arrowright', 'model.nudge-right-big', NUDGE_BIG_M, t('scNudgeRight', { step: f.length(NUDGE_BIG_M, 1) })),
+          ]
+        : []),
+    ]
+  }
+
+  const header = (
+    <header className="flex shrink-0 items-center gap-2 border-b px-4 py-2">
+      <h2 className="truncate text-sm font-semibold">{t('title')}</h2>
+      <Pill title={te.dyn(`modelOrigin.${saved.version.origin}`)}>{t('versionPill', { version: saved.version.version })}</Pill>
+      <div className="ml-auto flex items-center gap-0.5">
+        <IconButton icon={Undo2Icon} label={t('undo')} keys="mod+z" disabled={!draft.canUndo} onClick={draft.undo} data-testid="model-undo" />
+        <IconButton icon={Redo2Icon} label={t('redo')} keys="mod+shift+z" disabled={!draft.canRedo} onClick={draft.redo} data-testid="model-redo" />
+      </div>
+    </header>
+  )
+
+  const notices = (errors > 0 || (hasTasks && !assistant)) && (
+    <div className="flex shrink-0 flex-col gap-2 border-b px-4 py-3">
+      {errors > 0 && (
+        <Notice
+          tone="danger"
+          title={t.n('errorsBlock', errors)}
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setAssistant(false)
+                setTab('findings')
+              }}
+              data-testid="model-view-findings"
+            >
+              {t('viewFindings')}
+            </Button>
+          }
+        />
+      )}
+      {hasTasks && !assistant && (
+        <Notice
+          tone="warning"
+          title={t.n('missingData', tasks.length)}
+          action={
+            <Tip label={t('completeMissing')} keys="mod+enter">
+              <Button size="sm" onClick={() => setAssistant(true)} data-testid="model-complete-missing">
+                <WandSparklesIcon data-icon="inline-start" />
+                {t('completeMissing')}
+              </Button>
+            </Tip>
+          }
+        >
+          {t('missingDataText')}
+        </Notice>
+      )}
+    </div>
+  )
+
+  return (
+    <div className="h-full" data-testid="model-step">
+      <StepSplit
+        inspectorLabel={t('title')}
+        viewport={
+          <>
+            <Viewer3D model={model} selection={selection} confidenceThreshold={threshold} onSelect={assistant ? undefined : selectInView} />
+            {uncertain && (
+              <ViewportOverlay corner="bottom-left">
+                <Glass className="gap-2 px-2.5 py-1.5">
+                  <span className="size-3 shrink-0 rounded-sm" style={{ background: WARNING_CSS }} aria-hidden />
+                  {t('lowConfidenceLegend')}
+                </Glass>
+              </ViewportOverlay>
+            )}
+          </>
+        }
+        inspector={
+          <>
+            {header}
+            {notices}
+            {assistant ? (
+              <MissingDataAssistant model={model} threshold={threshold} photos={bundle.photos} edit={edit} onFocus={setSelection} onClose={() => setAssistant(false)} />
+            ) : (
+              <InspectorTabs
+                tab={tab}
+                onTab={setTab}
+                projectId={projectId}
+                draft={draft}
+                threshold={threshold}
+                photos={bundle.photos}
+                selection={selection}
+                onSelect={setSelection}
+                onLocate={locate}
+                onAddOpening={addOpening}
+                onDuplicateOpening={duplicateOpeningById}
+                onRemoveOpening={removeOpening}
+                onRestore={restore}
+              />
+            )}
+          </>
+        }
+      />
+    </div>
+  )
+}

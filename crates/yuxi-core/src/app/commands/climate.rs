@@ -1,0 +1,147 @@
+//! Location, climate and scenarios.
+
+use crate::app::core::{Ctx, ProjectBundle};
+use crate::app::registry::{MinRole, Registry};
+use crate::clock;
+use crate::domain::climate::{city_climate, generate_scenarios, summarize};
+use crate::domain::message::{keys, AppError, AppResult};
+use crate::domain::project::{Project, Scenario};
+use serde::{Deserialize, Serialize};
+
+pub fn register(r: &mut Registry) {
+    r.register("location_elevation", MinRole::Advisor, location_elevation);
+    r.register("climate_download", MinRole::Advisor, climate_download);
+    r.register("climate_use_city", MinRole::Advisor, climate_use_city);
+    r.register("scenarios_generate", MinRole::Advisor, scenarios_generate);
+}
+
+fn check_coordinates(lat: f64, lon: f64) -> AppResult<()> {
+    if (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon) {
+        Ok(())
+    } else {
+        Err(AppError::validation(keys::ERROR_LOCATION_OUT_OF_RANGE))
+    }
+}
+
+#[derive(Deserialize)]
+struct ElevationArgs {
+    lat: f64,
+    lon: f64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Elevation {
+    elevation_m: f64,
+}
+
+fn location_elevation(ctx: &Ctx, args: ElevationArgs) -> AppResult<Elevation> {
+    check_coordinates(args.lat, args.lon)?;
+    let weather = ctx.repos().settings.settings()?.weather;
+    Ok(Elevation { elevation_m: ctx.core.providers().elevation(&weather).elevation_m(args.lat, args.lon)? })
+}
+
+/// Rebuilds the three default scenarios from the stored climate. Custom
+/// scenarios are kept, and so are the opening states and occupancy of each
+/// default one.
+fn regenerate_scenarios(project: &mut Project) {
+    let Some(climate) = &project.climate else { return };
+    let previous = std::mem::take(&mut project.scenarios);
+    let mut fresh = generate_scenarios(climate, project.parameters.design_month);
+    for n in &mut fresh {
+        if let Some(old) = previous.iter().find(|x| x.id == n.id) {
+            n.opening_states = old.opening_states.clone();
+            n.occupancy = old.occupancy;
+        }
+    }
+    let custom_design = previous.iter().any(|s| s.is_design && !fresh.iter().any(|n| n.id == s.id));
+    if custom_design {
+        for n in &mut fresh {
+            n.is_design = false;
+        }
+    }
+    let custom: Vec<Scenario> = previous.into_iter().filter(|s| !fresh.iter().any(|n| n.id == s.id)).collect();
+    fresh.extend(custom);
+    project.scenarios = fresh;
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DownloadArgs {
+    project_id: String,
+}
+
+/// Downloads last calendar year from the configured weather provider and
+/// regenerates the default scenarios.
+fn climate_download(ctx: &Ctx, args: DownloadArgs) -> AppResult<ProjectBundle> {
+    let repos = ctx.repos();
+    let mut project = repos.projects.get(&args.project_id)?;
+    let (Some(lat), Some(lon)) = (project.location.lat, project.location.lon) else {
+        return Err(AppError::validation(keys::ERROR_CLIMATE_COORDINATES_MISSING));
+    };
+    check_coordinates(lat, lon)?;
+    let weather = repos.settings.settings()?.weather;
+    let provider = ctx.core.providers().weather(&weather);
+    let year = clock::last_full_year();
+    let series = provider.hourly(lat, lon, year)?;
+    let climate = summarize(&series, provider.id(), provider.licensed(), year, &clock::now())?;
+    if project.location.altitude_m == 0.0 {
+        // The terrain model (90 m) knows the site better than the weather
+        // grid (kilometres); the grid's elevation is the fallback.
+        let terrain = ctx.core.providers().elevation(&weather).elevation_m(lat, lon).ok();
+        if let Some(e) = terrain.or(climate.elevation_m) {
+            project.location.altitude_m = e.round();
+        }
+    }
+    project.climate = Some(climate);
+    regenerate_scenarios(&mut project);
+    ctx.core.touch(&mut project)?;
+    ctx.core.bundle(&args.project_id)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CityArgs {
+    project_id: String,
+    city: String,
+}
+
+/// Offline monthly averages for a preset city.
+fn climate_use_city(ctx: &Ctx, args: CityArgs) -> AppResult<ProjectBundle> {
+    let mut project = ctx.repos().projects.get(&args.project_id)?;
+    let climate = city_climate(&args.city, &clock::now()).ok_or_else(|| AppError::not_found(keys::ERROR_NOT_FOUND_CITY).with("city", args.city.as_str()))?;
+    project.location.lat.get_or_insert(climate.lat);
+    project.location.lon.get_or_insert(climate.lon);
+    if project.location.city.is_empty() {
+        project.location.city = args.city;
+    }
+    if project.location.altitude_m == 0.0 {
+        if let Some(e) = climate.elevation_m {
+            project.location.altitude_m = e.round();
+        }
+    }
+    project.climate = Some(climate);
+    regenerate_scenarios(&mut project);
+    ctx.core.touch(&mut project)?;
+    ctx.core.bundle(&args.project_id)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GenerateArgs {
+    project_id: String,
+    /// Month to generate from; `None` uses the hottest.
+    #[serde(default)]
+    month: Option<u32>,
+}
+
+fn scenarios_generate(ctx: &Ctx, args: GenerateArgs) -> AppResult<ProjectBundle> {
+    let mut project = ctx.repos().projects.get(&args.project_id)?;
+    if project.climate.is_none() {
+        return Err(AppError::validation(keys::ERROR_CLIMATE_MISSING));
+    }
+    project.parameters.design_month = args.month;
+    regenerate_scenarios(&mut project);
+    ctx.core.touch(&mut project)?;
+    ctx.core.bundle(&args.project_id)
+}

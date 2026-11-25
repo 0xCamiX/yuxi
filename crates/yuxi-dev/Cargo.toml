@@ -1,0 +1,13 @@
+[package]
+name = "yuxi-dev"
+description = "Development HTTP bridge: exposes the core to a browser to test the UI without Tauri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+yuxi-core = { path = "../yuxi-core", features = ["simulated-ai"] }
+tiny_http = "0.12"
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }

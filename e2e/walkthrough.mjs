@@ -1,0 +1,344 @@
+// End-to-end test: the built UI (`npm run build`) against the real core,
+// through the dev bridge with the simulated AI.
+//
+//   npm run build && cargo build -p yuxi-dev && npm run e2e
+//
+// It walks the sample project (model, climate, simulation, proposal, PDF
+// report), the administration screens, the keyboard and the preferences
+// (language, units, theme), then a new project with photos (import, simulated
+// analysis, missing-data assistant). Screenshots go to e2e/output/. The run
+// fails on any failed check or any error logged by the page.
+
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { deflateSync } from 'node:zlib'
+import { chromium } from 'playwright'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const output = join(root, 'e2e', 'output')
+const data = mkdtempSync(join(tmpdir(), 'yuxi-e2e-'))
+const port = 4588
+const base = `http://127.0.0.1:${port}`
+rmSync(output, { recursive: true, force: true })
+mkdirSync(output, { recursive: true })
+
+/** Synthetic PNG with a crisp checkerboard: it passes the sharpness check. */
+function png(path, width, height, seed) {
+  const crc = (buf) => {
+    let c = ~0
+    for (const b of buf) {
+      c ^= b
+      for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1
+    }
+    return ~c >>> 0
+  }
+  const chunk = (type, body) => {
+    const t = Buffer.concat([Buffer.from(type), body])
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(body.length)
+    const sum = Buffer.alloc(4)
+    sum.writeUInt32BE(crc(t))
+    return Buffer.concat([length, t, sum])
+  }
+  const rows = Buffer.alloc((width * 3 + 1) * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const light = (Math.floor(x / 37) + Math.floor(y / 29) + seed) % 2 === 0
+      const i = y * (width * 3 + 1) + 1 + x * 3
+      rows[i] = light ? 200 : 90 + seed * 9
+      rows[i + 1] = light ? 190 : 100
+      rows[i + 2] = light ? 170 : 110 + ((x * 7 + y * 3) % 23)
+    }
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 2, 0, 0, 0], 8)
+  writeFileSync(path, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]))
+  return path
+}
+
+const bridge = spawn(join(root, 'target', 'debug', 'yuxi-dev'), ['--data', data, '--port', String(port), '--static', join(root, 'dist'), '--simulated-ai'], { stdio: 'inherit' })
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+for (let i = 0; i < 50; i++) {
+  if (await fetch(base).then((r) => r.ok).catch(() => false)) break
+  await sleep(100)
+}
+
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'en-US' })
+const page = await context.newPage()
+
+const pageErrors = []
+page.on('pageerror', (e) => pageErrors.push(String(e)))
+page.on('console', (m) => {
+  if (m.type() === 'error') pageErrors.push(m.text())
+})
+
+const failures = []
+let checks = 0
+function check(condition, what) {
+  checks++
+  if (condition) console.log(`   ok  ${what}`)
+  else {
+    console.log(`   FAIL  ${what}`)
+    failures.push(what)
+  }
+}
+let shots = 0
+async function shot(name, settle = 500) {
+  await page.waitForTimeout(settle)
+  await page.screenshot({ path: join(output, `${String(++shots).padStart(2, '0')}-${name}.png`) })
+}
+const id = (testId) => page.locator(`[data-testid="${testId}"]`)
+const step = async (name) => {
+  await id(`step-${name}`).click()
+  await id(`${name === 'simulation' ? 'simulation' : name}-step`).waitFor({ timeout: 20000 })
+}
+/** Opens the results tab of the simulation inspector (the scenario tab shows first). */
+const results = async () => {
+  await id('simulation-step').getByRole('tab').nth(1).click()
+  await id('simulation-stats').waitFor({ timeout: 30000 })
+}
+const saved = () => page.locator('[data-save-state="saved"]').waitFor({ timeout: 15000 })
+/** The numeric input of the field labelled `label` inside `scope`. */
+const field = (scope, label) => scope.locator('label', { hasText: label }).locator('input').first()
+async function openPage(path) {
+  await page.goto(base + path)
+  await page.locator('[data-slot="sidebar"]').waitFor()
+}
+const api = (cmd, args = {}) =>
+  page.evaluate(([c, a]) => fetch('/api', { method: 'POST', body: JSON.stringify({ cmd: c, args: a }) }).then((r) => r.json()), [cmd, args])
+
+try {
+  console.log('1. Sign in and sample project')
+  await page.goto(base)
+  // First launch on this device: the language is asked before the installation is seeded.
+  await id('language-gate').getByRole('button', { name: 'English' }).click()
+  await page.getByText('Who is working?').waitFor()
+  await shot('sign-in')
+  await page.getByRole('button', { name: /Administrator/ }).click()
+  await id('projects-screen').waitFor()
+  check(await page.getByText('Ventilation simulator').first().isVisible(), 'first run is seeded and shown in English')
+  await shot('projects-empty')
+  await id('project-sample').first().click()
+  await page.waitForURL('**/project.html**')
+  await id('stepper').waitFor()
+  await shot('workspace')
+
+  console.log('2. Building model and 3D view')
+  await step('model')
+  await id('viewer3d').locator('canvas').waitFor()
+  await shot('model-3d', 1800)
+  check((await id('model-geometry').count()) > 0, 'derived geometry (volume, roof area) is shown')
+  await page.keyboard.press('r')
+  await shot('model-roof-hidden', 700)
+  await page.keyboard.press('r')
+  // Edit a dimension, see it saved as a new version, undo it.
+  const ridge = field(id('model-step'), 'ridge')
+  if (await ridge.count()) {
+    const before = await ridge.inputValue()
+    await ridge.fill('9')
+    await ridge.blur()
+    await saved()
+    await page.keyboard.press('ControlOrMeta+z')
+    await page.waitForTimeout(400)
+    check((await ridge.inputValue()) === before, 'Ctrl/Cmd+Z undoes a model edit')
+    await saved()
+  }
+
+  console.log('3. Climate and scenarios')
+  await step('climate')
+  check((await id('scenarios').locator('tbody tr').count()) >= 3, 'the three default scenarios are listed')
+  await shot('climate')
+
+  console.log('4. Simulation of the current state')
+  await step('simulation')
+  await id('viewer3d').locator('canvas').waitFor()
+  check((await id('wind-rose').count()) > 0, 'the wind rose lets the user choose where the wind comes from')
+  await shot('simulation-scenario', 2500)
+  await results()
+  await shot('simulation-current', 800)
+  await page.keyboard.press('c')
+  await shot('simulation-by-velocity', 900)
+  await page.keyboard.press('c')
+
+  console.log('5. Proposal: recommendation, layout strategies, roof plan')
+  await step('proposal')
+  await id('proposal-alternative').first().waitFor({ timeout: 30000 })
+  await shot('proposal-alternatives')
+  await id('proposal-apply').first().click()
+  await saved()
+  await id('proposal-step').getByRole('tab', { name: 'Proposal in use' }).click()
+  await id('proposal-group').first().waitFor()
+  await saved()
+  check((await id('proposal-cost').count()) > 0, 'the proposal shows its cost summary')
+  await shot('proposal-applied', 1500)
+  await page.keyboard.press('v')
+  await id('roof-plan').waitFor()
+  await shot('proposal-roof-plan')
+  await page.keyboard.press('v')
+
+  console.log('6. Simulation with turbines')
+  await step('simulation')
+  await results()
+  await page.keyboard.press('v')
+  await shot('simulation-proposed', 2500)
+
+  console.log('7. PDF report')
+  await step('report')
+  await id('report-generate').waitFor({ timeout: 30000 })
+  await page.waitForFunction(() => !document.querySelector('[data-testid="report-generate"]')?.hasAttribute('disabled'), null, { timeout: 30000 })
+  await shot('report', 2500)
+  await id('report-generate').click()
+  await id('report-history').locator('li, tr').first().waitFor({ timeout: 60000 })
+  const projectId = new URL(page.url()).searchParams.get('id')
+  const bundle = await api('project_get', { id: projectId })
+  check(bundle.ok && bundle.data.reports.length === 1, 'the report is stored with the project')
+  check(bundle.ok && bundle.data.project.status === 'reported', 'the project status becomes "reported"')
+  await shot('report-generated')
+
+  console.log('8. Keyboard: palette, help, navigation')
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.getByPlaceholder('Type a command or search…').waitFor()
+  await shot('command-palette')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  await page.keyboard.press('?')
+  await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).waitFor()
+  await shot('shortcuts-help')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  await page.keyboard.press('g')
+  await page.keyboard.press('c')
+  await page.waitForURL('**/catalog.html')
+  check(true, '"g c" goes to the catalog')
+
+  console.log('9. Catalog, calibration, AI usage')
+  await page.locator('[data-slot="sidebar"]').waitFor()
+  await page.locator('tbody tr').first().waitFor()
+  await shot('catalog')
+  await page.locator('tbody tr').first().click()
+  await page.getByRole('dialog').waitFor()
+  await shot('catalog-model')
+  await page.keyboard.press('Escape')
+  await openPage('/calibration.html')
+  await shot('calibration', 900)
+  await openPage('/usage.html')
+  await shot('usage', 900)
+
+  console.log('10. Settings: white-label branding')
+  await openPage('/settings.html?tab=organization')
+  const company = field(page.locator('main'), 'Company name')
+  await company.waitFor()
+  await company.fill('Ventilación Andina S.A.S.')
+  check(await page.locator('[data-save-state="unsaved"]').isVisible(), 'the status bar shows unsaved changes')
+  await id('settings-save').click()
+  await page.locator('[data-save-state="saved"]').waitFor()
+  await shot('settings-branding')
+  const settings = await api('settings_get')
+  check(settings.ok && settings.data.branding.companyName === 'Ventilación Andina S.A.S.', 'branding is saved for the reports')
+  await openPage('/settings.html?tab=ai')
+  await shot('settings-ai', 700)
+  await openPage('/settings.html?tab=climate')
+  await shot('settings-climate', 700)
+
+  console.log('11. Preferences: Spanish, imperial units, dark theme')
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.type('Language: Español')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.documentElement.lang === 'es')
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.type('Usar unidades imperiales')
+  await page.keyboard.press('Enter')
+  await page.getByText('ft · CFM · °F · mph').waitFor()
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.keyboard.type('Tema: Oscuro')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
+  await page.keyboard.press('g')
+  await page.keyboard.press('p')
+  await id('project-row').first().waitFor()
+  await id('project-row').first().click()
+  await id('stepper').waitFor()
+  await step('simulation')
+  await results()
+  check(await page.getByText('CFM').first().isVisible(), 'results are shown in the user\'s units (CFM)')
+  check((await page.locator('html').getAttribute('lang')) === 'es', 'the language persists across pages')
+  await shot('simulation-spanish-imperial-dark', 2500)
+  // Back to English, metric and light for the rest of the run.
+  for (const query of ['Tema: Claro', 'Usar unidades métricas', 'Idioma: English']) {
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.keyboard.type(query)
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(500)
+  }
+  await page.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.classList.contains('dark'))
+
+  console.log('12. New project with photos and the simulated AI')
+  await openPage('/')
+  await id('project-new').first().click()
+  await id('new-project-dialog').waitFor()
+  await field(id('new-project-dialog'), 'name').fill('Welding shop E2E')
+  await id('project-create').click()
+  await page.waitForURL('**/project.html**')
+  await id('site-step').waitFor()
+  const measurements = id('site-measurements')
+  await field(measurements, 'Length').fill('24')
+  await field(measurements, 'Width').fill('12')
+  await field(measurements, 'eave').fill('5')
+  await id('site-consent').getByRole('switch').click()
+  await saved()
+  await shot('site-data')
+
+  await step('photos')
+  const folder = mkdtempSync(join(tmpdir(), 'yuxi-photos-'))
+  const files = ['facade-a', 'facade-c', 'corner', 'roof'].map((n, i) => png(join(folder, `${n}.png`), 1600, 1200, i))
+  writeFileSync(join(folder, 'notes.jpg'), 'this is not a photo')
+  const chooser = page.waitForEvent('filechooser')
+  await id('photos-import').first().click()
+  await (await chooser).setFiles([...files, join(folder, 'notes.jpg')])
+  await id('photo-card').nth(3).waitFor({ timeout: 30000 })
+  check((await id('photo-card').count()) === 4, '4 photos were imported')
+  check(await id('photos-import-errors').getByText('notes.jpg').isVisible(), 'the file that is not a photo is rejected with its reason')
+  await shot('photos', 1200)
+  await id('recon-start').click()
+  await id('recon-go-model').waitFor({ timeout: 60000 })
+  await shot('photos-analysed')
+  await id('recon-go-model').click()
+  await id('model-step').waitFor()
+  await id('viewer3d').locator('canvas').waitFor()
+  await page.waitForTimeout(1500)
+  // The assistant opens by itself after an AI reconstruction with missing data.
+  if (await id('missing-data-assistant').count()) {
+    await shot('missing-data-assistant')
+    check(true, 'the missing-data assistant guides the pending measurements')
+    await id('assistant-exit').click()
+  } else {
+    check((await id('model-complete-missing').count()) > 0, 'missing data is offered for completion')
+  }
+  await shot('model-from-photos', 1200)
+  const usage = await api('usage_get', {})
+  check(usage.ok && usage.data.records.length > 0, 'AI usage is recorded for the analysis')
+} catch (e) {
+  failures.push(`the walkthrough stopped: ${e.message.split('\n')[0]}`)
+  console.log(e)
+  await page.screenshot({ path: join(output, 'failure.png') }).catch(() => undefined)
+} finally {
+  await browser.close()
+  bridge.kill()
+  rmSync(data, { recursive: true, force: true })
+}
+
+if (pageErrors.length) {
+  console.log('\nErrors logged by the page:')
+  for (const e of [...new Set(pageErrors)].slice(0, 20)) console.log('  ', e)
+}
+console.log(`\n${checks - failures.length}/${checks} checks passed, ${pageErrors.length} page errors. Screenshots in e2e/output/`)
+if (failures.length || pageErrors.length) {
+  for (const f of failures) console.log('  FAILED:', f)
+  process.exit(1)
+}

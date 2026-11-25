@@ -1,0 +1,717 @@
+// JSON contract between the Rust core (crates/yuxi-core) and the UI.
+//
+// This file is the single source of truth for every payload that crosses the
+// boundary: the core serializes exactly these shapes (camelCase fields,
+// snake_case enum values) and the UI never renames them. All physical
+// quantities are metric; the unit is part of the field name (`lengthM`,
+// `flowM3h`, `windKmh`). Unit conversion and translation happen only in the UI.
+
+// ---------------------------------------------------------------------------
+// Messages and errors
+// ---------------------------------------------------------------------------
+
+/**
+ * A translatable message. The core never returns display text: it returns a
+ * key from `src/i18n/messages/*.json` plus raw parameters (numbers in metric
+ * units), and the UI renders it in the user's language and units.
+ */
+export interface Message {
+  key: string
+  params?: Record<string, string | number | boolean | null>
+}
+
+export type ErrorCode = 'validation' | 'not_found' | 'forbidden' | 'budget_exceeded' | 'network' | 'ai' | 'storage' | 'io' | 'internal'
+
+export interface AppErrorJson extends Message {
+  code: ErrorCode
+  /** English rendering, for logs and as a last-resort fallback. */
+  message: string
+}
+
+// ---------------------------------------------------------------------------
+// Building model
+// ---------------------------------------------------------------------------
+
+export type UseType = 'residential' | 'office' | 'assembly_workshop' | 'warehouse' | 'foundry' | 'kitchen' | 'polluting_workshop' | 'welding_workshop' | 'other'
+export type WallId = 'A' | 'B' | 'C' | 'D'
+export type RoofShape = 'flat' | 'mono_pitch' | 'gable' | 'arched'
+export type RidgeAxis = 'length' | 'width'
+export type RoofMaterial = 'fiber_cement' | 'metal' | 'pvc' | 'insulated_panel' | 'polycarbonate' | 'clay_tile' | 'concrete_slab'
+export type ColorTone = 'light' | 'medium' | 'dark'
+export type WallMaterial = 'masonry' | 'concrete' | 'metal_sheet' | 'lightweight'
+export type CeilingConnection = 'none' | 'grilles' | 'ducts'
+export type OpeningKind = 'window' | 'door' | 'gate' | 'louver' | 'lattice'
+export type DataOrigin = 'ai' | 'advisor'
+export type ExistingVentKind = 'wind_turbine' | 'roof_opening' | 'exhaust_fan'
+/** Opening fields the AI could not estimate and that still hold a typical value. */
+export type PendingField = 'positionM' | 'widthM' | 'heightM' | 'sillHeightM' | 'openableFraction'
+
+/**
+ * Local frame, seen from above with Z up: wall A (main facade) runs along
+ * y = 0, wall B along x = length, wall C along y = width, wall D along x = 0.
+ * Standing outside facing wall A, B is to the right, C at the back, D to the left.
+ */
+export interface Envelope {
+  use: UseType
+  /** Length of walls A and C. */
+  lengthM: number
+  /** Length of walls B and D. */
+  widthM: number
+  eaveHeightM: number
+  ridgeHeightM: number
+  /** Compass bearing wall A faces, in degrees clockwise from north. */
+  wallAAzimuthDeg: number
+  confidence: number
+}
+export interface Ceiling { exists: boolean; heightM: number; connection: CeilingConnection; grilleAreaM2: number }
+export interface Roof {
+  shape: RoofShape
+  ridgeAxis: RidgeAxis
+  material: RoofMaterial
+  tone: ColorTone
+  insulated: boolean
+  ceiling: Ceiling
+  confidence: number
+}
+export interface Wall { partyWall: boolean; material: WallMaterial }
+export interface Opening {
+  id: string
+  kind: OpeningKind
+  wall: WallId
+  /** Distance from the wall's left end, seen from outside, to the opening's centre. */
+  positionM: number
+  widthM: number
+  heightM: number
+  sillHeightM: number
+  /** Share of the opening that lets air through when open (0 to 1). */
+  openableFraction: number
+  insectScreen: boolean
+  securityBars: boolean
+  confidence: number
+  /** Labels of the photos that support this element. */
+  photos: string[]
+  origin: DataOrigin
+  note: string
+  pendingFields: PendingField[]
+}
+export interface HeatSource {
+  id: string
+  description: string
+  powerKw: number | null
+  xM: number | null
+  yM: number | null
+  confidence: number
+  photos: string[]
+  origin: DataOrigin
+}
+export interface ExistingVentilation {
+  id: string
+  kind: ExistingVentKind
+  quantity: number
+  description: string
+  throatCm: number | null
+  areaM2: number | null
+  flowM3h: number | null
+  confidence: number
+  photos: string[]
+  origin: DataOrigin
+}
+export interface Question {
+  id: string
+  /** Written by the AI or the advisor. Empty when `message` is set. */
+  text: string
+  critical: boolean
+  answer: string
+  resolved: boolean
+  /** Set for questions the core itself raises during reconstruction, so the UI can translate them; null otherwise. */
+  message: Message | null
+}
+export interface BuildingModel {
+  envelope: Envelope
+  roof: Roof
+  walls: Record<WallId, Wall>
+  openings: Opening[]
+  heatSources: HeatSource[]
+  existingVentilation: ExistingVentilation[]
+  questions: Question[]
+}
+export interface Finding {
+  /** Errors block the simulation; warnings only inform. */
+  severity: 'error' | 'warning'
+  /** `envelope`, `roof`, `openings`, `questions`, or the id of the affected element. */
+  element: string
+  message: Message
+}
+export type ModelOrigin = 'ai' | 'manual' | 'base' | 'sample' | 'imported'
+export interface ModelVersion { version: number; origin: ModelOrigin; note: string; author: string; createdAt: string }
+
+// ---------------------------------------------------------------------------
+// Project
+// ---------------------------------------------------------------------------
+
+export type Terrain = 'open' | 'suburban' | 'urban'
+export type Shelter = 'exposed' | 'semi_sheltered' | 'sheltered'
+export type ScenarioKind = 'calm' | 'mean_wind' | 'high_wind' | 'night' | 'custom'
+export type LayoutStrategy = 'ridge' | 'uniform' | 'heat_sources' | 'away_from_inlets' | 'manual'
+export type ProjectStatus = 'capture' | 'model' | 'simulated' | 'reported'
+export type LocationSource = 'manual' | 'city' | 'photo_gps' | 'map'
+
+export interface Client { name: string; contact: string; phone: string; email: string }
+export interface Location {
+  address: string
+  city: string
+  lat: number | null
+  lon: number | null
+  altitudeM: number
+  terrain: Terrain
+  shelter: Shelter
+  source: LocationSource
+}
+export interface SiteMeasurements {
+  lengthM: number | null
+  widthM: number | null
+  eaveHeightM: number | null
+  referenceDescription: string
+  referenceLengthM: number | null
+}
+/** Client authorization to process their photos and data (Colombian Law 1581 of 2012). */
+export interface Consent { granted: boolean; grantedBy: string; date: string; method: string; note: string }
+export interface InternalLoads { people: number; heatPerPersonW: number; lightingWM2: number }
+export interface Scenario {
+  id: string
+  /** User-given name. Empty for generated scenarios: the UI labels them from `kind` and `month`. */
+  name: string
+  kind: ScenarioKind
+  month: number | null
+  /** Meteorological wind at 10 m. */
+  windKmh: number
+  /** Bearing the wind blows from. */
+  windDirectionDeg: number
+  outdoorTempC: number
+  solarRadiationWm2: number
+  /** Daily mean temperature the floor slab tends to; null uses the outdoor temperature. */
+  dailyMeanTempC: number | null
+  occupancy: number
+  /** Opening id to open fraction (0 closed, 1 open). Missing ids are open. */
+  openingStates: Record<string, number>
+  isDesign: boolean
+}
+export interface TurbineGroup {
+  modelId: string
+  quantity: number
+  neckHeightM: number
+  strategy: LayoutStrategy
+  /** Plan position (x, y) of each unit. */
+  positions: [number, number][]
+  baseId: string | null
+}
+export interface Proposal {
+  /** User-given title; empty means the UI composes one from the groups. */
+  title: string
+  groups: TurbineGroup[]
+  /** Low inlet louvers the proposal adds. */
+  inletLouvers: Opening[]
+  note: string
+}
+export interface Parameters { targetAch: number; maxIndoorTempC: number | null; loads: InternalLoads; designMonth: number | null }
+
+export type WeatherProviderId = 'open_meteo' | 'nasa_power'
+export interface PeriodSummary {
+  meanWindKmh: number
+  p10WindKmh: number
+  p50WindKmh: number
+  p90WindKmh: number
+  windDirectionDeg: number
+  meanTempC: number
+  /** Mean of each day's maximum (daytime) or minimum (night). */
+  extremeTempC: number
+  solarRadiationWm2: number
+  humidityPct: number
+  hours: number
+}
+export interface ClimateMonth { month: number; day: PeriodSummary; night: PeriodSummary }
+export interface CityClimate {
+  city: string
+  calmMonthWindKmh: number
+  windyMonthWindKmh: number
+  typicalMaxTempC: number
+  meanTempC: number
+  typicalSolarWm2: number
+}
+export interface Climate {
+  provider: WeatherProviderId | 'city_preset'
+  /** True when the provider was called with a commercial licence key. */
+  licensed: boolean
+  fetchedAt: string
+  /** Calendar year of the hourly series; null for city presets. */
+  year: number | null
+  lat: number
+  lon: number
+  elevationM: number | null
+  months: ClimateMonth[]
+  city: CityClimate | null
+}
+
+export interface Project {
+  id: string
+  name: string
+  client: Client
+  location: Location
+  use: UseType
+  status: ProjectStatus
+  measurements: SiteMeasurements
+  consent: Consent
+  parameters: Parameters
+  climate: Climate | null
+  scenarios: Scenario[]
+  proposal: Proposal | null
+  /** Capture-guide shots marked "not applicable" (party wall, unreachable roof). */
+  skippedShots: string[]
+  aiBudgetUsd: number
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+}
+export interface ProjectSummary {
+  id: string
+  name: string
+  client: string
+  city: string
+  use: UseType
+  status: ProjectStatus
+  updatedAt: string
+  photos: number
+  spentUsd: number
+}
+
+// ---------------------------------------------------------------------------
+// Photos and reconstruction
+// ---------------------------------------------------------------------------
+
+export type PhotoIssue = 'none' | 'dark' | 'overexposed' | 'blurry'
+export interface PhotoQuality { sharpness: number; brightness: number; acceptable: boolean; issue: PhotoIssue }
+export interface Gps { lat: number; lon: number; altitudeM: number | null; headingDeg: number | null }
+export interface Photo {
+  id: string
+  projectId: string
+  /** Short label (F01, F02...) the AI and the advisor use to cite the photo. */
+  label: string
+  originalName: string
+  width: number
+  height: number
+  tokens: number
+  /** Capture-guide shot id; empty when unassigned. */
+  shot: string
+  quality: PhotoQuality
+  included: boolean
+  gps: Gps | null
+  capturedAt: string | null
+  analysis: { view: string; description: string; usefulness: string } | null
+  createdAt: string
+}
+/** Capture-guide shot. Ids: facade_A..D, corner_AB/BC/CD/DA, roof_inside, roof_outside, opening, heat_source, other. */
+export interface ShotDef { id: string; required: boolean; multiple: boolean }
+export interface ShotStatus { shot: string; required: boolean; photos: number; skipped: boolean; missing: boolean }
+export interface Estimate {
+  model: string
+  photos: number
+  photosToAnalyze: number
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  spentUsd: number
+  budgetUsd: number
+  exceedsBudget: boolean
+}
+export interface JobState {
+  active: boolean
+  stage: 'analysis' | 'fusion' | 'validation' | 'done' | 'error' | ''
+  done: number
+  total: number
+  /** Label of the last photo analysed, for the progress line. */
+  lastPhoto: string
+  error: AppErrorJson | null
+  /** Model version created on success. */
+  version: number | null
+  /** The AI's one-paragraph summary of the building. */
+  summary: string
+}
+
+// ---------------------------------------------------------------------------
+// Simulation
+// ---------------------------------------------------------------------------
+
+export type PathKind = 'opening' | 'proposed_louver' | 'turbine' | 'existing' | 'ceiling'
+export interface PathResult {
+  /** Opening id, turbine model id, existing-ventilation id, or `ceiling`. */
+  id: string
+  kind: PathKind
+  /** Set for wall openings and proposed louvers. */
+  openingKind: OpeningKind | null
+  wall: WallId | null
+  /** Set for turbines and existing ventilation. */
+  quantity: number | null
+  /** Catalog model name, or the description of an existing element. */
+  name: string | null
+  existingKind: ExistingVentKind | null
+  inflowM3h: number
+  outflowM3h: number
+  effectiveAreaM2: number
+  heightM: number
+  cp: number | null
+}
+export interface Assumptions {
+  outdoorDensity: number
+  indoorDensity: number
+  roofWindMs: number
+  turbineWindMs: number
+  dynamicPressurePa: number
+  wallCp: Record<string, number>
+  openingCd: number
+  roofUValue: number
+  exteriorFilmCoefficient: number
+  solAirTempC: number
+  floorMassTempC: number
+  turbineSuctionPa: Record<string, number>
+  spinFraction: Record<string, number>
+}
+export interface SimResult {
+  scenarioId: string
+  outdoorTempC: number
+  indoorTempC: number
+  atticTempC: number | null
+  /** Outdoor air entering the occupied space. */
+  freshAirM3h: number
+  ach: number
+  minutesPerAirChange: number | null
+  turbineFlowM3h: number
+  indoorPressurePa: number
+  solarGainKw: number
+  internalGainKw: number
+  volumeM3: number
+  inletAreaM2: number
+  turbineAreaM2: number
+  paths: PathResult[]
+  assumptions: Assumptions
+  notices: Message[]
+  converged: boolean
+  iterations: number
+  engineVersion: string
+}
+export interface Simulation {
+  createdAt: string
+  engineVersion: string
+  modelVersion: number
+  targetAch: number
+  current: SimResult[]
+  proposed: SimResult[] | null
+  findings: Finding[]
+}
+export interface FlowPoint { id: string; x: number; y: number; z: number; flowM3s: number }
+export interface FlowField {
+  nx: number
+  ny: number
+  nz: number
+  cellSizeM: number
+  /** Three little-endian f32 (x, y, z) per cell, base64. Cell (i, j, k) is at `i + nx * (j + ny * k)`. */
+  velocityB64: string
+  /** One byte per cell: 1 air, 0 outside the building. */
+  fluidB64: string
+  /** One little-endian f32 (deg C) per cell, base64. */
+  temperatureB64: string
+  sources: FlowPoint[]
+  sinks: FlowPoint[]
+  maxSpeedMs: number
+  meanSpeedMs: number
+  flowM3h: number
+  domainHeightM: number
+  iterations: number
+  /** Set when there is no circulation to show. */
+  notice: Message | null
+  outdoorTempC: number
+  indoorTempC: number
+  hotZoneTempC: number
+}
+
+export interface ScenarioSummary {
+  scenarioId: string
+  kind: ScenarioKind
+  isDesign: boolean
+  windKmh: number
+  ach: number
+  flowM3h: number
+  indoorTempC: number
+  outdoorTempC: number
+  meetsTarget: boolean
+}
+export interface InletCheck {
+  /** Effective area (Cd x A) of the inlets open in the design scenario. */
+  inletAreaM2: number
+  throatAreaM2: number
+  ratio: number
+  /** Share of the unrestricted flow the inlets let through (orifices in series). */
+  passThrough: number
+  /** Gross louver opening area the alternative adds. */
+  louverAreaM2: number
+  sufficient: boolean
+  status: 'louvers_added' | 'sufficient' | 'restrictive'
+}
+export interface Alternative {
+  id: string
+  modelId: string
+  modelName: string
+  nominalDiameterIn: number
+  quantity: number
+  /** Why this quantity: the smallest that meets the target, cannot be met, meets it in calm... */
+  reason: Message
+  proposal: Proposal
+  results: ScenarioSummary[]
+  meetsDesign: boolean
+  meetsCalm: boolean
+  inlets: InletCheck
+  baseName: string | null
+  baseNote: string | null
+  /** Null while a catalog price is missing. */
+  cost: number | null
+  notices: Message[]
+}
+export interface Recommendation {
+  targetAch: number
+  volumeM3: number
+  requiredFlowM3h: number
+  designScenarioId: string
+  current: ScenarioSummary[]
+  alternatives: Alternative[]
+  notes: Message[]
+}
+
+// ---------------------------------------------------------------------------
+// Catalog and calibration
+// ---------------------------------------------------------------------------
+
+export interface CurvePoint { windKmh: number; flowM3h: number }
+export interface TurbineModel {
+  id: string
+  name: string
+  nominalDiameterIn: number
+  throatCm: number
+  material: string
+  /** Free-delivery flow versus wind at turbine height. */
+  curve: CurvePoint[]
+  /** True while the curve comes from third-party datasheets, not own measurements. */
+  curveProvisional: boolean
+  curveSource: string
+  curveVersion: string
+  curveDate: string
+  throatCd: number
+  startupWindMs: number
+  /** Measured flow / simulated flow, from field calibration. */
+  correctionFactor: number
+  /** In the organization's currency (`Settings.currency`). */
+  price: number | null
+  active: boolean
+}
+export interface TurbineBase {
+  id: string
+  name: string
+  roofMaterials: RoofMaterial[]
+  throatCm: number | null
+  price: number | null
+  note: string
+  active: boolean
+}
+export interface Catalog { turbines: TurbineModel[]; bases: TurbineBase[] }
+export interface CatalogChange {
+  id: number
+  date: string
+  user: string
+  entity: 'turbine' | 'base'
+  entityId: string
+  action: 'created' | 'updated'
+  before: Record<string, unknown> | null
+  after: Record<string, unknown> | null
+}
+export interface Measurement {
+  id: string
+  modelId: string
+  date: string
+  site: string
+  /** Mean of several points across the throat. */
+  throatSpeedMs: number
+  pointsMeasured: number
+  /** Outdoor wind at turbine height at the same moment. */
+  windMs: number
+  indoorTempC: number
+  outdoorTempC: number
+  /** Height between the air inlets and the throat. */
+  stackHeightM: number
+  altitudeM: number
+  /** Free area of the inlets open during the reading; null if they did not restrict the flow. */
+  inletAreaM2: number | null
+  note: string
+  recordedBy: string
+}
+export interface EvaluatedMeasurement { measurement: Measurement; measuredFlowM3h: number; simulatedFlowM3h: number; ratio: number | null }
+export interface ModelCalibration {
+  modelId: string
+  name: string
+  currentFactor: number
+  suggestedFactor: number | null
+  measurements: EvaluatedMeasurement[]
+}
+
+// ---------------------------------------------------------------------------
+// Administration
+// ---------------------------------------------------------------------------
+
+export type Role = 'advisor' | 'engineer' | 'admin'
+export type Locale = 'en' | 'es'
+export interface User { id: string; name: string; role: Role; hasPin: boolean; active: boolean }
+export interface UnitPrefs {
+  length: 'm' | 'ft'
+  flow: 'm3h' | 'cfm' | 'ls'
+  temperature: 'c' | 'f'
+  wind: 'kmh' | 'ms' | 'mph'
+}
+/** Per-user preferences. */
+export interface Preferences { locale: Locale; units: UnitPrefs; theme: 'system' | 'light' | 'dark' }
+
+/** White-label identity of the organization that runs this installation; shown on reports. */
+export interface Branding {
+  companyName: string
+  taxId: string
+  phone: string
+  email: string
+  city: string
+  website: string
+  tagline: string
+  /** Report accent colour as `#rrggbb`. */
+  accentColor: string
+  /** PNG or JPEG data URL, or null. */
+  logo: string | null
+  reportFooter: string
+}
+export type AiMode = 'byok' | 'managed'
+export interface AiSettings {
+  /** `byok`: the organization's own Claude API key. `managed`: a vendor-run proxy authorised by a licence token. */
+  mode: AiMode
+  model: string
+  photoResolution: 'high' | 'medium'
+  defaultBudgetUsd: number
+  managedBaseUrl: string
+}
+export interface WeatherSettings { provider: WeatherProviderId; openMeteoApiKey: string }
+export interface MapSettings { tileUrlTemplate: string; attribution: string }
+export interface Settings {
+  branding: Branding
+  ai: AiSettings
+  weather: WeatherSettings
+  map: MapSettings
+  /** ISO 4217 code used for catalog prices and quotes. */
+  currency: string
+}
+export interface ApiUsage {
+  id: number
+  projectId: string
+  date: string
+  model: string
+  stage: 'photo_analysis' | 'fusion'
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  requestId: string
+  /** Photo label or photo count, plus `fallback` when the fallback model answered. */
+  note: string
+}
+export interface UsageSummary {
+  records: ApiUsage[]
+  byMonth: { month: string; costUsd: number; inputTokens: number; outputTokens: number; calls: number }[]
+  /** `name` is null when the project was deleted. */
+  byProject: { projectId: string; name: string | null; costUsd: number; calls: number }[]
+}
+export interface ReportRecord { id: number; file: string; createdAt: string; author: string; appVersion: string; engineVersion: string }
+
+export interface ProjectBundle {
+  project: Project
+  photos: Photo[]
+  guide: ShotStatus[]
+  model: { version: ModelVersion; model: BuildingModel; findings: Finding[] } | null
+  simulation: Simulation | null
+  spentUsd: number
+  reports: ReportRecord[]
+  job: JobState | null
+}
+
+export interface AppInfo {
+  appVersion: string
+  engineVersion: string
+  dataDir: string
+  session: User | null
+  /** Active users, for the sign-in screen. */
+  users: User[]
+  aiCredential: { mode: AiMode; configured: boolean; suffix: string | null }
+  /** Preferences of the signed-in user; defaults when nobody is signed in. */
+  preferences: Preferences
+  currency: string
+}
+export interface AchRange { use: UseType; min: number; max: number; suggested: number }
+export interface Lists {
+  shots: ShotDef[]
+  achRanges: AchRange[]
+  /** Typical heat loads. Ids are translated by the UI. */
+  typicalLoads: { id: string; powerKw: number }[]
+  cities: { name: string; lat: number; lon: number; altitudeM: number }[]
+  aiModels: { id: string; name: string; inputUsdPerMTok: number; outputUsdPerMTok: number }[]
+  weatherProviders: WeatherProviderId[]
+  maxPhotos: number
+  confidenceThreshold: number
+}
+
+export interface ReportData {
+  branding: Branding
+  currency: string
+  project: Project
+  model: BuildingModel
+  modelVersion: ModelVersion
+  geometry: {
+    volumeM3: number
+    occupiedVolumeM3: number
+    floorAreaM2: number
+    roofAreaM2: number
+    pitchDeg: number
+    maxHeightM: number
+  }
+  dataOrigin: {
+    aiOpenings: number
+    advisorOpenings: number
+    resolvedQuestions: { text: string; message: Message | null; answer: string }[]
+    modelVersions: number
+  }
+  photos: { id: string; label: string; shot: string; name: string }[]
+  achRange: AchRange
+  simulation: Simulation
+  designScenarioId: string | null
+  proposal: {
+    title: string
+    note: string
+    groups: {
+      modelId: string
+      name: string | null
+      throatCm: number | null
+      curveProvisional: boolean | null
+      curveVersion: string | null
+      correctionFactor: number | null
+      price: number | null
+      quantity: number
+      neckHeightM: number
+      positions: [number, number][]
+      base: { name: string; note: string; price: number | null } | null
+    }[]
+    inletLouvers: Opening[]
+    inlets: InletCheck | null
+  } | null
+  warnings: Message[]
+  versions: { app: string; engine: string }
+  generatedAt: string
+  author: string
+}
