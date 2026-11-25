@@ -6,9 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "tsc --noEmit && astro build",
+    "build": "astro sync && tsc --noEmit && astro build",
     "preview": "astro preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "astro sync && tsc --noEmit",
     "tauri": "tauri",
     "app": "tauri dev",
     "app:build": "tauri build",
