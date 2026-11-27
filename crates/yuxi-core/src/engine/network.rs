@@ -316,8 +316,8 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
     }
 
     // Ceiling with grilles: connects the room with the attic.
-    if two_zones && ceiling.connection == CeilingConnection::Grilles && ceiling.grille_area_m2 > 0.0 {
-        let area = OPENING_CD * LOUVER_FREE_AREA * ceiling.grille_area_m2;
+    if two_zones && ceiling.connection == CeilingConnection::Grilles && ceiling.grille_area() > 0.0 {
+        let area = OPENING_CD * LOUVER_FREE_AREA * ceiling.grille_area();
         let g = groups.len();
         groups.push(Group::new(CEILING_PATH_ID.into(), PathKind::Ceiling, area, ceiling.height_m, None));
         paths.push(Path { from: 0, to: Node::Zone(1), z: ceiling.height_m, cda: area, cp: 0.0, suction: 0.0, fixed_flow: 0.0, group: g });
@@ -973,7 +973,7 @@ pub(crate) mod tests {
         assert!(r.roof.inner_surface_temp_c < r.roof.outer_surface_temp_c && r.roof.inner_surface_temp_c > r.indoor_temp_c);
         assert_eq!((r.roof.air_below_temp_c, r.attic_temp_c), (r.indoor_temp_c, None));
         // With a ceiling the air under the roof is the attic's.
-        m.roof.ceiling = Ceiling { exists: true, height_m: 5.0, connection: CeilingConnection::None, grille_area_m2: 0.0 };
+        m.roof.ceiling = Ceiling { exists: true, height_m: 5.0, connection: CeilingConnection::None, grille_area_m2: 0.0, grilles: vec![] };
         let r = run(&m, &sc, &[]);
         assert_eq!(Some(r.roof.air_below_temp_c), r.attic_temp_c);
         // Without sun the roof gives nothing by itself.
@@ -1000,7 +1000,7 @@ pub(crate) mod tests {
     #[test]
     fn a_continuous_ceiling_isolates_the_room() {
         let mut m = sample_warehouse();
-        m.roof.ceiling = Ceiling { exists: true, height_m: 5.0, connection: CeilingConnection::None, grille_area_m2: 0.0 };
+        m.roof.ceiling = Ceiling { exists: true, height_m: 5.0, connection: CeilingConnection::None, grille_area_m2: 0.0, grilles: vec![] };
         let sc = test_scenario(0.0, 26.0, 700.0);
         let turbines = install("turbine-31", 8);
         let sealed = run(&m, &sc, &turbines);
@@ -1017,6 +1017,17 @@ pub(crate) mod tests {
         assert_eq!(ceiling.id, CEILING_PATH_ID);
         assert_eq!((ceiling.opening_kind, ceiling.wall, ceiling.quantity, ceiling.name.as_deref(), ceiling.existing_kind, ceiling.cp), (None, None, None, None, None, None));
         assert!(!has(&grilles, keys::ENGINE_CEILING_SEALED));
+
+        // Grilles drawn one by one give the area with their sizes: six of 1 m² are the 6 m² typed before.
+        m.roof.ceiling.grilles = (0..6).map(|i| CeilingGrille { id: format!("C{}", i + 1), x_m: 3.0 + 4.0 * i as f64, y_m: 10.0, length_m: 1.0, width_m: 1.0 }).collect();
+        m.roof.ceiling.grille_area_m2 = 0.0;
+        let drawn = run(&m, &sc, &turbines);
+        assert!((drawn.turbine_flow_m3h - grilles.turbine_flow_m3h).abs() < 1e-6, "{} vs {}", drawn.turbine_flow_m3h, grilles.turbine_flow_m3h);
+        // With a single grille less air reaches the turbines.
+        m.roof.ceiling.grilles.truncate(1);
+        let one = run(&m, &sc, &turbines);
+        assert!(one.turbine_flow_m3h < drawn.turbine_flow_m3h, "{} vs {}", one.turbine_flow_m3h, drawn.turbine_flow_m3h);
+        m.roof.ceiling.grilles.clear();
 
         m.roof.ceiling.connection = CeilingConnection::Ducts;
         let ducts = run(&m, &sc, &turbines);

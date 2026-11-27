@@ -413,21 +413,26 @@ pub struct TypicalLoad {
     /// Translated by the UI.
     pub id: &'static str,
     pub power_kw: f64,
+    /// Usual size of the machine: along the building, across it and upwards (m).
+    pub length_m: f64,
+    pub width_m: f64,
+    pub height_m: f64,
 }
 
-/// Typical heat loads to start from. They are orders of magnitude: replace them
-/// with the nameplate value when it is known.
+/// Typical heat loads to start from. They are orders of magnitude: replace the
+/// power with the nameplate value and the size with the measured one when they
+/// are known.
 pub fn typical_loads() -> Vec<TypicalLoad> {
-    let l = |id, power_kw| TypicalLoad { id, power_kw };
+    let l = |id, power_kw, [length_m, width_m, height_m]: [f64; 3]| TypicalLoad { id, power_kw, length_m, width_m, height_m };
     vec![
-        l("small_industrial_oven", 5.0),
-        l("four_burner_range", 8.0),
-        l("air_compressor", 2.0),
-        l("welding_machine", 3.0),
-        l("electric_motor_10hp", 1.0),
-        l("injection_or_extrusion_machine", 6.0),
-        l("commercial_refrigerator", 0.5),
-        l("computer_workstation", 0.15),
+        l("small_industrial_oven", 5.0, [1.2, 1.0, 1.8]),
+        l("four_burner_range", 8.0, [0.8, 0.7, 0.9]),
+        l("air_compressor", 2.0, [1.2, 0.6, 1.0]),
+        l("welding_machine", 3.0, [0.6, 0.4, 0.7]),
+        l("electric_motor_10hp", 1.0, [0.6, 0.4, 0.4]),
+        l("injection_or_extrusion_machine", 6.0, [4.0, 1.2, 1.8]),
+        l("commercial_refrigerator", 0.5, [1.2, 0.8, 2.0]),
+        l("computer_workstation", 0.15, [0.6, 0.5, 0.5]),
     ]
 }
 
@@ -566,6 +571,9 @@ mod tests {
         assert_eq!((&v["coatings"][0]["surfaceReductionC"], &v["coatings"][0]["testTone"], &v["coatings"][0]["testSolarWm2"]), (&serde_json::json!(30.0), &serde_json::json!("dark"), &serde_json::json!(800.0)));
         assert!(v["coatings"][0]["pricePerM2"].is_null());
         assert_eq!(typical_loads()[1].id, "four_burner_range");
+        // Every typical machine comes with a size, so its box in the 3D view is not a guess.
+        assert!(typical_loads().iter().all(|l| l.power_kw > 0.0 && l.length_m > 0.0 && l.width_m > 0.0 && l.height_m > 0.0));
+        assert_eq!(serde_json::to_value(&typical_loads()[0]).unwrap(), serde_json::json!({"id": "small_industrial_oven", "powerKw": 5.0, "lengthM": 1.2, "widthM": 1.0, "heightM": 1.8}));
         assert_eq!(serde_json::to_value(&ach_ranges()[3]).unwrap(), serde_json::json!({"use": "warehouse", "min": 5.0, "max": 10.0, "suggested": 6.0}));
     }
 }

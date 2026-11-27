@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EmptyState, IconButton, SelectField, Spinner, Tip } from '@/components/fields'
 import { Viewer3D, type ColorBy } from '@/features/viewer3d/Viewer3D'
-import { Glass, InspectorBody, StepSplit, ViewportOverlay } from '@/features/workspace/layout'
+import { Glass, InspectorBody, StepSplit, useViewportExpansion, ViewportOverlay } from '@/features/workspace/layout'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { useT } from '@/i18n'
 import { call } from '@/lib/api'
@@ -16,7 +16,8 @@ import { notify } from '@/lib/notify'
 import { activeProposal } from '@/lib/proposals'
 import { useDraft } from '@/lib/save-queue'
 import { useShortcuts } from '@/lib/shortcuts'
-import type { FlowField, Scenario } from '@/lib/types'
+import type { FlowField, Scenario, SimResult } from '@/lib/types'
+import { useUnits } from '@/lib/units'
 import { useCatalog } from '@/stores/catalog'
 import { useBundle, useProject } from '@/stores/project'
 import { BlockerNotice, useBlocker } from './blocker'
@@ -26,8 +27,44 @@ import { ScenarioPanel } from './ScenarioPanel'
 import { Segmented } from './Segmented'
 import { canSimulate, resultFor, useSimulation, type Variant } from './useSimulation'
 
-/** Share of turbines turning above which the heads are drawn spinning. */
-const SPINNING_FRACTION = 0.05
+/**
+ * On the whole screen the inspector is out of sight: the scenario, with the
+ * buttons to walk through the wind levels, and its key figures stay over the view.
+ */
+function ScenarioBar({ scenario, canStep, onStep, result, targetAch }: { scenario: Scenario | null; canStep: boolean; onStep: (delta: number) => void; result: SimResult | null; targetAch: number }) {
+  const t = useT('simulation')
+  const f = useUnits()
+  const scenarioName = useScenarioName()
+  const expansion = useViewportExpansion()
+  if (!expansion?.expanded || !scenario) return null
+  const figures: { label: string; value: string; warning?: boolean }[] = result
+    ? [
+        { label: t('statAch'), value: f.num(result.ach, 1), warning: result.ach < targetAch },
+        { label: t('statFreshAir'), value: f.flow(result.freshAirM3h) },
+        { label: t('statIndoorTemp'), value: f.temp(result.indoorTempC) },
+      ]
+    : []
+  return (
+    <ViewportOverlay corner="bottom-center">
+      <Glass className="gap-3 px-2 py-1.5">
+        <div className="flex items-center gap-1" role="group" aria-label={t('hudLabel')} data-testid="simulation-hud">
+          <IconButton icon={ChevronLeftIcon} label={t('previousScenario')} keys="," side="top" disabled={!canStep} onClick={() => onStep(-1)} />
+          <div className="flex min-w-36 flex-col items-center px-1 leading-tight">
+            <span className="text-sm font-medium" data-testid="simulation-hud-scenario" data-wind-kmh={scenario.windKmh}>{scenarioName(scenario)}</span>
+            <span className="text-muted-foreground tabular-nums">{t('hudWind', { wind: f.wind(scenario.windKmh) })}</span>
+          </div>
+          <IconButton icon={ChevronRightIcon} label={t('nextScenario')} keys="." side="top" disabled={!canStep} onClick={() => onStep(1)} data-testid="simulation-hud-next" />
+        </div>
+        {figures.map((figure) => (
+          <div key={figure.label} className="flex flex-col border-l pl-3 leading-tight">
+            <span className="text-muted-foreground">{figure.label}</span>
+            <span className={figure.warning ? 'text-sm font-semibold text-warning tabular-nums' : 'text-sm font-semibold tabular-nums'}>{figure.value}</span>
+          </div>
+        ))}
+      </Glass>
+    </ViewportOverlay>
+  )
+}
 
 export default function SimulationStep() {
   const t = useT('simulation')
@@ -124,7 +161,8 @@ export default function SimulationStep() {
     [scenarios, scenarioName, t],
   )
   const shownResult = resultFor(shownVariant === 'proposed' ? simulation?.proposed : simulation?.current, scenario?.id)
-  const spinning = shownVariant === 'proposed' && Object.values(shownResult?.assumptions.spinFraction ?? {}).some((x) => x > SPINNING_FRACTION)
+  // The turbines turn with the wind of the scenario shown: fast in the high wind, slower in the mean one, still in the calm.
+  const spin = shownResult ? { windMs: shownResult.assumptions.turbineWindMs, fraction: shownResult.assumptions.spinFraction } : null
   // The roof as the heat source it is, and what each source inside releases, as the engine computed them.
   const roofReadings = shownResult?.roof
     ? { aboveC: shownResult.roof.outerSurfaceTempC, belowC: shownResult.roof.innerSurfaceTempC, heatFluxWm2: shownResult.roof.heatFluxWm2, outdoorC: shownResult.outdoorTempC, measured: false }
@@ -139,7 +177,7 @@ export default function SimulationStep() {
         catalog={catalog}
         field={field}
         scenario={scenario}
-        spinning={spinning}
+        spin={spin}
         colorBy={colorBy}
         roof={roofReadings}
         heatPowerKw={heatPowerKw}
@@ -175,6 +213,7 @@ export default function SimulationStep() {
           </Glass>
         )}
       </ViewportOverlay>
+      <ScenarioBar scenario={scenario} canStep={scenarios.length > 1} onStep={stepScenario} result={shownResult ?? null} targetAch={project.parameters.targetAch} />
     </>
   ) : (
     <div className="flex h-full items-center justify-center p-6">

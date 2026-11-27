@@ -4,6 +4,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { cn } from 'cn'
+import { useViewportExpansion } from '@/features/workspace/layout'
 import { useT } from '@/i18n'
 import { maxHeight } from '@/lib/geometry'
 import { useShortcuts } from '@/lib/shortcuts'
@@ -15,7 +16,8 @@ import { addBuilding, type SceneContext } from './scene/building'
 import { Particles } from './scene/particles'
 import { disposeTree } from './scene/primitives'
 import { createStage, sceneSize, type Stage } from './scene/stage'
-import { addTurbines } from './scene/turbine'
+import { addTurbines, type RotorSpin } from './scene/turbine'
+import { spinRadPerS, toRpm } from './spin'
 import { useViewportTheme } from './useViewportTheme'
 import { DEFAULT_VIEW, ViewerControls, ViewerLegend, type ViewOptions } from './ViewerOverlays'
 
@@ -26,17 +28,19 @@ export { temperatureRange } from './scene/particles'
 const NO_CUT = 1e6
 
 export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewer3D(props, ref) {
-  const { model, proposal, catalog, field, scenario, selection, spinning, roof, heatPowerKw, bare = false, colorBy = 'temperature', confidenceThreshold = 0.6 } = props
+  const { model, proposal, catalog, field, scenario, selection, spin, roof, heatPowerKw, bare = false, colorBy = 'temperature', confidenceThreshold = 0.6 } = props
   const host = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
   const onSelect = useRef(props.onSelect)
   onSelect.current = props.onSelect
-  const onMoveHeatSource = useRef(props.onMoveHeatSource)
-  onMoveHeatSource.current = props.onMoveHeatSource
-  const movableHeat = !!props.onMoveHeatSource
+  const onMoveElement = useRef(props.onMoveElement)
+  onMoveElement.current = props.onMoveElement
+  const movable = !!props.onMoveElement
   // Compared by value: hosts build these objects on every render.
   const roofKey = roof ? JSON.stringify(roof) : ''
   const heatKey = heatPowerKw ? JSON.stringify(heatPowerKw) : ''
+  const spinKey = spin ? JSON.stringify(spin) : ''
   const latestModel = useRef(model)
   latestModel.current = model
   const t = useT('viewer')
@@ -46,6 +50,11 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   const [view, setView] = useState<ViewOptions>(DEFAULT_VIEW)
   const [paused, setPaused] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
+  // Offered where the host can show the view on the whole screen.
+  const expansion = useViewportExpansion()
+  const toggleExpanded = useRef(expansion?.toggle)
+  toggleExpanded.current = expansion?.toggle
+  const expandable = !!expansion
   const hasParticles = !!field && field.sources.length > 0
 
   const fit = () => stage.current?.frame(latestModel.current)
@@ -72,8 +81,8 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   }, [theme.background])
 
   useEffect(() => {
-    if (stage.current) stage.current.onDrag = movableHeat ? (id, x, y) => onMoveHeatSource.current?.(id, x, y) : null
-  }, [movableHeat])
+    if (stage.current) stage.current.onDrag = movable ? (id, x, y) => onMoveElement.current?.(id, x, y) : null
+  }, [movable])
 
   // The building is rebuilt whenever the model, the proposal or what is shown changes.
   useEffect(() => {
@@ -104,7 +113,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
         if (kw !== null) return t('heatPower', { power: f.num(kw, 1) })
         return source?.surfaceTempC != null ? f.temp(source.surfaceTempC) : null
       },
-      movableHeat,
+      movable,
     })
     s.rotors = addTurbines(ctx, proposal, catalog)
     if (view.person) addPerson(ctx, f.length(PERSON_HEIGHT_M, 2))
@@ -118,7 +127,20 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       s.frame(model)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, theme.ink, f, t, te, roofKey, heatKey, movableHeat])
+  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, theme.ink, f, t, te, roofKey, heatKey, movable])
+
+  // After the building effect, which makes the heads: each kind of turbine is told how fast the wind turns it.
+  useEffect(() => {
+    const s = stage.current
+    if (!s) return
+    s.spinTargets = new Map(s.rotors.map((rotor) => {
+      const { key, headDiameterM } = rotor.userData.spin as RotorSpin
+      return [key, spinRadPerS(spin, key, headDiameterM)]
+    }))
+    // The fastest head, in turns per minute: read by the end-to-end test.
+    if (root.current) root.current.dataset.turbineRpm = toRpm(Math.max(0, ...s.spinTargets.values())).toFixed(0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spinKey, model, proposal, catalog])
 
   useEffect(() => {
     if (stage.current) stage.current.cutPlane.constant = view.cut > 0 ? -view.cut * model.envelope.widthM : NO_CUT
@@ -147,10 +169,9 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   useEffect(() => {
     const s = stage.current
     if (!s) return
-    s.spinning = !!spinning
     s.paused = paused
     if (s.particles) s.particles.colorBy = colorBy
-  }, [spinning, paused, colorBy, field])
+  }, [paused, colorBy, field])
 
   const patchView = (patch: Partial<ViewOptions>) => setView((current) => ({ ...current, ...patch }))
   const toggle = (key: 'roof' | 'dimensions' | 'person') => setView((current) => ({ ...current, [key]: !current[key] }))
@@ -166,8 +187,9 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
           { id: 'viewer.person', keys: 'h', group: 'viewer', label: t('personShortcut'), run: unlessInTransientUi(() => toggle('person')) },
           // Space also presses the focused button, so the key is handled below and only listed here.
           ...(hasParticles ? [{ id: 'viewer.pause', keys: 'space', group: 'viewer' as const, label: t('pauseResume'), passive: true, run: togglePause }] : []),
+          ...(expandable ? [{ id: 'viewer.fullscreen', keys: 'shift+f', group: 'viewer' as const, label: t('fullscreen'), run: unlessInTransientUi(() => toggleExpanded.current?.()) }] : []),
         ],
-    [bare, hasParticles, t],
+    [bare, hasParticles, expandable, t],
   )
 
   useEffect(() => {
@@ -182,12 +204,12 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   }, [bare, hasParticles])
 
   return (
-    <div className={cn('relative size-full overflow-hidden bg-viewport', props.className)} data-testid="viewer3d">
+    <div ref={root} className={cn('relative size-full overflow-hidden bg-viewport', props.className)} data-testid="viewer3d">
       <div ref={host} className="absolute inset-0" role="img" aria-label={t('ariaLabel')} />
       {unavailable && <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">{t('unavailable')}</div>}
       {!bare && !unavailable && (
         <>
-          <ViewerControls view={view} onChange={patchView} onFit={fit} particles={hasParticles} paused={paused} onTogglePause={togglePause} />
+          <ViewerControls view={view} onChange={patchView} onFit={fit} particles={hasParticles} paused={paused} onTogglePause={togglePause} expansion={expansion} />
           {field && <ViewerLegend field={field} colorBy={colorBy} />}
         </>
       )}

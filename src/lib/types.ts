@@ -63,7 +63,17 @@ export interface Envelope {
   wallAAzimuthDeg: number
   confidence: number
 }
-export interface Ceiling { exists: boolean; heightM: number; connection: CeilingConnection; grilleAreaM2: number }
+/** One grille in the ceiling: the plan position of its centre and its size along the length (x) and the width (y). */
+export interface CeilingGrille { id: string; xM: number; yM: number; lengthM: number; widthM: number }
+export interface Ceiling {
+  exists: boolean
+  heightM: number
+  connection: CeilingConnection
+  /** Total typed by hand; it counts while no grille is drawn. */
+  grilleAreaM2: number
+  /** Grilles drawn one by one; when there are any, their sizes give the area. */
+  grilles: CeilingGrille[]
+}
 export interface Roof {
   shape: RoofShape
   ridgeAxis: RidgeAxis
@@ -769,7 +779,8 @@ export interface Lists {
   shots: ShotDef[]
   achRanges: AchRange[]
   /** Typical heat loads. Ids are translated by the UI. */
-  typicalLoads: { id: string; powerKw: number }[]
+  /** Machines to start a heat source from: their usual heat and size. */
+  typicalLoads: { id: string; powerKw: number; lengthM: number; widthM: number; heightM: number }[]
   cities: { name: string; lat: number; lon: number; altitudeM: number }[]
   aiModels: { id: string; name: string; inputUsdPerMTok: number; outputUsdPerMTok: number }[]
   weatherProviders: WeatherProviderId[]

@@ -1,24 +1,74 @@
 // Envelope and roof: the dimensions everything else hangs from, the roof that
-// sets the stack height, and the ceiling that may cut the roof off from the room.
+// sets the stack height, and the ceiling that may cut the roof off from the
+// room, with the grilles that let the air through it.
 
+import { cn } from 'cn'
+import { CopyIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Field, FieldGrid, Notice, NumberField, QuantityField, Section, SelectField, Stat, SwitchField } from '@/components/fields'
+import { Field, FieldGrid, IconButton, Notice, NumberField, QuantityField, Section, SelectField, Stat, SwitchField } from '@/components/fields'
 import { useT } from '@/i18n'
 import { compassPoint } from '@/lib/format'
 import { maxHeight, pitchDegrees, volume } from '@/lib/geometry'
+import type { Ceiling, CeilingGrille } from '@/lib/types'
 import { useUnits } from '@/lib/units'
+import { nextId } from '../openings'
 import { CEILING_CONNECTIONS, RIDGE_AXES, ROOF_MATERIALS, ROOF_SHAPES, TONES, UNIT, useEnumOptions } from '../options'
 import type { DerivedGeometry } from '../useModelDraft'
-import { ElementFindings, type TabProps } from './shared'
+import { ElementFindings, ITEM_CARD, SELECTED_CARD, type TabProps } from './shared'
 
-export function EnvelopeTab({ model, edit, findings, geometry, threshold }: TabProps & { geometry: DerivedGeometry | null; threshold: number }) {
+/** Side of a new grille: the usual ceiling tile (m). */
+const GRILLE_SIDE_M = 0.6
+/** Gap left beside the grille a copy is made from (m). */
+const GRILLE_GAP_M = 0.3
+
+const round = (value: number) => Math.round(value * 100) / 100
+const grilleArea = (g: CeilingGrille) => Math.max(g.lengthM, 0) * Math.max(g.widthM, 0)
+/** The typed total follows the drawn grilles, so whoever reads it sees the area that counts. */
+function syncGrilleArea(ceiling: Ceiling) {
+  if (ceiling.grilles.length > 0) ceiling.grilleAreaM2 = round(ceiling.grilles.reduce((sum, g) => sum + grilleArea(g), 0))
+}
+
+export function EnvelopeTab({ model, edit, findings, geometry, threshold, selection, onSelect }: TabProps & { geometry: DerivedGeometry | null; threshold: number; selection: string | null; onSelect: (id: string) => void }) {
   const t = useT('model')
   const te = useT('enums')
   const f = useUnits()
   const options = useEnumOptions()
   const { envelope, roof } = model
   const ceiling = roof.ceiling
+  const grilles = ceiling.grilles
   const flat = roof.shape === 'flat'
+
+  const updateGrille = (id: string, mutate: (g: CeilingGrille) => void) =>
+    edit((m) => {
+      const g = m.roof.ceiling.grilles.find((x) => x.id === id)
+      if (!g) return
+      mutate(g)
+      syncGrilleArea(m.roof.ceiling)
+    })
+  /** A new grille: a copy beside `from`, or a ceiling tile at the next free spot of a regular pattern. */
+  const addGrille = (from?: CeilingGrille) => {
+    const id = nextId(grilles, 'C')
+    edit((m) => {
+      const c = m.roof.ceiling
+      const { lengthM: planLength, widthM: planWidth } = m.envelope
+      const [lengthM, widthM] = from ? [from.lengthM, from.widthM] : [Math.min(GRILLE_SIDE_M, planLength), Math.min(GRILLE_SIDE_M, planWidth)]
+      const n = c.grilles.length
+      const x = from ? from.xM + from.lengthM + GRILLE_GAP_M : (planLength * ((n % 4) + 1)) / 5
+      const y = from ? from.yM : (planWidth * ((Math.floor(n / 4) % 3) + 1)) / 4
+      // The whole grille stays inside the plan.
+      const within = (value: number, side: number, plan: number) => round(Math.min(Math.max(value, side / 2), Math.max(plan - side / 2, side / 2)))
+      c.grilles.push({ id, xM: within(x, lengthM, planLength), yM: within(y, widthM, planWidth), lengthM, widthM })
+      c.connection = 'grilles'
+      syncGrilleArea(c)
+    }, { atomic: true })
+    onSelect(id)
+  }
+  const removeGrille = (id: string) =>
+    edit((m) => {
+      const c = m.roof.ceiling
+      c.grilles = c.grilles.filter((g) => g.id !== id)
+      syncGrilleArea(c)
+    }, { atomic: true })
 
   return (
     <>
@@ -112,13 +162,63 @@ export function EnvelopeTab({ model, edit, findings, geometry, threshold }: TabP
               <Field label={t('ceilingHeight')}>
                 <QuantityField quantity="length" value={ceiling.heightM} min={1.8} max={envelope.eaveHeightM} onChange={(v) => v !== null && edit((m) => (m.roof.ceiling.heightM = v))} />
               </Field>
-              <Field label={t('grilleArea')}>
-                <QuantityField quantity="area" value={ceiling.grilleAreaM2} min={0} max={500} disabled={ceiling.connection !== 'grilles'} onChange={(v) => v !== null && edit((m) => (m.roof.ceiling.grilleAreaM2 = v))} />
+              <Field label={t('grilleArea')} hint={grilles.length > 0 ? t('grilleAreaDrawn') : undefined}>
+                <QuantityField quantity="area" value={ceiling.grilleAreaM2} min={0} max={500} disabled={ceiling.connection !== 'grilles' || grilles.length > 0} onChange={(v) => v !== null && edit((m) => (m.roof.ceiling.grilleAreaM2 = v))} />
               </Field>
               <Field label={t('ceilingConnection')} hint={t('ceilingConnectionHint')} span={2}>
-                <SelectField value={ceiling.connection} options={options('ceilingConnection', CEILING_CONNECTIONS)} onChange={(v) => edit((m) => (m.roof.ceiling.connection = v))} />
+                <SelectField value={ceiling.connection} options={options('ceilingConnection', CEILING_CONNECTIONS)} data-testid="ceiling-connection" onChange={(v) => edit((m) => (m.roof.ceiling.connection = v))} />
               </Field>
             </FieldGrid>
+          )}
+          {ceiling.exists && (
+            <div className="flex flex-col gap-3" data-testid="ceiling-grilles">
+              <div className="flex items-start gap-3">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-medium">{t('grilles')}</span>
+                  <span className="text-xs leading-snug text-muted-foreground">{t('grillesText')}</span>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => addGrille()} data-testid="grille-add">
+                  <PlusIcon data-icon="inline-start" />
+                  {t('grilleAdd')}
+                </Button>
+              </div>
+              {grilles.length === 0 && ceiling.connection === 'grilles' && <p className="text-xs leading-snug text-muted-foreground">{t('grillesEmpty')}</p>}
+              {grilles.length > 0 && ceiling.connection !== 'grilles' && <Notice tone="warning">{t('grillesNotCounted')}</Notice>}
+              {grilles.map((grille) => (
+                <div key={grille.id} className={cn(ITEM_CARD, selection === grille.id && SELECTED_CARD)} onFocusCapture={() => selection !== grille.id && onSelect(grille.id)} data-testid={`grille-${grille.id}`}>
+                  <div className="flex items-center gap-1">
+                    <span className="flex-1 truncate text-sm font-medium">{t('grilleName', { id: grille.id })}</span>
+                    <span className="px-1 text-xs text-muted-foreground tabular-nums">{f.area(grilleArea(grille), 2)}</span>
+                    <IconButton icon={CopyIcon} label={t('grilleDuplicate')} onClick={() => addGrille(grille)} />
+                    <IconButton icon={Trash2Icon} label={t('grilleRemove')} className="text-destructive hover:text-destructive" onClick={() => removeGrille(grille.id)} />
+                  </div>
+                  <ElementFindings findings={findings} elements={[grille.id]} />
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-muted-foreground">{t('grilleSize')}</span>
+                    <FieldGrid>
+                      <Field label={t('heatLength')}>
+                        <QuantityField quantity="length" value={grille.lengthM} min={0.05} max={envelope.lengthM} onChange={(v) => v !== null && updateGrille(grille.id, (g) => (g.lengthM = v))} />
+                      </Field>
+                      <Field label={t('heatWidth')}>
+                        <QuantityField quantity="length" value={grille.widthM} min={0.05} max={envelope.widthM} onChange={(v) => v !== null && updateGrille(grille.id, (g) => (g.widthM = v))} />
+                      </Field>
+                    </FieldGrid>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-muted-foreground">{t('grillePosition')}</span>
+                    <FieldGrid>
+                      <Field label={t('positionX')}>
+                        <QuantityField quantity="length" value={grille.xM} min={0} max={envelope.lengthM} onChange={(v) => v !== null && updateGrille(grille.id, (g) => (g.xM = v))} />
+                      </Field>
+                      <Field label={t('positionY')}>
+                        <QuantityField quantity="length" value={grille.yM} min={0} max={envelope.widthM} onChange={(v) => v !== null && updateGrille(grille.id, (g) => (g.yM = v))} />
+                      </Field>
+                    </FieldGrid>
+                  </div>
+                </div>
+              ))}
+              {grilles.length > 0 && <p className="text-xs leading-snug text-muted-foreground">{t('grilleDragHint')}</p>}
+            </div>
           )}
         </div>
       </Section>

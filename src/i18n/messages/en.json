@@ -131,6 +131,8 @@
   "error.user.last_admin": "At least one active administrator must remain.",
   "error.user.name_required": "The user needs a name.",
   "error.user.pin_invalid": "The PIN must have at least 4 digits.",
+  "finding.ceiling_grille.outside_plan": "The ceiling grille sticks out of the floor plan.",
+  "finding.ceiling_grille.size_not_positive": "The ceiling grille needs a length and a width greater than zero.",
   "finding.envelope.azimuth_out_of_range": "The orientation of facade A must be between 0° and 359°.",
   "finding.envelope.eave_height_large": "The eave height exceeds {limit:length_m}; confirm the measurement.",
   "finding.envelope.eave_height_not_positive": "The eave height must be greater than zero.",

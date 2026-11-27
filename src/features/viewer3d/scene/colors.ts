@@ -23,6 +23,8 @@ export const COLOR = {
   wind: 0x2c7be5,
   person: 0x2f4550,
   ceiling: 0xffffff,
+  grille: 0x8fa3ad,
+  grilleSlat: 0x35424a,
   polycarbonate: 0xcfe6f0,
   aluminium: 0xdde2e6,
   agedAluminium: 0x9aa3a8,

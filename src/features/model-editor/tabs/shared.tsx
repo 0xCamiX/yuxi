@@ -30,3 +30,5 @@ export function ElementFindings({ findings, elements }: { findings: Finding[]; e
 
 /** Small bordered card for one item of a list (a heat source, a question). */
 export const ITEM_CARD = 'flex flex-col gap-3 rounded-lg border bg-card p-3'
+/** Added to the card of the element selected in the 3D view. */
+export const SELECTED_CARD = 'border-primary ring-2 ring-primary/20'

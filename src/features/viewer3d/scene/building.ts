@@ -34,8 +34,8 @@ export interface BuildingOptions {
   roof?: (RoofReadings & { aboveLabel: string | null; belowLabel: string | null }) | null
   /** Second line of a heat source's label (its power or its temperature), by source id. */
   heatLabel?: (id: string) => string | null
-  /** Heat sources answer to a drag over the floor. */
-  movableHeat?: boolean
+  /** Heat sources and ceiling grilles answer to a drag over the plan. */
+  movable?: boolean
 }
 
 /** Temperature rise of the roof over the outdoor air that reads as the hot end of the scale. */
@@ -222,7 +222,15 @@ function addRoofReadings({ group, model, size }: SceneContext, readings: NonNull
   }
 }
 
-function addCeiling({ group, model, clipping }: SceneContext) {
+/** Slats of a grille are drawn about this far apart (m). */
+const GRILLE_SLAT_GAP_M = 0.12
+
+/**
+ * The ceiling and the grilles drawn in it: each a slatted panel of its own
+ * size where the air of the room rises to the attic. In the editor they are
+ * dragged over the ceiling.
+ */
+function addCeiling({ group, model, clipping, selectables, selection }: SceneContext, movable: boolean) {
   const { ceiling } = model.roof
   if (!ceiling.exists || ceiling.heightM <= 0) return
   const { lengthM: length, widthM: width } = model.envelope
@@ -232,6 +240,36 @@ function addCeiling({ group, model, clipping }: SceneContext) {
   )
   plane.position.set(length / 2, width / 2, ceiling.heightM)
   group.add(plane)
+
+  // Grilles only connect the room with the attic when the ceiling says so.
+  if (ceiling.connection !== 'grilles') return
+  for (const grille of ceiling.grilles) {
+    const [l, w] = [Math.max(grille.lengthM, 0.05), Math.max(grille.widthM, 0.05)]
+    // A hair above the ceiling, so the two surfaces do not fight for the same depth.
+    const z = ceiling.heightM + 0.02
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(l, w), new THREE.MeshStandardMaterial({ color: COLOR.grille, roughness: 0.8, side: THREE.DoubleSide, clippingPlanes: clipping }))
+    panel.position.set(grille.xM, grille.yM, z)
+    panel.userData.id = grille.id
+    // The centre may travel as far as the grille stays inside the plan.
+    if (movable) panel.userData.movable = { x: grille.xM, y: grille.yM, bounds: [Math.min(l / 2, length / 2), Math.max(length - l / 2, length / 2), Math.min(w / 2, width / 2), Math.max(width - w / 2, width / 2)] }
+    group.add(panel)
+    selectables.push(panel)
+
+    const [x0, x1, y0, y1] = [grille.xM - l / 2, grille.xM + l / 2, grille.yM - w / 2, grille.yM + w / 2]
+    const slats: THREE.Vector3[] = []
+    // Slats run along the longer side.
+    const alongX = l >= w
+    const count = Math.min(Math.max(Math.round((alongX ? w : l) / GRILLE_SLAT_GAP_M), 2), 24)
+    for (let i = 1; i < count; i++) {
+      const t = i / count
+      if (alongX) slats.push(v(x0, y0 + t * w, z + 0.01), v(x1, y0 + t * w, z + 0.01))
+      else slats.push(v(x0 + t * l, y0, z + 0.01), v(x0 + t * l, y1, z + 0.01))
+    }
+    group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(slats), new THREE.LineBasicMaterial({ color: COLOR.grilleSlat, clippingPlanes: clipping })))
+    const selected = selection === grille.id
+    const margin = selected ? 0.08 : 0
+    group.add(outline([v(x0 - margin, y0 - margin, z + 0.01), v(x1 + margin, y0 - margin, z + 0.01), v(x1 + margin, y1 + margin, z + 0.01), v(x0 - margin, y1 + margin, z + 0.01)], selected ? COLOR.accent : COLOR.grilleSlat, clipping))
+  }
 }
 
 /**
@@ -277,6 +315,6 @@ export function addBuilding(ctx: SceneContext, options: BuildingOptions) {
   for (const louver of options.proposal?.inletLouvers ?? []) addOpening(ctx, louver, true, options.scenario)
   addRoof(ctx, options.roofVisible, !!options.proposal?.roofCoating, options.roof)
   if (options.roof) addRoofReadings(ctx, options.roof)
-  addCeiling(ctx)
-  addHeatSources(ctx, options.heatLabel, !!options.movableHeat)
+  addCeiling(ctx, !!options.movable)
+  addHeatSources(ctx, options.heatLabel, !!options.movable)
 }

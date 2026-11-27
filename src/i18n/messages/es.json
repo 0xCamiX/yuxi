@@ -131,6 +131,8 @@
   "error.user.last_admin": "Debe quedar al menos un administrador activo.",
   "error.user.name_required": "El usuario necesita un nombre.",
   "error.user.pin_invalid": "El PIN debe tener al menos 4 dígitos.",
+  "finding.ceiling_grille.outside_plan": "La rejilla del cielo raso se sale de la planta.",
+  "finding.ceiling_grille.size_not_positive": "La rejilla del cielo raso necesita largo y ancho mayores que cero.",
   "finding.envelope.azimuth_out_of_range": "La orientación de la fachada A debe estar entre 0° y 359°.",
   "finding.envelope.eave_height_large": "La altura al alero supera los {limit:length_m}; confirme la medida.",
   "finding.envelope.eave_height_not_positive": "La altura al alero debe ser mayor que cero.",

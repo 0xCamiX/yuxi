@@ -10,6 +10,7 @@ import type { BuildingModel } from '@/lib/types'
 import { COLOR } from './colors'
 import type { Particles } from './particles'
 import { disposeTree } from './primitives'
+import type { RotorSpin } from './turbine'
 
 export interface Stage {
   /** Building, turbines and annotations; refilled on every model change. */
@@ -17,8 +18,13 @@ export interface Stage {
   /** Particle system; refilled when a new flow field arrives. */
   flow: THREE.Group
   particles: Particles | null
-  /** Turbine heads, rotated while `spinning`. */
+  /** Turbine heads; each follows the speed of its `userData.spin.key`. */
   rotors: THREE.Object3D[]
+  /**
+   * Speed each kind of turbine should turn at, in rad/s by spin key. The heads
+   * do not jump to it: they pick up speed and coast down like a real rotor.
+   */
+  spinTargets: Map<string, number>
   selectables: THREE.Object3D[]
   /**
    * Called while a movable element (`userData.movable`) is dragged over a
@@ -27,7 +33,6 @@ export interface Stage {
   onDrag: ((id: string, x: number, y: number) => void) | null
   /** Section cut: hides what lies between wall A and the plane. */
   cutPlane: THREE.Plane
-  spinning: boolean
   paused: boolean
   /** Model size the camera was last framed for. */
   framedFor: string
@@ -54,7 +59,11 @@ interface Movable {
 const CLICK_TOLERANCE_PX = 4
 /** Dragged elements snap to this grid (m). */
 const DRAG_STEP_M = 0.05
-const SPIN_RAD_PER_S = 5
+/** Seconds a head takes to close most of the gap to a higher speed, and to a lower one: it coasts longer than it takes to start. */
+const SPIN_UP_S = 0.9
+const SPIN_DOWN_S = 2.4
+/** Below this speed (rad/s) a head with nothing driving it is at rest. */
+const SPIN_REST = 0.01
 
 /**
  * Mounts a canvas inside `host`. `onPick` receives the id under a click (not a
@@ -171,6 +180,23 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
   canvas.addEventListener('pointerup', onPointerUp)
   canvas.addEventListener('pointercancel', endDrag)
 
+  // Speed and angle of each kind of turbine. They outlive the rebuilds of the
+  // scene, so a change of scenario slows the heads down instead of restarting them.
+  const spins = new Map<string, { speed: number; angle: number }>()
+  const turnRotors = (dt: number) => {
+    for (const key of stage.spinTargets.keys()) if (!spins.has(key)) spins.set(key, { speed: 0, angle: 0 })
+    for (const [key, spin] of spins) {
+      const target = stage.spinTargets.get(key) ?? 0
+      spin.speed += (target - spin.speed) * (1 - Math.exp(-dt / (target > spin.speed ? SPIN_UP_S : SPIN_DOWN_S)))
+      if (target === 0 && spin.speed < SPIN_REST) spin.speed = 0
+      spin.angle = (spin.angle + spin.speed * dt) % (2 * Math.PI)
+    }
+    for (const rotor of stage.rotors) {
+      const spin = spins.get((rotor.userData.spin as RotorSpin | undefined)?.key ?? '')
+      if (spin) rotor.rotation.z = spin.angle
+    }
+  }
+
   let frameId = 0
   let previous = performance.now()
   const animate = (now: number) => {
@@ -178,8 +204,10 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
     const dt = Math.min((now - previous) / 1000, 0.1)
     previous = now
     controls.update()
-    if (!stage.paused) stage.particles?.advance(dt)
-    if (stage.spinning) for (const rotor of stage.rotors) rotor.rotation.z += dt * SPIN_RAD_PER_S
+    if (!stage.paused) {
+      stage.particles?.advance(dt)
+      turnRotors(dt)
+    }
     renderer.render(scene, camera)
   }
 
@@ -188,10 +216,10 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
     flow,
     particles: null,
     rotors: [],
+    spinTargets: new Map(),
     selectables: [],
     onDrag: null,
     cutPlane: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
-    spinning: false,
     paused: false,
     framedFor: '',
     setBackground: (color) => {

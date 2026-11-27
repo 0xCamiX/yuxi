@@ -68,7 +68,7 @@ export function InspectorTabs({ tab, onTab, projectId, draft, threshold, photos,
       </div>
       <TabsContent value="envelope" className={PANEL}>
         <InspectorBody>
-          <EnvelopeTab {...shared} geometry={geometry} threshold={threshold} />
+          <EnvelopeTab {...shared} geometry={geometry} threshold={threshold} selection={selection} onSelect={onSelect} />
         </InspectorBody>
       </TabsContent>
       <TabsContent value="walls" className={PANEL}>

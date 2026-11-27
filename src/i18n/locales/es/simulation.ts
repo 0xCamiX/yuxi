@@ -146,6 +146,8 @@ const simulation: typeof en = {
   heatFromTemperature: "{power} kW, por sus {temp}",
   heatFromPower: "{power} kW",
   heatInternal: "Personas, iluminación y equipos en total",
+  hudWind: "Viento {wind}",
+  hudLabel: "Escenario y cifras clave",
 }
 
 export default simulation

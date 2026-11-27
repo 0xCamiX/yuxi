@@ -1,11 +1,11 @@
 // Controls and legends drawn over the 3D view. Hidden in `bare` mode.
 
-import { HouseIcon, PauseIcon, PersonStandingIcon, PlayIcon, RulerIcon, ScanIcon, SliceIcon, type LucideIcon } from 'lucide-react'
+import { HouseIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PersonStandingIcon, PlayIcon, RulerIcon, ScanIcon, SliceIcon, type LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Slider } from '@/components/ui/slider'
 import { IconButton, Tip } from '@/components/fields'
-import { Glass, ViewportOverlay } from '@/features/workspace/layout'
+import { Glass, ViewportOverlay, type ViewportExpansion } from '@/features/workspace/layout'
 import { useMessage, useT } from '@/i18n'
 import type { FlowField } from '@/lib/types'
 import { useUnits } from '@/lib/units'
@@ -29,7 +29,7 @@ function ToggleButton({ icon, label, keys, pressed, onToggle, testId }: { icon: 
   return <IconButton icon={icon} label={label} keys={keys} side="bottom" variant={pressed ? 'secondary' : 'ghost'} aria-pressed={pressed} onClick={onToggle} data-testid={testId} />
 }
 
-export function ViewerControls({ view, onChange, onFit, particles, paused, onTogglePause }: {
+export function ViewerControls({ view, onChange, onFit, particles, paused, onTogglePause, expansion }: {
   view: ViewOptions
   onChange: (patch: Partial<ViewOptions>) => void
   onFit: () => void
@@ -37,6 +37,8 @@ export function ViewerControls({ view, onChange, onFit, particles, paused, onTog
   particles: boolean
   paused: boolean
   onTogglePause: () => void
+  /** The host can show the view on the whole screen: offers it. */
+  expansion: ViewportExpansion | null
 }) {
   const t = useT('viewer')
   const f = useUnits()
@@ -66,6 +68,18 @@ export function ViewerControls({ view, onChange, onFit, particles, paused, onTog
           </PopoverContent>
         </Popover>
         {particles && <IconButton icon={paused ? PlayIcon : PauseIcon} label={paused ? t('resume') : t('pause')} keys="space" side="bottom" aria-pressed={paused} onClick={onTogglePause} data-testid="viewer-pause" />}
+        {expansion && (
+          <IconButton
+            icon={expansion.expanded ? Minimize2Icon : Maximize2Icon}
+            label={expansion.expanded ? t('exitFullscreen') : t('fullscreen')}
+            keys="shift+f"
+            side="bottom"
+            variant={expansion.expanded ? 'secondary' : 'ghost'}
+            aria-pressed={expansion.expanded}
+            onClick={expansion.toggle}
+            data-testid="viewer-fullscreen"
+          />
+        )}
       </Glass>
     </ViewportOverlay>
   )
