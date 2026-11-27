@@ -21,7 +21,9 @@ const SELECTED = 'border-primary ring-2 ring-primary/20'
 
 /** How the heat of a source is known: by its nameplate power, or by the temperature measured on it. */
 type HeatMode = 'power' | 'temperature'
-const DEFAULT_BOX_M = 1
+/** Length, width and height of the box a source starts as, in metres. */
+type BoxSize = [lengthM: number, widthM: number, heightM: number]
+const DEFAULT_BOX: BoxSize = [1, 1, 1]
 
 export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps & { selection: string | null; onSelect: (id: string) => void }) {
   const t = useT('model')
@@ -53,21 +55,25 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
       if (v) mutate(v)
     }, { atomic })
 
-  const addSource = (description: string, powerKw: number | null, mode: HeatMode = 'power') => {
+  const addSource = (description: string, powerKw: number | null, mode: HeatMode = 'power', size: BoxSize = DEFAULT_BOX) => {
     const id = nextId(model.heatSources, 'H')
     setModes((current) => ({ ...current, [id]: mode }))
     edit(
-      (m) =>
-        void m.heatSources.push({
+      (m) => {
+        // A machine larger than the building is cut down to it.
+        const [lengthM, widthM, heightM] = [Math.min(size[0], m.envelope.lengthM), Math.min(size[1], m.envelope.widthM), size[2]]
+        m.heatSources.push({
           id, description, powerKw, surfaceTempC: null,
           xM: m.envelope.lengthM / 2, yM: m.envelope.widthM / 2, zM: 0,
-          lengthM: DEFAULT_BOX_M, widthM: DEFAULT_BOX_M, heightM: DEFAULT_BOX_M,
+          lengthM, widthM, heightM,
           confidence: 1, photos: [], origin: 'advisor',
-        }),
+        })
+      },
       { atomic: true },
     )
     onSelect(id)
   }
+  const sizeText = (size: BoxSize) => `${size.map((side) => f.num(f.toUser.length(side), 1)).join(' × ')} ${f.symbol.length}`
   const addVent = () => {
     const id = nextId(model.existingVentilation, 'X')
     edit((m) => void m.existingVentilation.push({ id, kind: 'wind_turbine', quantity: 1, description: '', throatCm: 50, areaM2: null, flowM3h: null, confidence: 1, photos: [], origin: 'advisor' }), { atomic: true })
@@ -103,13 +109,16 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
                 <ChevronDownIcon data-icon="inline-end" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-72">
+            <DropdownMenuContent align="end" className="w-80">
               <DropdownMenuItem onSelect={() => addSource('', null, 'temperature')} data-testid="heat-add-temperature">{t('heatByTemperature')}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => addSource('', null)}>{t('heatBlank')}</DropdownMenuItem>
               {typicalLoads.length > 0 && <DropdownMenuSeparator />}
               {typicalLoads.map((load) => (
-                <DropdownMenuItem key={load.id} onSelect={() => addSource(te.dyn(`load.${load.id}`), load.powerKw)}>
-                  <span className="truncate">{te.dyn(`load.${load.id}`)}</span>
+                <DropdownMenuItem key={load.id} onSelect={() => addSource(te.dyn(`load.${load.id}`), load.powerKw, 'power', [load.lengthM, load.widthM, load.heightM])} data-testid={`heat-add-${load.id}`}>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate">{te.dyn(`load.${load.id}`)}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">{sizeText([load.lengthM, load.widthM, load.heightM])}</span>
+                  </span>
                   <span className="ml-auto text-xs text-muted-foreground tabular-nums">{f.num(load.powerKw, 1)} {UNIT.power}</span>
                 </DropdownMenuItem>
               ))}

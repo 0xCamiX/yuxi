@@ -769,7 +769,8 @@ export interface Lists {
   shots: ShotDef[]
   achRanges: AchRange[]
   /** Typical heat loads. Ids are translated by the UI. */
-  typicalLoads: { id: string; powerKw: number }[]
+  /** Machines to start a heat source from: their usual heat and size. */
+  typicalLoads: { id: string; powerKw: number; lengthM: number; widthM: number; heightM: number }[]
   cities: { name: string; lat: number; lon: number; altitudeM: number }[]
   aiModels: { id: string; name: string; inputUsdPerMTok: number; outputUsdPerMTok: number }[]
   weatherProviders: WeatherProviderId[]
