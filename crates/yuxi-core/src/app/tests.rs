@@ -4,6 +4,7 @@
 
 use super::Core;
 use crate::adapters::keychain::InMemorySecrets;
+use crate::adapters::share_memory::{MemoryShares, MEMORY_BASE_URL};
 use crate::adapters::simulated_ai::{SimulatedAi, SimulatedProviders};
 use crate::domain::ai::{JobStage, JobState};
 use crate::domain::building::BuildingModel;
@@ -12,11 +13,12 @@ use crate::domain::climate::tests::synthetic_series;
 use crate::domain::climate::{HourlySeries, WeatherProviderId};
 use crate::domain::message::{keys, AppError, AppResult, ErrorCode};
 use crate::domain::project::{Consent, Project, SiteMeasurements};
-use crate::domain::settings::{AiMode, AiSettings, Settings, WeatherSettings};
+use crate::domain::settings::{AiMode, AiSettings, Settings, ShareSettings, WeatherSettings};
 use crate::ports::ai::AiGateway;
 use crate::ports::elevation::ElevationProvider;
 use crate::ports::links::{LinkResolver, LinkTarget};
-use crate::ports::secrets::{credential_name, SecretStore};
+use crate::ports::secrets::{credential_name, SecretStore, SHARE_KEY};
+use crate::ports::share::ShareService;
 use crate::ports::weather::WeatherProvider;
 use crate::ports::ProviderFactory;
 use crate::services::photo_import;
@@ -31,6 +33,8 @@ struct Fixture {
     core: Core,
     secrets: Arc<InMemorySecrets>,
     ai: Arc<SimulatedAi>,
+    /// What reached the in-memory sharing service.
+    shares: Arc<MemoryShares>,
 }
 
 /// A fresh installation, not signed in.
@@ -39,8 +43,9 @@ fn fresh() -> Fixture {
     let secrets = Arc::new(InMemorySecrets::default());
     let providers = SimulatedProviders::new(0);
     let ai = providers.ai.clone();
+    let shares = providers.shares.clone();
     let core = Core::with(dir.path(), secrets.clone(), Arc::new(providers)).unwrap();
-    Fixture { dir, core, secrets, ai }
+    Fixture { dir, core, secrets, ai, shares }
 }
 
 /// Starts the installation as the UI does (in English) and signs the admin in.
@@ -558,6 +563,101 @@ fn the_site_is_located_from_the_shared_map_link() {
     assert_eq!((&saved["project"]["location"]["source"], &saved["project"]["location"]["mapsUrl"]), (&json!("map_link"), &json!("https://maps.app.goo.gl/AbCdEf123")));
 }
 
+/// Sets the sharing service up as an administrator would: address, then key.
+fn set_up_sharing(f: &Fixture) {
+    let mut settings: Value = f.core.dispatch("settings_get", json!({})).unwrap();
+    settings["share"]["baseUrl"] = json!(MEMORY_BASE_URL);
+    f.core.dispatch("settings_save", json!({"settings": settings})).unwrap();
+    let saved = f.core.dispatch("share_credential_save", json!({"credential": "org-key-0123456789-abcdef"})).unwrap();
+    assert_eq!(saved, json!({"configured": true, "suffix": "cdef", "organization": "Test organization"}));
+}
+
+#[test]
+fn a_project_is_shared_updated_and_revoked_with_a_link() {
+    let f = signed_in();
+    let bundle = f.core.dispatch("project_create_sample", json!({})).unwrap();
+    let id = bundle["project"]["id"].as_str().unwrap().to_string();
+    let options = json!({"expiresInDays": 15, "pin": null, "includePrices": false, "includeOptions": true, "includeReport": true, "locale": "es"});
+
+    // Nothing can be published until an administrator sets the service up.
+    assert_eq!(f.core.dispatch("share_status", json!({})).unwrap(), json!({"configured": false, "baseUrl": "", "keySuffix": null}));
+    let e = err(&f.core, "share_publish", json!({"projectId": id, "options": options}));
+    assert_eq!((e.code, e.key()), (ErrorCode::Validation, keys::ERROR_SHARE_NOT_CONFIGURED));
+    let mut settings: Value = f.core.dispatch("settings_get", json!({})).unwrap();
+    settings["share"]["baseUrl"] = json!("http://share.example.com/app");
+    assert_eq!(err(&f.core, "settings_save", json!({"settings": settings})).key(), keys::ERROR_SETTINGS_SHARE_URL_INVALID);
+    settings["share"]["baseUrl"] = json!(MEMORY_BASE_URL);
+    f.core.dispatch("settings_save", json!({"settings": settings})).unwrap();
+    // A key the service refuses is not stored.
+    assert_eq!(err(&f.core, "share_credential_save", json!({"credential": "wrong-key-0123456789-abcdef"})).key(), keys::ERROR_SHARE_UNAUTHORIZED);
+    assert_eq!(err(&f.core, "share_credential_save", json!({"credential": "short"})).key(), keys::ERROR_CREDENTIAL_FORMAT);
+    assert!(f.secrets.get(SHARE_KEY).unwrap().is_none());
+    set_up_sharing(&f);
+    assert_eq!(f.core.dispatch("share_status", json!({})).unwrap(), json!({"configured": true, "baseUrl": MEMORY_BASE_URL, "keySuffix": "cdef"}));
+    assert_eq!(f.core.dispatch("share_credential_test", json!({})).unwrap(), json!({"organization": "Test organization"}));
+
+    // The building as it is today: no proposal, no report yet.
+    let link = f.core.dispatch("share_publish", json!({"projectId": id, "options": options})).unwrap();
+    assert_eq!((link["id"].as_str(), link["status"].as_str(), link["revision"].as_u64(), link["proposalId"].as_str()), (Some("share-1"), Some("active"), Some(1), None));
+    assert!(link["url"].as_str().unwrap().starts_with("https://share.test/s/token"));
+    assert_eq!((&link["includeReport"], &link["includeOptions"], &link["hasPin"], &link["createdBy"]), (&json!(false), &json!(false), &json!(false), &json!("Administrator")));
+    {
+        let stored = f.shares.shares.lock().unwrap();
+        let upload = &stored[0].upload;
+        assert_eq!((upload.project_id.as_str(), upload.expires_in_days, upload.pin.as_deref(), upload.client_name.as_str()), (id.as_str(), 15, None, "Sample client"));
+        let names: Vec<&str> = upload.files.iter().map(|f| f.name).collect();
+        assert_eq!(names, ["field-current.json"]);
+        assert!(upload.files[0].bytes.len() > 50_000 && upload.files[0].bytes.len() < 1_500_000, "{} bytes", upload.files[0].bytes.len());
+        assert_eq!((&upload.snapshot["schemaVersion"], &upload.snapshot["proposal"], &upload.snapshot["files"]), (&json!(1), &Value::Null, &json!(["field-current.json"])));
+        assert_eq!(upload.snapshot["current"].as_array().unwrap().len(), 3);
+    }
+
+    // With two proposals, a report and a preview, the same link is replaced: its address stays.
+    let rec = f.core.dispatch("recommend", json!({"projectId": id})).unwrap();
+    let mut project = f.core.dispatch("project_get", json!({"id": id})).unwrap()["project"].clone();
+    let mut painted = rec["alternatives"][0]["proposal"].clone();
+    painted["roofCoating"] = json!({"coatingId": "coating-thermal", "coverage": 1.0});
+    project["proposals"] = json!([painted, rec["alternatives"][1]["proposal"].clone()]);
+    f.core.dispatch("project_save", json!({"project": project})).unwrap();
+    let pdf = base64::engine::general_purpose::STANDARD.encode(b"%PDF-1.4 shared report");
+    f.core.dispatch("report_save", json!({"projectId": id, "pdfBase64": pdf})).unwrap();
+    let jpeg = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode([0xFFu8, 0xD8, 0xFF, 0xE0, 0, 16]));
+    let with_pin = json!({"expiresInDays": 15, "pin": "4821", "includePrices": true, "includeOptions": true, "includeReport": true, "locale": "en"});
+    let updated = f.core.dispatch("share_update", json!({"shareId": "share-1", "options": with_pin, "previewJpeg": jpeg})).unwrap();
+    assert_eq!((&updated["url"], updated["revision"].as_u64(), &updated["hasPin"], &updated["proposalId"]), (&link["url"], Some(2), &json!(true), &json!("P1")));
+    assert_eq!((&updated["includeReport"], &updated["includeOptions"], &updated["createdAt"]), (&json!(true), &json!(true), &link["createdAt"]));
+    {
+        let stored = f.shares.shares.lock().unwrap();
+        assert_eq!(stored.len(), 1);
+        let upload = &stored[0].upload;
+        let names: Vec<&str> = upload.files.iter().map(|f| f.name).collect();
+        assert_eq!(names, ["field-current.json", "field-proposed.json", "report.pdf", "preview.jpg"]);
+        assert_eq!((upload.pin.as_deref(), upload.snapshot["options"].as_array().map(Vec::len), &upload.snapshot["proposal"]["id"]), (Some("4821"), Some(2), &json!("P1")));
+        assert_eq!(upload.snapshot["proposalDetails"]["coating"]["name"], "Thermal roof paint");
+    }
+    assert_eq!(err(&f.core, "share_publish", json!({"projectId": id, "options": {"expiresInDays": 0, "locale": "es"}})).key(), keys::ERROR_SHARE_EXPIRY_OUT_OF_RANGE);
+    assert_eq!(err(&f.core, "share_update", json!({"shareId": "share-1", "options": with_pin, "previewJpeg": "data:image/png;base64,AAAA"})).key(), keys::ERROR_SHARE_PREVIEW_INVALID);
+
+    // The list tells how often the client opened it; an open link keeps the project from being deleted.
+    let links = f.core.dispatch("shares_list", json!({"projectId": id})).unwrap();
+    assert_eq!((links.as_array().unwrap().len(), links[0]["views"].as_u64(), links[0]["status"].as_str()), (1, Some(3), Some("active")));
+    let e = err(&f.core, "project_delete", json!({"id": id}));
+    assert_eq!((e.key(), e.message.params["count"].as_u64()), (keys::ERROR_PROJECT_HAS_ACTIVE_LINKS, Some(1)));
+
+    let revoked = f.core.dispatch("share_revoke", json!({"id": "share-1"})).unwrap();
+    assert_eq!(revoked["status"], "revoked");
+    assert!(f.shares.shares.lock().unwrap()[0].revoked);
+    assert_eq!(f.core.dispatch("shares_list", json!({"projectId": id})).unwrap()[0]["status"], "revoked");
+    // A revoked link cannot be brought back, and a link that never existed is not found.
+    assert_eq!(err(&f.core, "share_update", json!({"shareId": "share-1", "options": with_pin})).key(), keys::ERROR_NOT_FOUND_SHARE);
+    assert_eq!(err(&f.core, "share_revoke", json!({"id": "nope"})).key(), keys::ERROR_NOT_FOUND_SHARE);
+    f.core.dispatch("project_delete", json!({"id": id})).unwrap();
+
+    // Publishing belongs to any advisor; the key, to the administrator.
+    f.core.dispatch("share_credential_delete", json!({})).unwrap();
+    assert_eq!(f.core.dispatch("share_status", json!({})).unwrap()["configured"], false);
+}
+
 #[test]
 fn critical_questions_block_the_simulation() {
     let f = signed_in();
@@ -833,6 +933,9 @@ impl ProviderFactory for StubProviders {
     }
     fn links(&self) -> Box<dyn LinkResolver> {
         Box::new(StubLinks)
+    }
+    fn share(&self, settings: &ShareSettings, key: &str) -> AppResult<Box<dyn ShareService>> {
+        crate::adapters::share_service(settings, key)
     }
 }
 

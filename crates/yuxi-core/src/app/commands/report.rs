@@ -19,12 +19,17 @@ pub fn register(r: &mut Registry) {
     r.register("report_path", MinRole::Advisor, report_path);
 }
 
-const REPORTS_DIR: &str = "reports";
+/// Folder of the generated PDFs inside the project's folder.
+pub(crate) const REPORTS_DIR: &str = "reports";
 
 /// Runs the simulation again and gathers everything the report shows, with the
 /// organization's branding and currency.
 fn report_data(ctx: &Ctx, args: ProjectIdArgs) -> AppResult<ReportData> {
-    let id = args.project_id.as_str();
+    gather(ctx, &args.project_id)
+}
+
+/// What the report and a shared link are built from: the project simulated again, right now.
+pub(crate) fn gather(ctx: &Ctx, id: &str) -> AppResult<ReportData> {
     let simulation = simulate_project(ctx, id)?;
     let repos = ctx.repos();
     let (model_version, model) = repos.models.current(id)?.ok_or_else(|| AppError::validation(keys::ERROR_MODEL_MISSING))?;

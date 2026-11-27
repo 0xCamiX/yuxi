@@ -9,12 +9,13 @@ import { attempt } from '@/lib/notify'
 import type { Settings } from '@/lib/types'
 import { useSession } from '@/stores/session'
 
-export type SettingsSection = 'organization' | 'ai' | 'climate'
+export type SettingsSection = 'organization' | 'ai' | 'climate' | 'sharing'
 
 const SECTION_KEYS: Record<SettingsSection, (keyof Settings)[]> = {
   organization: ['branding', 'currency'],
   ai: ['ai'],
   climate: ['weather', 'map'],
+  sharing: ['share'],
 }
 
 export const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
@@ -25,9 +26,11 @@ export const TILE_PARTS = { z: '{z}', x: '{x}', y: '{y}' }
 export const isHexColor = (text: string): boolean => /^#[0-9a-fA-F]{6}$/.test(text)
 export const isCurrencyCode = (text: string): boolean => /^[A-Z]{3}$/.test(text)
 export const isHttpUrl = (text: string): boolean => /^https?:\/\/\S+$/.test(text.trim())
+/** The sharing service: HTTPS and only the site; plain HTTP only on this machine (development). The core checks the same. */
+export const isShareUrl = (text: string): boolean => /^(https:\/\/[^\s/?#@]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)\/*$/.test(text.trim())
 export const isTileTemplate = (text: string): boolean => isHttpUrl(text) && ['{z}', '{x}', '{y}'].every((part) => text.includes(part))
 
-export type SettingsProblem = 'errorAccent' | 'errorCurrency' | 'errorBudget' | 'errorManagedUrlRequired' | 'errorManagedUrl' | 'errorTileTemplate'
+export type SettingsProblem = 'errorAccent' | 'errorCurrency' | 'errorBudget' | 'errorManagedUrlRequired' | 'errorManagedUrl' | 'errorTileTemplate' | 'errorShareUrl'
 
 /** First thing that would make the core reject the section, as a key of the `settings` dictionary. */
 export function sectionProblem(section: SettingsSection, s: Settings): SettingsProblem | null {
@@ -39,6 +42,8 @@ export function sectionProblem(section: SettingsSection, s: Settings): SettingsP
     const url = s.ai.managedBaseUrl.trim()
     if (s.ai.mode === 'managed' && url === '') return 'errorManagedUrlRequired'
     if (url !== '' && !isHttpUrl(url)) return 'errorManagedUrl'
+  } else if (section === 'sharing') {
+    if (s.share.baseUrl.trim() !== '' && !isShareUrl(s.share.baseUrl)) return 'errorShareUrl'
   } else if (!isTileTemplate(s.map.tileUrlTemplate)) return 'errorTileTemplate'
   return null
 }
@@ -56,6 +61,7 @@ function tidy(s: Settings): Settings {
     ai: { ...s.ai, managedBaseUrl: s.ai.managedBaseUrl.trim().replace(/\/+$/, '') },
     weather: { ...s.weather, openMeteoApiKey: s.weather.openMeteoApiKey.trim() },
     map: { tileUrlTemplate: s.map.tileUrlTemplate.trim(), attribution: s.map.attribution.trim() },
+    share: { baseUrl: s.share.baseUrl.trim().replace(/\/+$/, '') },
   }
 }
 

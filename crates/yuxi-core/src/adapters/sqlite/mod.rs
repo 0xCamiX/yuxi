@@ -10,6 +10,7 @@ mod models;
 mod photos;
 mod projects;
 mod settings;
+mod shares;
 mod usage;
 mod users;
 
@@ -45,6 +46,9 @@ CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL,
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ", "
 CREATE TABLE coatings (id TEXT PRIMARY KEY, doc TEXT NOT NULL);
+", "
+CREATE TABLE shares (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, created_at TEXT NOT NULL, doc TEXT NOT NULL);
+CREATE INDEX shares_by_project ON shares(project_id, created_at);
 "];
 
 pub struct SqliteStore {
@@ -125,6 +129,7 @@ pub fn open(data_dir: &Path) -> AppResult<Repositories> {
         usage: store.clone(),
         users: store.clone(),
         settings: store.clone(),
+        shares: store.clone(),
         archive: store,
     })
 }
@@ -171,7 +176,7 @@ mod tests {
             let v = s.query_map([], |r| r.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap();
             v
         };
-        assert_eq!(tables, ["api_usage", "bases", "catalog_history", "coatings", "measurements", "models", "photos", "projects", "reports", "settings", "simulations", "turbines", "users"]);
+        assert_eq!(tables, ["api_usage", "bases", "catalog_history", "coatings", "measurements", "models", "photos", "projects", "reports", "settings", "shares", "simulations", "turbines", "users"]);
     }
 
     #[test]

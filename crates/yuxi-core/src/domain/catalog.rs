@@ -331,7 +331,7 @@ pub struct CatalogChange {
 }
 
 /// Recommended air changes per hour by use (DIN 1946, Casals guide).
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AchRange {
     #[serde(rename = "use")]

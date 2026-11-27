@@ -135,6 +135,19 @@ export async function openMapLink(url: string): Promise<void> {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
+/** Opens a shared link in the system browser, to see what the client sees. */
+export async function openShareLink(url: string): Promise<void> {
+  if (inTauri) {
+    try {
+      await invoke('open_share_link', { url })
+    } catch (e) {
+      throw toApiError(e)
+    }
+    return
+  }
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
 /** Files dropped on the window. Returns the unsubscribe function. */
 export function onFileDrop(onDrop: (paths: string[]) => void, onHover: (inside: boolean) => void): () => void {
   if (inTauri) {

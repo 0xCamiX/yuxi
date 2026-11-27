@@ -5,10 +5,11 @@ pub mod elevation;
 pub mod links;
 pub mod repository;
 pub mod secrets;
+pub mod share;
 pub mod weather;
 
 use crate::domain::message::AppResult;
-use crate::domain::settings::{AiSettings, WeatherSettings};
+use crate::domain::settings::{AiSettings, ShareSettings, WeatherSettings};
 
 /// Builds the active providers from the settings. The application asks for one
 /// each time it needs it, so a change of settings applies to the next call.
@@ -19,4 +20,6 @@ pub trait ProviderFactory: Send + Sync {
     fn elevation(&self, settings: &WeatherSettings) -> Box<dyn elevation::ElevationProvider>;
     /// Opens the map links clients share to locate the site.
     fn links(&self) -> Box<dyn links::LinkResolver>;
+    /// The service that hosts shared links, authenticated with the organization's `key`.
+    fn share(&self, settings: &ShareSettings, key: &str) -> AppResult<Box<dyn share::ShareService>>;
 }

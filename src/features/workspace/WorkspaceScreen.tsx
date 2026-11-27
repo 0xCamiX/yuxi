@@ -4,7 +4,7 @@
 
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { cn } from 'cn'
-import { DownloadIcon, FolderSearchIcon } from 'lucide-react'
+import { DownloadIcon, FolderSearchIcon, Share2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ErrorState, LoadingState, Pill, Spinner, Tip } from '@/components/fields'
 import { AppShell, useChrome } from '@/components/shell'
@@ -19,6 +19,7 @@ import { useProject } from '@/stores/project'
 import ClimateStep from '@/features/climate/ClimateStep'
 import PhotosStep from '@/features/photos/PhotosStep'
 import { exportProject } from '@/features/projects/export'
+import { useShareDialog } from '@/features/share/store'
 import { STATUS_TONE } from '@/features/projects/status'
 import SiteStep from '@/features/site/SiteStep'
 import { useWorkspaceNav } from './navigation'
@@ -65,6 +66,12 @@ function ProjectHeader({ bundle }: { bundle: ProjectBundle }) {
     setExporting(false)
     if (path) notify.success(tp('exported'), path)
   }
+  // The share dialog lives in the Report step, where the 3D captures of its preview are.
+  const ts = useT('share')
+  const share = () => {
+    useWorkspaceNav.getState().goTo('report')
+    useShareDialog.getState().setOpen(true)
+  }
   const exportRef = useRef(exportNow)
   exportRef.current = exportNow
   useShortcuts([{ id: 'project-export', keys: 'mod+e', group: 'project', label: t('scExport'), run: () => exportRef.current() }], [t])
@@ -86,6 +93,12 @@ function ProjectHeader({ bundle }: { bundle: ProjectBundle }) {
         <span tabIndex={0} className={cn('rounded-sm text-xs tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50', overBudget ? 'text-warning' : 'text-muted-foreground')} data-testid="project-ai-spend">
           {t('aiSpend', { spent: f.money(spentUsd, 'USD'), budget: f.money(project.aiBudgetUsd, 'USD') })}
         </span>
+      </Tip>
+      <Tip label={ts('shareButtonHint')} side="bottom">
+        <Button variant="outline" size="sm" onClick={share} data-testid="project-share">
+          <Share2Icon />
+          {ts('shareButton')}
+        </Button>
       </Tip>
       <Tip label={t('exportHint')} keys="mod+e" side="bottom">
         <Button variant="outline" size="sm" onClick={exportNow} disabled={exporting} data-testid="project-export">

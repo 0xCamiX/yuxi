@@ -1,0 +1,6 @@
+dist/
+.vercel/
+.astro/
+.env
+.env.*
+!.env.example

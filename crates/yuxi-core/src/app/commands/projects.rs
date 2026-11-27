@@ -9,6 +9,7 @@ use crate::domain::catalog::{ach_range, heat_per_person};
 use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::project::{Client, Consent, InternalLoads, Location, Parameters, Project, ProjectStatus, ProjectSummary, SiteMeasurements};
 use crate::domain::settings::Role;
+use crate::domain::share::ShareStatus;
 use crate::services::seeding;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -118,6 +119,12 @@ fn project_save(ctx: &Ctx, args: SaveArgs) -> AppResult<ProjectBundle> {
 
 fn project_delete(ctx: &Ctx, args: IdArgs) -> AppResult<()> {
     ctx.repos().projects.get(&args.id)?;
+    // Deleting the project would leave its links open with nobody able to revoke them.
+    let now = clock::now();
+    let open = ctx.repos().shares.list(&args.id)?.iter().filter(|l| l.status_at(&now) == ShareStatus::Active).count();
+    if open > 0 {
+        return Err(AppError::validation(keys::ERROR_PROJECT_HAS_ACTIVE_LINKS).with("count", open));
+    }
     ctx.repos().projects.delete(&args.id)?;
     ctx.core.jobs().remove(&args.id);
     Ok(())

@@ -1,0 +1,213 @@
+// End-to-end test of a shared link: the real core (through the dev bridge)
+// publishes to the web app (`web/`, in dev mode with storage in memory) over
+// HTTP, and a phone-sized browser opens the link as a client would.
+//
+//   cargo build -p yuxi-dev && npm run e2e:web
+//
+// Screenshots go to e2e/output-share/. The run fails on any failed check or
+// any error logged by the page.
+
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium, devices } from 'playwright'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const output = join(root, 'e2e', 'output-share')
+const data = mkdtempSync(join(tmpdir(), 'yuxi-share-'))
+const [bridgePort, webPort] = [4589, 4599]
+const web = `http://127.0.0.1:${webPort}`
+const key = 'dev-key-0123456789-abcdefghij'
+rmSync(output, { recursive: true, force: true })
+mkdirSync(output, { recursive: true })
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+async function waitFor(url, what) {
+  for (let i = 0; i < 240; i++) {
+    if (await fetch(url).then((r) => r.status < 500).catch(() => false)) return
+    await sleep(250)
+  }
+  throw new Error(`${what} did not start`)
+}
+
+// `astro dev` detaches by itself; it is stopped at the end with `astro dev stop`.
+const astro = (...args) => execFileSync('npx', ['astro', 'dev', ...args], { cwd: join(root, 'web'), env: { ...process.env, SHARE_STORE: 'memory', SHARE_DEV_KEY: key }, stdio: 'ignore' })
+try {
+  astro('stop')
+} catch {}
+const starting = spawn('npx', ['astro', 'dev', '--port', String(webPort)], { cwd: join(root, 'web'), env: { ...process.env, SHARE_STORE: 'memory', SHARE_DEV_KEY: key }, stdio: 'ignore' })
+const bridge = spawn(join(root, 'target', 'debug', 'yuxi-dev'), ['--data', data, '--port', String(bridgePort), '--simulated-ai'], { stdio: 'inherit' })
+
+/** A command of the core, as the desktop UI sends it. */
+async function core(cmd, args = {}) {
+  const body = await fetch(`http://127.0.0.1:${bridgePort}/api`, { method: 'POST', body: JSON.stringify({ cmd, args }) }).then((r) => r.json())
+  if (!body.ok) throw Object.assign(new Error(`${cmd}: ${body.error.message}`), { key: body.error.key })
+  return body.data
+}
+
+const failures = []
+let checks = 0
+function check(condition, what) {
+  checks++
+  console.log(`   ${condition ? 'ok ' : 'FAIL'}  ${what}`)
+  if (!condition) failures.push(what)
+}
+
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
+// A phone, at one device pixel per CSS pixel so the software renderer keeps up with the 3D view.
+const context = await browser.newContext({ ...devices['Pixel 7'], deviceScaleFactor: 1, locale: 'es-CO' })
+const page = await context.newPage()
+const pageErrors = []
+page.on('pageerror', (e) => pageErrors.push(String(e)))
+page.on('console', (m) => {
+  // A page that answers 404 or 410 on purpose logs the failed load itself.
+  if (m.type() === 'error' && !/status of 4(01|04|10|23)/.test(m.text())) pageErrors.push(m.text())
+})
+let shots = 0
+const shot = async (name, settle = 600) => {
+  await page.waitForTimeout(settle)
+  await page.screenshot({ path: join(output, `${String(++shots).padStart(2, '0')}-${name}.png`) })
+}
+const id = (testId) => page.locator(`[data-testid="${testId}"]`)
+
+try {
+  await waitFor(`http://127.0.0.1:${bridgePort}/api`, 'the dev bridge')
+  await waitFor(web, 'the web app')
+
+  console.log('1. A project with two proposals, prices and a report')
+  await core('app_info', { locale: 'es' })
+  await core('session_login', { userId: 'admin' })
+  const bundle = await core('project_create_sample')
+  const projectId = bundle.project.id
+  const { catalog } = await core('catalog_get')
+  for (const turbine of catalog.turbines) await core('turbine_save', { turbine: { ...turbine, price: turbine.id === 'turbine-31' ? 950000 : 720000 } })
+  for (const base of catalog.bases) await core('base_save', { base: { ...base, price: 120000 } })
+  await core('coating_save', { coating: { ...catalog.coatings[0], pricePerM2: 18000 } })
+  const recommendation = await core('recommend', { projectId })
+  const [first, second] = recommendation.alternatives.map((a) => a.proposal)
+  const project = (await core('project_get', { id: projectId })).project
+  project.client = { name: 'Textiles del Valle', contact: 'Marta Ruiz', phone: '+57 300 555 0101', email: 'marta@textiles.example' }
+  project.proposals = [
+    { ...first, title: 'Extractores y pintura térmica', status: 'final', roofCoating: { coatingId: 'coating-thermal', coverage: 1 }, note: 'Instalación en dos días, sin detener la operación.' },
+    second,
+  ]
+  await core('project_save', { project })
+  await core('report_save', { projectId, pdfBase64: Buffer.from('%PDF-1.4\n% informe de prueba\n').toString('base64') })
+
+  console.log('2. The administrator sets the service up and the advisor publishes')
+  const settings = await core('settings_get')
+  settings.share.baseUrl = web
+  settings.branding.companyName = 'Ventilación Andina S.A.S.'
+  await core('settings_save', { settings })
+  let refused = null
+  try {
+    await core('share_credential_save', { credential: 'not-the-key-0123456789-abcdef' })
+  } catch (e) {
+    refused = e.key
+  }
+  check(refused === 'error.share.unauthorized', 'a key the service does not know is refused and not stored')
+  const saved = await core('share_credential_save', { credential: key })
+  check(saved.organization === 'Development' && saved.configured, 'the key is tested against the service before it is stored')
+
+  // The preview of the link: a JPEG of the 3D view, as the desktop UI captures it.
+  await page.setContent('<body style="margin:0;background:#0d6b80;color:white;font:600 40px sans-serif"><p style="padding:60px">Bodega</p></body>')
+  const previewJpeg = `data:image/jpeg;base64,${(await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64')}`
+  const options = { expiresInDays: 30, pin: null, includePrices: true, includeOptions: true, includeReport: true, locale: 'es' }
+  const link = await core('share_publish', { projectId, options, previewJpeg })
+  check(new RegExp(`^${web}/s/[A-Za-z0-9_-]{22}$`).test(link.url) && link.status === 'active' && link.proposalId === 'P1', 'publishing returns the address of the link')
+  const token = link.url.split('/s/')[1]
+
+  console.log('3. The client opens the link on a phone')
+  const response = await page.goto(link.url)
+  check(response.status() === 200 && response.headers()['x-robots-tag'] === 'noindex, nofollow' && response.headers()['cache-control'] === 'private, no-store', 'the page is served only to who has the link, and not indexed')
+  await id('share-viewer').waitFor({ timeout: 60000 })
+  check((await id('share-title').innerText()).includes('Bodega de 30'), 'it shows the project')
+  check((await page.content()).includes('Ventilación Andina') && (await id('share-status').innerText()) === 'Propuesta final', 'it carries the company and says the proposal is the final one')
+  const text = await page.locator('body').innerText()
+  check(!/300 555|marta@|Marta Ruiz/.test(await page.content()), "the client's contact details are nowhere in the page")
+  check(/Renovaciones de aire por hora/i.test(text) && /→/.test(await id('share-summary').innerText()), 'the summary compares today with the proposal')
+  await id('share-scene').locator('canvas').waitFor({ timeout: 60000 })
+  await shot('link-top', 3500)
+  check((await id('share-proposal').innerText()).includes('Pintura térmica') && (await id('share-proposal').innerText()).includes('Cali'), 'it lists what is proposed, with the field test of the paint')
+  check((await id('share-options').locator('tbody tr').count()) === 3, 'the options are compared with the building today')
+  check(/\$\s?[\d.]+/.test(await id('share-quote').innerText()), 'the quote shows prices because the advisor included them')
+  for (const section of ['share-proposal', 'share-results', 'share-options', 'share-quote']) {
+    await id(section).scrollIntoViewIfNeeded()
+    await shot(`link-${section.slice(6)}`, 400)
+  }
+  await id('share-notes').locator('summary').click()
+  await id('share-notes').scrollIntoViewIfNeeded()
+  await shot('link-notes', 400)
+  const pdf = await context.request.get(await id('share-download').getAttribute('href').then((href) => web + href))
+  check(pdf.status() === 200 && pdf.headers()['content-type'] === 'application/pdf' && (await pdf.text()).startsWith('%PDF'), 'the report downloads from the link')
+  await id('share-scene').scrollIntoViewIfNeeded()
+  await id('share-variant-current').click()
+  await shot('link-today', 2500)
+  await id('share-locale-en').click()
+  check((await id('share-proposal').locator('h2').innerText()) === 'What is proposed' && (await id('share-status').innerText()) === 'Final proposal', 'the client can read it in English')
+  await id('share-locale-es').click()
+
+  console.log('4. The link in a chat, and what the advisor sees')
+  const preview = await fetch(link.url, { headers: { 'User-Agent': 'WhatsApp/2.23.20.0 A' } }).then((r) => r.text())
+  check(preview.includes(`<meta property="og:image" content="${web}/api/v1/view/${token}/files/preview.jpg"`) && preview.includes('og:title') && preview.includes('Textiles del Valle'), 'a chat preview gets the title, the client and the image')
+  const image = await fetch(`${web}/api/v1/view/${token}/files/preview.jpg`)
+  check(image.status === 200 && image.headers.get('content-type') === 'image/jpeg', 'the preview image is served')
+  const [listed] = await core('shares_list', { projectId })
+  const openedOnce = listed.views === 1 && !!listed.lastViewedAt && listed.status === 'active'
+  // When it fails, what the service answered tells a double count from a list that did not refresh.
+  if (!openedOnce) console.log('      listed:', JSON.stringify({ views: listed.views, lastViewedAt: listed.lastViewedAt, status: listed.status }))
+  check(openedOnce, 'the advisor sees the client opened it once (previews do not count)')
+
+  console.log('5. The same link, replaced and protected with a PIN')
+  const updated = await core('share_update', { shareId: link.id, options: { ...options, pin: '4821', includePrices: false, includeOptions: false } })
+  check(updated.url === link.url && updated.revision === 2 && updated.hasPin, 'updating keeps the address')
+  await context.clearCookies()
+  await page.goto(link.url)
+  check((await id('share-state').innerText()) === 'Este estudio está protegido' && !(await page.content()).includes('Textiles'), 'with a PIN the page tells nothing until it is typed')
+  await id('share-pin').fill('0000')
+  await id('share-pin-open').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="share-pin-error"]')?.textContent?.includes('Intentos restantes: 4'))
+  check(true, 'a wrong PIN says how many attempts are left')
+  await shot('link-pin')
+  await id('share-pin').fill('4821')
+  await id('share-pin-open').click()
+  await id('share-viewer').waitFor({ timeout: 60000 })
+  check((await id('share-quote').count()) === 0 && (await id('share-options').count()) === 0, 'the replaced link no longer shows prices or the other options')
+  await page.reload()
+  await id('share-viewer').waitFor({ timeout: 60000 })
+  check(true, 'the browser is remembered after the PIN')
+
+  console.log('6. Revoked, and links that never were')
+  const revoked = await core('share_revoke', { id: link.id })
+  check(revoked.status === 'revoked', 'the advisor revokes the link')
+  const gone = await page.goto(link.url)
+  check(gone.status() === 410 && (await id('share-state').innerText()) === 'Este enlace ya no está disponible', 'a revoked link no longer opens')
+  check((await fetch(`${web}/api/v1/view/${token}/files/report.pdf`)).status === 404, 'and neither do its files')
+  await shot('link-revoked')
+  const missing = await page.goto(`${web}/s/AAAAAAAAAAAAAAAAAAAAAA`)
+  check(missing.status() === 404 && (await id('share-state').innerText()) === 'Este enlace no existe', 'an address that is not a link says so')
+} catch (e) {
+  failures.push(`the test stopped: ${e.message.split('\n')[0]}`)
+  console.log(e)
+  await page.screenshot({ path: join(output, 'failure.png') }).catch(() => undefined)
+} finally {
+  await browser.close()
+  bridge.kill()
+  starting.kill()
+  try {
+    astro('stop')
+  } catch {}
+  rmSync(data, { recursive: true, force: true })
+}
+
+if (pageErrors.length) {
+  console.log('\nErrors logged by the page:')
+  for (const e of [...new Set(pageErrors)].slice(0, 20)) console.log('  ', e)
+}
+console.log(`\n${checks - failures.length}/${checks} checks passed, ${pageErrors.length} page errors. Screenshots in e2e/output-share/`)
+if (failures.length || pageErrors.length) {
+  for (const f of failures) console.log('  FAILED:', f)
+  process.exit(1)
+}

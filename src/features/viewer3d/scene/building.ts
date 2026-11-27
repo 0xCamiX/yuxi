@@ -243,7 +243,8 @@ function addCeiling({ group, model, clipping, selectables, selection }: SceneCon
 
   // Grilles only connect the room with the attic when the ceiling says so.
   if (ceiling.connection !== 'grilles') return
-  for (const grille of ceiling.grilles) {
+  // The snapshot of a link shared before grilles could be drawn has no list.
+  for (const grille of ceiling.grilles ?? []) {
     const [l, w] = [Math.max(grille.lengthM, 0.05), Math.max(grille.widthM, 0.05)]
     // A hair above the ceiling, so the two surfaces do not fight for the same depth.
     const z = ceiling.heightM + 0.02

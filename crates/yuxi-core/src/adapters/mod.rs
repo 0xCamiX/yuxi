@@ -6,16 +6,20 @@ pub mod http_links;
 pub mod keychain;
 pub mod nasa_power;
 pub mod open_meteo;
+pub mod share_http;
+#[cfg(any(test, feature = "simulated-ai"))]
+pub mod share_memory;
 #[cfg(any(test, feature = "simulated-ai"))]
 pub mod simulated_ai;
 pub mod sqlite;
 
 use crate::domain::climate::WeatherProviderId;
 use crate::domain::message::{keys, AppError, AppResult};
-use crate::domain::settings::{AiMode, AiSettings, WeatherSettings};
+use crate::domain::settings::{AiMode, AiSettings, ShareSettings, WeatherSettings};
 use crate::ports::ai::AiGateway;
 use crate::ports::elevation::ElevationProvider;
 use crate::ports::links::LinkResolver;
+use crate::ports::share::ShareService;
 use crate::ports::weather::WeatherProvider;
 use crate::ports::ProviderFactory;
 
@@ -47,6 +51,12 @@ pub fn elevation_provider(settings: &WeatherSettings) -> Box<dyn ElevationProvid
     Box::new(open_meteo::OpenMeteo::new(&settings.open_meteo_api_key))
 }
 
+/// The sharing service at the configured address, authenticated with the organization's key.
+pub fn share_service(settings: &ShareSettings, key: &str) -> AppResult<Box<dyn ShareService>> {
+    let base = settings.endpoint().ok_or_else(|| AppError::validation(keys::ERROR_SHARE_NOT_CONFIGURED))?;
+    Ok(Box::new(share_http::HttpShares::new(base, key)))
+}
+
 /// The real services.
 #[derive(Default)]
 pub struct LiveProviders;
@@ -66,6 +76,10 @@ impl ProviderFactory for LiveProviders {
 
     fn links(&self) -> Box<dyn LinkResolver> {
         Box::new(http_links::HttpLinks)
+    }
+
+    fn share(&self, settings: &ShareSettings, key: &str) -> AppResult<Box<dyn ShareService>> {
+        share_service(settings, key)
     }
 }
 

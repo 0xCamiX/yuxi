@@ -16,7 +16,8 @@ import catalog from './catalog'
 import calibration from './calibration'
 import usage from './usage'
 import settings from './settings'
+import share from './share'
 
-const en = { common, shell, enums, projects, workspace, site, photos, model, viewer, climate, simulation, proposal, report, catalog, calibration, usage, settings }
+const en = { common, shell, enums, projects, workspace, site, photos, model, viewer, climate, simulation, proposal, report, catalog, calibration, usage, settings, share }
 
 export default en

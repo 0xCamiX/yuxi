@@ -1,0 +1,396 @@
+// What a client sees when they open a shared link: the study in plain words,
+// phone first. It only draws the snapshot the desktop app published; every
+// figure was computed there, by the engine.
+
+import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
+import { cn } from 'cn'
+import { FileDownIcon } from 'lucide-react'
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { RoofPlan } from '@/features/proposal/RoofPlan'
+import { useScenarioName } from '@/features/simulation/labels'
+import { LOCALE_NAMES, LOCALES, useMessage, useT } from '@/i18n'
+import { formatDate } from '@/lib/format'
+import { SHARE_FILES, type Locale, type ShareSnapshot, type SharedOption, type SimResult } from '@/lib/types'
+import { METRIC, useUnits } from '@/lib/units'
+import { useSession } from '@/stores/session'
+import type { Variant } from './Scene'
+
+const Scene = lazy(() => import('./Scene'))
+
+/** Black or white, whichever reads on the organization's accent colour. */
+function inkOn(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.6 ? '#10181c' : '#ffffff'
+}
+
+function Section({ title, hint, children, testId }: { title: string; hint?: string; children: ReactNode; testId?: string }) {
+  return (
+    <section className="flex flex-col gap-3" data-testid={testId}>
+      <header className="flex flex-col gap-0.5">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {hint && <p className="text-sm leading-snug text-muted-foreground">{hint}</p>}
+      </header>
+      {children}
+    </section>
+  )
+}
+
+function Figure({ label, value, foot, tone }: { label: string; value: ReactNode; foot?: ReactNode; tone?: 'good' | 'short' }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-xl border bg-card px-4 py-3">
+      <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
+      <span className={cn('text-2xl leading-tight font-semibold tabular-nums', tone === 'good' && 'text-success', tone === 'short' && 'text-warning')}>{value}</span>
+      {foot && <span className="text-xs leading-snug text-muted-foreground">{foot}</span>}
+    </div>
+  )
+}
+
+const resultOf = (results: SimResult[] | null, scenarioId: string | undefined) => results?.find((r) => r.scenarioId === scenarioId) ?? null
+
+export default function ShareViewer({ token }: { token: string }) {
+  const snapshot = useMemo(() => JSON.parse(document.getElementById('yuxi-snapshot')!.textContent!) as ShareSnapshot, [])
+  // The page opens in the language the advisor chose, in metric units and light.
+  useState(() => useSession.setState({ preferences: { locale: snapshot.locale, units: METRIC, theme: 'light' } }))
+  const locale = useSession((s) => s.preferences.locale)
+  const setLocale = (next: Locale) => {
+    document.documentElement.lang = next
+    useSession.setState((s) => ({ preferences: { ...s.preferences, locale: next } }))
+  }
+
+  const t = useT('share')
+  const f = useUnits()
+  const say = useMessage()
+  const scenarioName = useScenarioName()
+  const { branding, project, proposalDetails: details } = snapshot
+  const hasProposal = !!snapshot.proposed && !!details
+  const [variant, setVariant] = useState<Variant>(hasProposal ? 'proposed' : 'current')
+
+  const design = snapshot.scenarios.find((s) => s.id === snapshot.designScenarioId) ?? snapshot.scenarios[0]
+  const today = resultOf(snapshot.current, design?.id)
+  const proposed = resultOf(snapshot.proposed, design?.id)
+  const target = snapshot.targetAch
+  const fromTo = (from: string, to: string | null) => (to === null ? from : t('pageFromTo', { from, to }))
+  const money = (value: number | null) => (value === null ? t('pageToBeDefined') : f.money(value, snapshot.currency))
+  const accent = /^#[0-9a-f]{6}$/i.test(branding.accentColor) ? branding.accentColor : '#0d6b80'
+  const ink = inkOn(accent)
+  const louverArea = details?.inletLouvers.reduce((sum, l) => sum + l.widthM * l.heightM, 0) ?? 0
+  const turbineCount = details?.groups.reduce((n, g) => n + g.quantity, 0) ?? 0
+  const optionTitle = (o: SharedOption) => o.title || [...o.turbines.map((x) => t('pageTurbines', { count: x.quantity, name: x.name })), o.coating].filter(Boolean).join(' + ') || t('pageOptionUntitled', { id: o.id })
+
+  return (
+    <TooltipProvider delayDuration={350}>
+      <div data-testid="share-viewer">
+        <header style={{ background: accent, color: ink }}>
+          <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 pt-4 pb-7">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                {branding.logo && <img src={branding.logo} alt="" className="h-9 max-w-32 rounded bg-white object-contain p-1" />}
+                <span className="truncate text-sm font-medium opacity-90">{branding.companyName ? t('pagePreparedBy', { company: branding.companyName }) : t('pageStudy')}</span>
+              </div>
+              <div role="group" aria-label={t('pageLanguage')} className="flex shrink-0 gap-1 text-xs">
+                {LOCALES.map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    aria-pressed={l === locale}
+                    onClick={() => setLocale(l)}
+                    className={cn('rounded-md px-2 py-1 font-medium', l === locale ? 'bg-black/20' : 'opacity-70 hover:opacity-100')}
+                    data-testid={`share-locale-${l}`}
+                  >
+                    {LOCALE_NAMES[l]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <p className="text-xs font-medium tracking-wide uppercase opacity-80">{t('pageStudy')}</p>
+              <h1 className="text-2xl leading-tight font-semibold sm:text-3xl" data-testid="share-title">
+                {project.name}
+              </h1>
+              <p className="text-sm opacity-90">{[project.client && t('pageFor', { client: project.client }), project.city].filter(Boolean).join(' · ')}</p>
+              {details && (
+                <span className="mt-1 self-start rounded-full bg-black/20 px-2.5 py-0.5 text-xs font-medium" data-testid="share-status">
+                  {details.status === 'final' ? t('pageStatusFinal') : t('pageStatusDraft')}
+                </span>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <main className="mx-auto flex max-w-4xl flex-col gap-9 px-4 py-7">
+          {design && today && (
+            <section className="flex flex-col gap-3" data-testid="share-summary">
+              <p className="text-sm leading-snug text-muted-foreground">{t('pageDesign', { wind: f.wind(design.windKmh), temp: f.temp(design.outdoorTempC) })}</p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Figure
+                  label={t('pageBoxAch')}
+                  value={fromTo(f.num(today.ach, 1), proposed ? f.num(proposed.ach, 1) : null)}
+                  tone={proposed ? (proposed.ach >= target ? 'good' : 'short') : undefined}
+                  foot={proposed ? t(proposed.ach >= target ? 'pageBoxAchMeets' : 'pageBoxAchMisses', { target: f.num(target, 1) }) : t('pageBoxAchTarget', { target: f.num(target, 1) })}
+                />
+                <Figure
+                  label={t('pageBoxIndoor')}
+                  value={fromTo(f.temp(today.indoorTempC), proposed ? f.temp(proposed.indoorTempC) : null)}
+                  foot={t('pageBoxIndoorFoot', { temp: f.temp(today.outdoorTempC) })}
+                />
+                <Figure
+                  label={t('pageBoxRoof')}
+                  value={fromTo(f.temp(today.roof.outerSurfaceTempC, 0), proposed ? f.temp(proposed.roof.outerSurfaceTempC, 0) : null)}
+                  foot={proposed ? t('pageBoxRoofFootBoth', { from: f.temp(today.roof.innerSurfaceTempC, 0), to: f.temp(proposed.roof.innerSurfaceTempC, 0) }) : t('pageBoxRoofFoot', { temp: f.temp(today.roof.innerSurfaceTempC, 0) })}
+                />
+              </div>
+            </section>
+          )}
+
+          <Section title={t('pageSceneTitle')} hint={t('pageSceneHint')} testId="share-scene">
+            {hasProposal && (
+              <div role="group" aria-label={t('pageSceneShow')} className="flex gap-1 self-start rounded-lg border bg-card p-1 text-sm">
+                {(['current', 'proposed'] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={v === variant}
+                    onClick={() => setVariant(v)}
+                    className={cn('rounded-md px-3 py-1.5 font-medium', v === variant ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}
+                    data-testid={`share-variant-${v}`}
+                  >
+                    {v === 'current' ? t('pageToday') : t('pageWithProposal')}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="h-[62vh] min-h-80 overflow-hidden rounded-xl border">
+              <Suspense fallback={<p className="flex h-full items-center justify-center text-sm text-muted-foreground">{t('pageSceneLoading')}</p>}>
+                <Scene snapshot={snapshot} token={token} variant={variant} />
+              </Suspense>
+            </div>
+          </Section>
+
+          <Section title={t('pageProposalTitle')} testId="share-proposal">
+            {!details ? (
+              <p className="text-sm text-muted-foreground">{t('pageProposalNone')}</p>
+            ) : (
+              <>
+                {details.title.trim() && <p className="text-base font-medium">{details.title.trim()}</p>}
+                <ul className="flex flex-col gap-2 text-sm">
+                  {details.groups
+                    .filter((g) => g.quantity > 0)
+                    .map((g, i) => (
+                      <li key={i} className="rounded-lg border bg-card px-3 py-2">
+                        <span className="font-medium">{t('pageTurbines', { count: g.quantity, name: g.name ?? g.modelId })}</span>
+                        {g.base && <span className="block text-xs text-muted-foreground">{t('pageBase', { name: g.base.name })}</span>}
+                      </li>
+                    ))}
+                  {details.coating && (
+                    <li className="rounded-lg border bg-card px-3 py-2">
+                      <span className="font-medium">{t('pagePaint', { name: details.coating.name ?? details.coating.coatingId, area: f.area(details.coating.areaM2, 0) })}</span>
+                      {details.coating.surfaceReductionC !== null && (
+                        <span className="block text-xs text-muted-foreground">
+                          {details.coating.testSite
+                            ? t('pagePaintTestSite', { site: details.coating.testSite, reduction: f.tempDelta(details.coating.surfaceReductionC, 0) })
+                            : t('pagePaintTest', { reduction: f.tempDelta(details.coating.surfaceReductionC, 0) })}
+                        </span>
+                      )}
+                    </li>
+                  )}
+                  {louverArea > 0 && <li className="rounded-lg border bg-card px-3 py-2 font-medium">{t('pageLouvers', { area: f.area(louverArea) })}</li>}
+                </ul>
+                {details.note.trim() && <p className="text-sm leading-relaxed whitespace-pre-line">{details.note.trim()}</p>}
+                {snapshot.proposal && turbineCount > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <h3 className="text-sm font-semibold">{t('pagePlanTitle')}</h3>
+                    <div className="relative h-64 rounded-xl border bg-card p-3 sm:h-80">
+                      <RoofPlan className="absolute inset-3" model={snapshot.model} proposal={snapshot.proposal} />
+                    </div>
+                    <p className="text-xs text-muted-foreground">{t('pagePlanHint')}</p>
+                  </div>
+                )}
+              </>
+            )}
+          </Section>
+
+          <Section title={t('pageResultsTitle')} hint={t('pageResultsHint')} testId="share-results">
+            <div className="overflow-x-auto rounded-xl border bg-card">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-4">{t('pageColScenario')}</TableHead>
+                    <TableHead className="text-right">{t('pageColAch')}</TableHead>
+                    <TableHead className="pr-4 text-right">{t('pageColIndoor')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {snapshot.scenarios.map((s) => {
+                    const a = resultOf(snapshot.current, s.id)
+                    const b = resultOf(snapshot.proposed, s.id)
+                    return (
+                      <TableRow key={s.id}>
+                        <TableCell className="pl-4 whitespace-normal">
+                          {s.id === design?.id ? t('pageDesignMark', { name: scenarioName(s) }) : scenarioName(s)}
+                          <span className="block text-xs text-muted-foreground">{f.wind(s.windKmh)}</span>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {fromTo(f.num(a?.ach, 1), b ? f.num(b.ach, 1) : null)}
+                          {b && <span className={cn('block text-xs', b.ach >= target ? 'text-success' : 'text-warning')}>{t(b.ach >= target ? 'pageBoxAchMeets' : 'pageBoxAchMisses', { target: f.num(target, 1) })}</span>}
+                        </TableCell>
+                        <TableCell className="pr-4 text-right tabular-nums">{fromTo(f.temp(a?.indoorTempC), b ? f.temp(b.indoorTempC) : null)}</TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </Section>
+
+          <Section title={t('pageRoofTitle')} hint={t('pageRoofHint')} testId="share-roof">
+            <div className="overflow-x-auto rounded-xl border bg-card">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-4">{t('pageColScenario')}</TableHead>
+                    <TableHead className="text-right">{t('pageColRoof')}</TableHead>
+                    <TableHead className="pr-4 text-right">{t('pageColRoofBelow')}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {snapshot.scenarios.map((s) => {
+                    const a = resultOf(snapshot.current, s.id)
+                    const b = resultOf(snapshot.proposed, s.id)
+                    return (
+                      <TableRow key={s.id}>
+                        <TableCell className="pl-4 whitespace-normal">{scenarioName(s)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{fromTo(f.temp(a?.roof.outerSurfaceTempC, 0), b ? f.temp(b.roof.outerSurfaceTempC, 0) : null)}</TableCell>
+                        <TableCell className="pr-4 text-right tabular-nums">{fromTo(f.temp(a?.roof.innerSurfaceTempC, 0), b ? f.temp(b.roof.innerSurfaceTempC, 0) : null)}</TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </Section>
+
+          {snapshot.options && snapshot.options.length > 1 && (
+            <Section title={t('pageOptionsTitle')} hint={t('pageOptionsHint')} testId="share-options">
+              <div className="overflow-x-auto rounded-xl border bg-card">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-4">{t('pageProposalTitle')}</TableHead>
+                      <TableHead className="text-right">{t('pageColAch')}</TableHead>
+                      <TableHead className="text-right">{t('pageColIndoor')}</TableHead>
+                      <TableHead className={cn('text-right', !snapshot.pricesIncluded && 'pr-4')}>{t('pageColRoof')}</TableHead>
+                      {snapshot.pricesIncluded && <TableHead className="pr-4 text-right">{t('pageOptionCost')}</TableHead>}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {today && (
+                      <TableRow className="text-muted-foreground">
+                        <TableCell className="pl-4 whitespace-normal">{t('pageOptionToday')}</TableCell>
+                        <TableCell className="text-right tabular-nums">{f.num(today.ach, 1)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{f.temp(today.indoorTempC)}</TableCell>
+                        <TableCell className={cn('text-right tabular-nums', !snapshot.pricesIncluded && 'pr-4')}>{f.temp(today.roof.outerSurfaceTempC, 0)}</TableCell>
+                        {snapshot.pricesIncluded && <TableCell className="pr-4 text-right">—</TableCell>}
+                      </TableRow>
+                    )}
+                    {snapshot.options.map((o) => (
+                      <TableRow key={o.id}>
+                        <TableCell className="pl-4 whitespace-normal">
+                          <span className="font-medium">{optionTitle(o)}</span>
+                          <span className="block text-xs text-muted-foreground">{[o.id === details?.id && t('pageOptionShown'), o.status === 'final' && t('pageOptionFinal')].filter(Boolean).join(' · ')}</span>
+                        </TableCell>
+                        <TableCell className={cn('text-right font-semibold tabular-nums', o.ach !== null && (o.meetsDesign ? 'text-success' : 'text-warning'))}>{f.num(o.ach, 1)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{f.temp(o.indoorTempC)}</TableCell>
+                        <TableCell className={cn('text-right tabular-nums', !snapshot.pricesIncluded && 'pr-4')}>{f.temp(o.roofSurfaceTempC, 0)}</TableCell>
+                        {snapshot.pricesIncluded && <TableCell className="pr-4 text-right tabular-nums">{money(o.cost)}</TableCell>}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </Section>
+          )}
+
+          {snapshot.pricesIncluded && details && (
+            <Section title={t('pageQuoteTitle')} hint={t('pageQuoteHint')} testId="share-quote">
+              <div className="overflow-x-auto rounded-xl border bg-card">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-4">{t('pageColItem')}</TableHead>
+                      <TableHead className="text-right">{t('pageColQuantity')}</TableHead>
+                      <TableHead className="text-right">{t('pageColUnit')}</TableHead>
+                      <TableHead className="pr-4 text-right">{t('pageColSubtotal')}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {details.groups
+                      .filter((g) => g.quantity > 0)
+                      .flatMap((g, i) => {
+                        const rows: [string, number | null][] = [[g.name ?? g.modelId, g.price]]
+                        if (g.base) rows.push([g.base.name, g.base.price])
+                        return rows.map(([name, price], j) => (
+                          <TableRow key={`${i}-${j}`}>
+                            <TableCell className="pl-4 whitespace-normal">{name}</TableCell>
+                            <TableCell className="text-right tabular-nums">{f.num(g.quantity, 0)}</TableCell>
+                            <TableCell className="text-right tabular-nums">{money(price)}</TableCell>
+                            <TableCell className="pr-4 text-right tabular-nums">{money(price === null ? null : price * g.quantity)}</TableCell>
+                          </TableRow>
+                        ))
+                      })}
+                    {details.coating && (
+                      <TableRow>
+                        <TableCell className="pl-4 whitespace-normal">{t('pagePaintPerArea', { name: details.coating.name ?? details.coating.coatingId })}</TableCell>
+                        <TableCell className="text-right tabular-nums">{f.area(details.coating.areaM2, 0)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{money(details.coating.pricePerM2)}</TableCell>
+                        <TableCell className="pr-4 text-right tabular-nums">{money(details.coating.pricePerM2 === null ? null : details.coating.pricePerM2 * details.coating.areaM2)}</TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                  <TableFooter>
+                    <TableRow>
+                      <TableCell className="pl-4" colSpan={3}>
+                        {t('pageTotal', { currency: snapshot.currency })}
+                      </TableCell>
+                      <TableCell className="pr-4 text-right tabular-nums">{money(details.cost)}</TableCell>
+                    </TableRow>
+                  </TableFooter>
+                </Table>
+              </div>
+            </Section>
+          )}
+
+          {snapshot.files.includes(SHARE_FILES.report) && (
+            <a
+              href={`/api/v1/view/${token}/files/${SHARE_FILES.report}`}
+              target="_blank"
+              rel="noopener"
+              className="flex items-center justify-center gap-2 self-start rounded-lg px-4 py-2.5 text-sm font-medium"
+              style={{ background: accent, color: ink }}
+              data-testid="share-download"
+            >
+              <FileDownIcon className="size-4" />
+              {t('pageDownload')}
+            </a>
+          )}
+
+          {snapshot.warnings.length > 0 && (
+            <details className="rounded-xl border bg-card px-4 py-3 text-sm" data-testid="share-notes">
+              <summary className="cursor-pointer font-medium">{t('pageNotesTitle')}</summary>
+              <ul className="mt-3 flex list-disc flex-col gap-1.5 pl-5 leading-snug text-muted-foreground">
+                {snapshot.warnings.map((warning, i) => (
+                  <li key={`${warning.key}-${i}`}>{say(warning)}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </main>
+
+        <footer className="mx-auto max-w-4xl px-4 pb-10 text-xs leading-relaxed text-muted-foreground">
+          {branding.reportFooter && <p>{branding.reportFooter}</p>}
+          <p>{t('pageFooter', { app: snapshot.appVersion, engine: snapshot.engineVersion, date: formatDate(snapshot.generatedAt, locale) })}</p>
+        </footer>
+      </div>
+    </TooltipProvider>
+  )
+}

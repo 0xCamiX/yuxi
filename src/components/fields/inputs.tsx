@@ -186,6 +186,8 @@ export interface TextFieldProps {
   className?: string
   autoFocus?: boolean
   maxLength?: number
+  /** Keyboard a phone or tablet offers. */
+  inputMode?: 'text' | 'numeric' | 'decimal'
   'aria-label'?: string
   onEnter?: () => void
 }

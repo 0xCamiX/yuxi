@@ -8,3 +8,4 @@ pub mod message;
 pub mod photo;
 pub mod project;
 pub mod settings;
+pub mod share;
