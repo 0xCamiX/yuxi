@@ -528,14 +528,10 @@ pub fn convert(text: &str, project: &Project, photos: &[PhotoRecord], previous: 
 
     for h in &ai.heat_sources {
         m.heat_sources.push(HeatSource {
-            id: unique_id(&h.id, "H", &mut used),
-            description: h.description.trim().to_string(),
-            power_kw: h.power_kw.filter(|x| x.is_finite() && *x >= 0.0),
-            x_m: None,
-            y_m: None,
             confidence: confidence(h.confidence),
             photos: only_real(&h.photos),
             origin: DataOrigin::Ai,
+            ..HeatSource::new(&unique_id(&h.id, "H", &mut used), h.description.trim(), h.power_kw.filter(|x| x.is_finite() && *x >= 0.0))
         });
     }
     for v in &ai.existing_ventilation {
@@ -923,7 +919,7 @@ pub(crate) mod tests {
         };
         let mut m = BuildingModel::base(UseType::Warehouse, 30.0, 20.0, 6.0);
         m.openings.push(opening("V1", OpeningKind::Window, WallId::A, 5.0, 1.0, 1.0, 1.0, 0.5));
-        m.heat_sources.push(HeatSource { id: "H1".into(), description: String::new(), power_kw: None, x_m: None, y_m: None, confidence: 1.0, photos: vec![], origin: DataOrigin::Ai });
+        m.heat_sources.push(HeatSource { origin: DataOrigin::Ai, ..HeatSource::new("H1", "", None) });
         m.existing_ventilation.push(ExistingVentilation {
             id: "X1".into(), kind: ExistingVentKind::WindTurbine, quantity: 1, description: String::new(), throat_cm: None, area_m2: None, flow_m3h: None, confidence: 1.0,
             photos: vec![], origin: DataOrigin::Ai,

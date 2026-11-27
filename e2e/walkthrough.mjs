@@ -3,8 +3,9 @@
 //
 //   npm run build && cargo build -p yuxi-dev && npm run e2e
 //
-// It walks the sample project (model, climate, simulation, proposal, PDF
-// report), the administration screens, the keyboard and the preferences
+// It walks the sample project (model with its heat sources, climate,
+// simulation, several proposals with thermal paint, PDF report), the
+// administration screens, the keyboard and the preferences
 // (language, units, theme), then a new project with photos (import, simulated
 // analysis, missing-data assistant). Screenshots go to e2e/output/. The run
 // fails on any failed check or any error logged by the page.
@@ -128,6 +129,8 @@ try {
   await page.waitForURL('**/project.html**')
   await id('stepper').waitFor()
   await shot('workspace')
+  const projectId = new URL(page.url()).searchParams.get('id')
+  const heatSources = async () => (await api('project_get', { id: projectId })).data.model.model.heatSources
 
   console.log('2. Building model and 3D view')
   await step('model')
@@ -149,6 +152,63 @@ try {
     check((await ridge.inputValue()) === before, 'Ctrl/Cmd+Z undoes a model edit')
     await saved()
   }
+  // Heat: the roof with the temperature measured on it, and a hot zone known by its own.
+  await id('model-tab-heat').click()
+  await id('heat-roof').waitFor()
+  const roofTop = field(id('heat-roof'), 'on top')
+  await roofTop.fill('58')
+  await roofTop.blur()
+  await saved()
+  await id('heat-add').click()
+  await id('heat-add-temperature').click()
+  const zone = id('heat-H2')
+  await zone.waitFor()
+  const surface = field(zone, 'Surface temperature')
+  await surface.fill('90')
+  await surface.blur()
+  await saved()
+  let sources = await heatSources()
+  check(sources.length === 2 && sources[1].surfaceTempC === 90 && sources[1].powerKw === null && sources[1].lengthM === 1, 'a hot zone is added as a 1 m box with its measured temperature')
+  // Drag a red box in the 3D view: the pointer is put on the reddest spot of the canvas.
+  await page.waitForTimeout(900)
+  const grab = await page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="viewer3d"] canvas')
+    const copy = document.createElement('canvas')
+    copy.width = canvas.width
+    copy.height = canvas.height
+    const ctx = copy.getContext('2d')
+    ctx.drawImage(canvas, 0, 0)
+    const { data, width, height } = ctx.getImageData(0, 0, copy.width, copy.height)
+    const red = (x, y) => {
+      const i = 4 * (y * width + x)
+      return data[i] > 170 && data[i] - data[i + 1] > 70 && data[i] - data[i + 2] > 70
+    }
+    // The pixel with the most red around it is well inside a box.
+    let best = null
+    for (let y = 8; y < height - 8; y += 4) {
+      for (let x = 8; x < width - 8; x += 4) {
+        if (!red(x, y)) continue
+        let n = 0
+        for (let dy = -8; dy <= 8; dy += 4) for (let dx = -8; dx <= 8; dx += 4) n += red(x + dx, y + dy) ? 1 : 0
+        if (!best || n > best.n) best = { x, y, n }
+      }
+    }
+    if (!best) return null
+    const rect = canvas.getBoundingClientRect()
+    return { x: rect.left + (best.x * rect.width) / width, y: rect.top + (best.y * rect.height) / height }
+  })
+  check(!!grab, 'the heat sources are drawn as red boxes')
+  if (grab) {
+    await page.mouse.move(grab.x, grab.y)
+    await page.mouse.down()
+    await page.mouse.move(grab.x - 70, grab.y + 10, { steps: 8 })
+    await page.mouse.up()
+    await saved()
+    const moved = await heatSources()
+    check(moved.some((h, i) => h.xM !== sources[i].xM || h.yM !== sources[i].yM), 'dragging a red box in the 3D view moves that heat source')
+    sources = moved
+  }
+  await shot('model-heat', 900)
 
   console.log('3. Climate and scenarios')
   await step('climate')
@@ -161,6 +221,9 @@ try {
   check((await id('wind-rose').count()) > 0, 'the wind rose lets the user choose where the wind comes from')
   await shot('simulation-scenario', 2500)
   await results()
+  check(await id('simulation-roof').getByText('On top of the roof').isVisible(), 'the simulation reports the roof as a heat source, on top and below')
+  check(await id('simulation-roof').getByText('measured on site').isVisible(), 'the roof is fitted to the temperature measured on site')
+  check(await id('simulation-heat').getByText('from its 90.0 °C').isVisible(), 'the heat of the hot zone is derived from its measured temperature')
   await shot('simulation-current', 800)
   await page.keyboard.press('c')
   await shot('simulation-by-velocity', 900)
@@ -172,11 +235,31 @@ try {
   await shot('proposal-alternatives')
   await id('proposal-apply').first().click()
   await saved()
-  await id('proposal-step').getByRole('tab', { name: 'Proposal in use' }).click()
+  await id('proposal-step').getByRole('tab', { name: 'Proposal', exact: true }).click()
   await id('proposal-group').first().waitFor()
   await saved()
   check((await id('proposal-cost').count()) > 0, 'the proposal shows its cost summary')
+  // Thermal paint on the roof of the same proposal.
+  await id('proposal-coating-product').click()
+  await page.getByRole('option', { name: 'Thermal roof paint' }).click()
+  await saved()
+  check(await id('proposal-coating').getByText('less on the roof surface (Cali)').isVisible(), 'the thermal paint shows the field test behind it')
   await shot('proposal-applied', 1500)
+  // A second option from the recommendation; the first one is chosen as final.
+  await id('proposal-step').getByRole('tab', { name: 'Recommendation' }).click()
+  await id('proposal-add-option').last().click()
+  await saved()
+  await id('proposal-tab-options').click()
+  await id('proposal-option-P2').waitFor()
+  await id('proposal-option-final-P1').click()
+  await saved()
+  await id('proposal-option-P2').getByText('per hour').waitFor({ timeout: 30000 })
+  await shot('proposal-options', 600)
+  await id('proposal-option-open-P1').click()
+  await saved()
+  const withOptions = (await api('project_get', { id: projectId })).data.project
+  check(withOptions.proposals.length === 2 && withOptions.activeProposalId === 'P1', 'the project keeps two proposals and opens the first one')
+  check(withOptions.proposals[0].status === 'final' && withOptions.proposals[1].status === 'draft' && !!withOptions.proposals[0].roofCoating, 'one proposal is final (with the paint) and the other stays a draft')
   await page.keyboard.press('v')
   await id('roof-plan').waitFor()
   await shot('proposal-roof-plan')
@@ -185,6 +268,7 @@ try {
   console.log('6. Simulation with turbines')
   await step('simulation')
   await results()
+  check(await id('simulation-roof').getByText('With the thermal paint').isVisible(), 'the simulation shows the roof with the thermal paint')
   await page.keyboard.press('v')
   await shot('simulation-proposed', 2500)
 
@@ -192,10 +276,10 @@ try {
   await step('report')
   await id('report-generate').waitFor({ timeout: 30000 })
   await page.waitForFunction(() => !document.querySelector('[data-testid="report-generate"]')?.hasAttribute('disabled'), null, { timeout: 30000 })
+  check((await id('report-proposal-status').innerText()).includes('P1, the final one'), 'the report says which proposal it is about and that it is the final one')
   await shot('report', 2500)
   await id('report-generate').click()
   await id('report-history').locator('li, tr').first().waitFor({ timeout: 60000 })
-  const projectId = new URL(page.url()).searchParams.get('id')
   const bundle = await api('project_get', { id: projectId })
   check(bundle.ok && bundle.data.reports.length === 1, 'the report is stored with the project')
   check(bundle.ok && bundle.data.project.status === 'reported', 'the project status becomes "reported"')
@@ -225,6 +309,10 @@ try {
   await page.getByRole('dialog').waitFor()
   await shot('catalog-model')
   await page.keyboard.press('Escape')
+  await id('catalog-tab-coatings').click()
+  await id('catalog-coatings').waitFor()
+  check(await id('catalog-coatings').getByText('Thermal roof paint').isVisible(), 'the catalog lists the thermal paint with its field test')
+  await shot('catalog-coatings')
   await openPage('/calibration.html')
   await shot('calibration', 900)
   await openPage('/usage.html')
@@ -244,6 +332,7 @@ try {
   await openPage('/settings.html?tab=ai')
   await shot('settings-ai', 700)
   await openPage('/settings.html?tab=climate')
+  check(await id('settings-commercial').getByText('evaluation only').first().isVisible(), 'the settings say what may be used commercially')
   await shot('settings-climate', 700)
 
   console.log('11. Preferences: Spanish, imperial units, dark theme')
@@ -270,11 +359,17 @@ try {
   check((await page.locator('html').getAttribute('lang')) === 'es', 'the language persists across pages')
   await shot('simulation-spanish-imperial-dark', 2500)
   // Back to English, metric and light for the rest of the run.
-  for (const query of ['Tema: Claro', 'Usar unidades métricas', 'Idioma: English']) {
+  const restore = [
+    ['Tema: Claro', () => page.waitForFunction(() => !document.documentElement.classList.contains('dark'))],
+    ['Usar unidades métricas', () => page.getByText('m · m³/h · °C · km/h').waitFor()],
+    ['Idioma: English', () => page.waitForFunction(() => document.documentElement.lang === 'en')],
+  ]
+  for (const [query, applied] of restore) {
     await page.keyboard.press('ControlOrMeta+k')
+    await page.locator('[cmdk-input]').waitFor()
     await page.keyboard.type(query)
     await page.keyboard.press('Enter')
-    await page.waitForTimeout(500)
+    await applied()
   }
   await page.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.classList.contains('dark'))
 
@@ -292,6 +387,13 @@ try {
   await field(measurements, 'eave').fill('5')
   await id('site-consent').getByRole('switch').click()
   await saved()
+  // The client shares the place from Google Maps: the pin of the link locates the site.
+  await id('site-coordinates-box').fill('https://www.google.com/maps/place/Bodega/@3.4520,-76.5310,17z/data=!3m1!4b1!8m2!3d3.4516!4d-76.532')
+  await id('site-coordinates-box').press('Enter')
+  await id('site-map-link').waitFor()
+  await saved()
+  const located = (await api('project_get', { id: new URL(page.url()).searchParams.get('id') })).data.project.location
+  check(located.lat === 3.4516 && located.lon === -76.532 && located.source === 'map_link' && located.mapsUrl.includes('google.com/maps'), 'a Google Maps link locates the site at its pin and stays with the project')
   await shot('site-data')
 
   await step('photos')

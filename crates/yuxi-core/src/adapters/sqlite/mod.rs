@@ -43,6 +43,8 @@ CREATE TABLE api_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NO
 CREATE INDEX usage_by_project ON api_usage(project_id);
 CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, pin_hash TEXT, active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+", "
+CREATE TABLE coatings (id TEXT PRIMARY KEY, doc TEXT NOT NULL);
 "];
 
 pub struct SqliteStore {
@@ -62,6 +64,12 @@ fn to_json<T: Serialize>(v: &T) -> AppResult<String> {
 
 fn from_json<T: DeserializeOwned>(s: &str) -> AppResult<T> {
     serde_json::from_str(s).map_err(|e| AppError::storage(keys::ERROR_STORAGE_CORRUPT_RECORD).with("detail", e.to_string()))
+}
+
+/// A stored project, whatever version of the app wrote it.
+fn project_from_json(s: &str) -> AppResult<crate::domain::project::Project> {
+    let corrupt = |e: serde_json::Error| AppError::storage(keys::ERROR_STORAGE_CORRUPT_RECORD).with("detail", e.to_string());
+    crate::domain::project::Project::from_stored(serde_json::from_str(s).map_err(corrupt)?).map_err(corrupt)
 }
 
 /// Text of an enum that serializes as a plain string (`"admin"`, `"manual"`), for its own column.
@@ -163,7 +171,7 @@ mod tests {
             let v = s.query_map([], |r| r.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap();
             v
         };
-        assert_eq!(tables, ["api_usage", "bases", "catalog_history", "measurements", "models", "photos", "projects", "reports", "settings", "simulations", "turbines", "users"]);
+        assert_eq!(tables, ["api_usage", "bases", "catalog_history", "coatings", "measurements", "models", "photos", "projects", "reports", "settings", "simulations", "turbines", "users"]);
     }
 
     #[test]

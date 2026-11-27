@@ -2,6 +2,7 @@
 //! from the settings.
 
 pub mod anthropic;
+pub mod http_links;
 pub mod keychain;
 pub mod nasa_power;
 pub mod open_meteo;
@@ -14,6 +15,7 @@ use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::settings::{AiMode, AiSettings, WeatherSettings};
 use crate::ports::ai::AiGateway;
 use crate::ports::elevation::ElevationProvider;
+use crate::ports::links::LinkResolver;
 use crate::ports::weather::WeatherProvider;
 use crate::ports::ProviderFactory;
 
@@ -60,6 +62,10 @@ impl ProviderFactory for LiveProviders {
 
     fn elevation(&self, settings: &WeatherSettings) -> Box<dyn ElevationProvider> {
         elevation_provider(settings)
+    }
+
+    fn links(&self) -> Box<dyn LinkResolver> {
+        Box::new(http_links::HttpLinks)
     }
 }
 

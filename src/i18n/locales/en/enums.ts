@@ -152,6 +152,7 @@ const enums = {
   "jobStage.error": "Failed",
   "aiMode.byok": "Own Claude API key",
   "aiMode.managed": "Managed by the vendor (licence)",
+  "locationSource.map_link": "Google Maps link",
 }
 
 export default enums

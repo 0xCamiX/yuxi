@@ -119,10 +119,10 @@ const settings: typeof en = {
   weatherTitle: "Datos de clima",
   weatherHint: "El viento, la temperatura y la radiación solar de cada proyecto se descargan de esta fuente.",
   weatherProvider: "Proveedor de clima",
-  "providerText.open_meteo": "Malla más fina. Gratis solo para evaluación: el uso comercial exige la clave de su plan de pago.",
-  "providerText.nasa_power": "Gratis para uso comercial, sin clave. Malla más gruesa, así que suaviza los efectos locales del terreno.",
+  "providerText.open_meteo": "Malla más fina. Gratis solo para evaluación: el uso comercial exige la clave de un plan de pago que incluya el clima histórico.",
+  "providerText.nasa_power": "Datos abiertos de la NASA, gratis y sin clave: se pueden usar comercialmente. Malla más gruesa (unos 50 km), así que suaviza el terreno local; en ciudades de montaña corrija la temperatura con lo medido en sitio.",
   openMeteoKey: "Clave del plan comercial de Open-Meteo",
-  openMeteoKeyHint: "Opcional. Sin clave se usa el extremo gratuito, que solo está permitido para evaluación.",
+  openMeteoKeyHint: "Opcional. Sin clave se usa el extremo gratuito, que solo está permitido para evaluación. La clave debe ser de un plan que incluya la API de clima histórico (Professional o superior).",
   openMeteoKeyPlaceholder: "Sin clave: extremo gratuito",
   openMeteoLicensed: "Plan comercial configurado",
   openMeteoFree: "Extremo gratuito, solo evaluación",
@@ -166,6 +166,11 @@ const settings: typeof en = {
   dataFolder: "Carpeta de datos",
   dataFolderHint: "Aquí están los proyectos, las fotos, los reportes y la base de datos. Haga copia de esta carpeta para respaldarlo todo.",
   openFolder: "Abrir carpeta",
+  commercialTitle: "Uso comercial de los datos",
+  commercialWeatherOk: "Descargas de clima: permitidas para uso comercial ({provider}).",
+  commercialWeatherNo: "Descargas de clima: solo evaluación. Agregue una clave de Open-Meteo o cambie a NASA POWER antes de usarlas en un estudio pagado.",
+  commercialElevationOk: "Consulta de altitud: cubierta por la clave de Open-Meteo.",
+  commercialElevationNo: "Consulta de altitud: siempre usa el servicio de elevación de Open-Meteo y, sin clave, su extremo gratuito (solo evaluación). Para un estudio pagado sin clave, escriba la altitud del sitio a mano.",
 }
 
 export default settings

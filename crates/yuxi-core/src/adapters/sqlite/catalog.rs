@@ -3,7 +3,7 @@
 
 use super::{enum_from_text, enum_text, to_json, SqliteStore};
 use crate::clock::now;
-use crate::domain::catalog::{Catalog, CatalogAction, CatalogChange, CatalogEntity, Measurement, TurbineBase, TurbineModel};
+use crate::domain::catalog::{Catalog, CatalogAction, CatalogChange, CatalogEntity, Measurement, RoofCoating, TurbineBase, TurbineModel};
 use crate::domain::message::AppResult;
 use crate::ports::repository::CatalogRepository;
 use rusqlite::{params, OptionalExtension};
@@ -30,7 +30,7 @@ impl SqliteStore {
 
 impl CatalogRepository for SqliteStore {
     fn catalog(&self) -> AppResult<Catalog> {
-        Ok(Catalog { turbines: self.docs("turbines")?, bases: self.docs("bases")? })
+        Ok(Catalog { turbines: self.docs("turbines")?, bases: self.docs("bases")?, coatings: self.docs("coatings")? })
     }
 
     fn seed(&self, catalog: &Catalog) -> AppResult<()> {
@@ -42,6 +42,9 @@ impl CatalogRepository for SqliteStore {
         for b in &catalog.bases {
             c.execute("INSERT OR IGNORE INTO bases (id, doc) VALUES (?1, ?2)", params![b.id, to_json(b)?])?;
         }
+        for k in &catalog.coatings {
+            c.execute("INSERT OR IGNORE INTO coatings (id, doc) VALUES (?1, ?2)", params![k.id, to_json(k)?])?;
+        }
         Ok(())
     }
 
@@ -51,6 +54,10 @@ impl CatalogRepository for SqliteStore {
 
     fn save_base(&self, base: &TurbineBase, user: &str) -> AppResult<()> {
         self.save_catalog_item("bases", CatalogEntity::Base, &base.id, base, user)
+    }
+
+    fn save_coating(&self, coating: &RoofCoating, user: &str) -> AppResult<()> {
+        self.save_catalog_item("coatings", CatalogEntity::Coating, &coating.id, coating, user)
     }
 
     fn history(&self, limit: u32) -> AppResult<Vec<CatalogChange>> {
@@ -101,6 +108,7 @@ mod tests {
         r.users.save(&User { id: "admin".into(), name: "Administrator".into(), role: Role::Admin, has_pin: false, active: true }).unwrap();
         assert_eq!(r.catalog.catalog().unwrap().turbines.len(), 2);
         assert_eq!(r.catalog.catalog().unwrap().bases.len(), 5);
+        assert_eq!(r.catalog.catalog().unwrap().coatings.len(), 1);
         let u = r.users.list().unwrap();
         assert_eq!((u.len(), u[0].role, u[0].has_pin), (1, Role::Admin, false));
         // Seeding leaves no trace in the history.
@@ -111,7 +119,11 @@ mod tests {
         r.catalog.seed(&Catalog::initial(Locale::Es)).unwrap();
         let catalog = r.catalog.catalog().unwrap();
         assert_eq!((catalog.turbines.len(), catalog.bases.len()), (2, 5));
-        assert_eq!(catalog, Catalog { turbines: sorted_by_id(Catalog::initial(Locale::En).turbines, |t| t.id.clone()), bases: sorted_by_id(Catalog::initial(Locale::En).bases, |b| b.id.clone()) });
+        assert_eq!(catalog, Catalog {
+            turbines: sorted_by_id(Catalog::initial(Locale::En).turbines, |t| t.id.clone()),
+            bases: sorted_by_id(Catalog::initial(Locale::En).bases, |b| b.id.clone()),
+            coatings: Catalog::initial(Locale::En).coatings,
+        });
         assert_eq!(r.users.list().unwrap().len(), 1);
         assert_eq!(r.settings.settings().unwrap(), Settings::default());
     }
@@ -145,7 +157,15 @@ mod tests {
         assert_eq!((h.len(), h[0].action, h[0].entity, h[0].before.is_none()), (2, CatalogAction::Created, CatalogEntity::Base, true));
         assert_eq!(r.catalog.history(1).unwrap().len(), 1);
         assert_eq!(r.catalog.catalog().unwrap().bases.len(), 6);
+
         assert_eq!(serde_json::to_value(&h[0]).unwrap()["entityId"], "base-new");
+        // The price of the thermal paint is a change like any other.
+        let mut paint = r.catalog.catalog().unwrap().coatings[0].clone();
+        paint.price_per_m2 = Some(18_000.0);
+        r.catalog.save_coating(&paint, "admin").unwrap();
+        let h = r.catalog.history(10).unwrap();
+        assert_eq!((h.len(), h[0].entity, h[0].action, h[0].entity_id.as_str()), (3, CatalogEntity::Coating, CatalogAction::Updated, "coating-thermal"));
+        assert_eq!(r.catalog.catalog().unwrap().coatings[0].price_per_m2, Some(18_000.0));
     }
 
     #[test]

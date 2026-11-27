@@ -12,17 +12,18 @@ import { useT } from '@/i18n'
 import { hasRole } from '@/lib/format'
 import { queryParam, setQueryParam } from '@/lib/routes'
 import { useShortcuts } from '@/lib/shortcuts'
-import type { TurbineBase, TurbineModel } from '@/lib/types'
+import type { RoofCoating, TurbineBase, TurbineModel } from '@/lib/types'
 import { useCatalog } from '@/stores/catalog'
 import { useSession } from '@/stores/session'
 import { BaseDialog, BasesTable, useCatalogCurrency } from './Bases'
+import { CoatingDialog, CoatingsTable, newCoating } from './Coatings'
 import { HistoryTable } from './HistoryViews'
 import { matches, newBase, newTurbine } from './model'
 import { TurbineSheet } from './TurbineSheet'
 import { TurbineTable } from './TurbineTable'
 
-type CatalogTab = 'models' | 'bases' | 'history'
-const TABS: CatalogTab[] = ['models', 'bases', 'history']
+type CatalogTab = 'models' | 'bases' | 'coatings' | 'history'
+const TABS: CatalogTab[] = ['models', 'bases', 'coatings', 'history']
 
 /** A record being edited. `key` remounts the editor so each opening starts from a clean draft. */
 interface Editing<T> {
@@ -35,7 +36,7 @@ function Content() {
   const t = useT('catalog')
   const role = useSession((s) => s.info?.session?.role)
   const currency = useCatalogCurrency()
-  const { catalog, history, error, load, reload } = useCatalog()
+  const { catalog, history, coatingAbsorptance, error, load, reload } = useCatalog()
   const canEdit = hasRole(role, 'engineer')
   const isAdmin = hasRole(role, 'admin')
 
@@ -43,6 +44,7 @@ function Content() {
   const [query, setQuery] = useState('')
   const [turbine, setTurbine] = useState<Editing<TurbineModel> | null>(null)
   const [base, setBase] = useState<Editing<TurbineBase> | null>(null)
+  const [coating, setCoating] = useState<Editing<RoofCoating> | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const nextKey = useRef(0)
 
@@ -52,20 +54,27 @@ function Content() {
 
   const turbines = useMemo(() => (catalog?.turbines ?? []).filter((m) => matches(query, m.name, m.material, m.id)), [catalog, query])
   const bases = useMemo(() => (catalog?.bases ?? []).filter((b) => matches(query, b.name, b.note)), [catalog, query])
-  const names = useMemo(() => new Map([...(catalog?.turbines ?? []), ...(catalog?.bases ?? [])].map((x) => [x.id, x.name])), [catalog])
+  const coatings = useMemo(() => (catalog?.coatings ?? []).filter((c) => matches(query, c.name, c.note, c.testSite)), [catalog, query])
+  const names = useMemo(() => new Map([...(catalog?.turbines ?? []), ...(catalog?.bases ?? []), ...(catalog?.coatings ?? [])].map((x) => [x.id, x.name])), [catalog])
 
-  const modalOpen = (turbine?.open ?? false) || (base?.open ?? false)
+  const modalOpen = (turbine?.open ?? false) || (base?.open ?? false) || (coating?.open ?? false)
   const openTurbine = (record: TurbineModel) => setTurbine({ record, key: ++nextKey.current, open: true })
   const openBase = (record: TurbineBase) => setBase({ record, key: ++nextKey.current, open: true })
+  const openCoating = (record: RoofCoating) => setCoating({ record, key: ++nextKey.current, open: true })
   const changeTab = (next: CatalogTab) => {
     setTab(next)
     setQueryParam('tab', next)
   }
   const createsBase = tab === 'bases' && isAdmin
+  const createsCoating = tab === 'coatings' && isAdmin
+  // What the "new" button and its shortcut create on this tab; null where the user may not add.
+  const creates = createsBase ? 'base' : createsCoating ? 'coating' : canEdit ? 'model' : null
+  const createLabel = creates === 'base' ? t('newBase') : creates === 'coating' ? t('newCoating') : t('newModel')
   const create = () => {
     if (modalOpen) return
-    if (createsBase) openBase(newBase())
-    else if (canEdit) openTurbine(newTurbine(t('defaultMaterial')))
+    if (creates === 'base') openBase(newBase())
+    else if (creates === 'coating') openCoating(newCoating())
+    else if (creates === 'model') openTurbine(newTurbine(t('defaultMaterial')))
   }
   const focusSearch = () => {
     if (modalOpen) return
@@ -78,23 +87,23 @@ function Content() {
   actions.current = { create, focusSearch }
   useShortcuts(
     [
-      ...(canEdit ? [{ id: 'catalog-new', keys: 'n', group: 'general' as const, label: createsBase ? t('newBase') : t('newModel'), run: () => actions.current.create() }] : []),
+      ...(creates ? [{ id: 'catalog-new', keys: 'n', group: 'general' as const, label: createLabel, run: () => actions.current.create() }] : []),
       { id: 'catalog-search', keys: '/', group: 'general', label: t('scSearch'), palette: false, run: () => actions.current.focusSearch() },
       // Radix closes the panel on Escape itself; listed so the help dialog shows it.
       { id: 'catalog-close', keys: 'escape', group: 'general', label: t('scCloseDetail'), palette: false, passive: true, run: () => undefined },
     ],
-    [t, canEdit, createsBase],
+    [t, creates, createLabel],
   )
 
-  const newButton =
-    createsBase || canEdit ? (
-      <Tip label={createsBase ? t('newBase') : t('newModel')} keys="n">
-        <Button onClick={create} data-testid={createsBase ? 'catalog-new-base' : 'catalog-new-model'}>
-          <PlusIcon />
-          {createsBase ? t('newBase') : t('newModel')}
-        </Button>
-      </Tip>
-    ) : null
+  const newButton = creates ? (
+    <Tip label={createLabel} keys="n">
+      <Button onClick={create} data-testid={`catalog-new-${creates}`}>
+        <PlusIcon />
+        {createLabel}
+      </Button>
+    </Tip>
+  ) : null
+  const searchLabel = tab === 'bases' ? t('searchBases') : tab === 'coatings' ? t('searchCoatings') : t('searchModels')
 
   const toolbar = (
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -107,6 +116,10 @@ function Content() {
           {t('tabBases')}
           {catalog && <span className="text-xs text-muted-foreground tabular-nums">{catalog.bases.length}</span>}
         </TabsTrigger>
+        <TabsTrigger value="coatings" data-testid="catalog-tab-coatings">
+          {t('tabCoatings')}
+          {catalog && <span className="text-xs text-muted-foreground tabular-nums">{catalog.coatings.length}</span>}
+        </TabsTrigger>
         <TabsTrigger value="history">{t('tabHistory')}</TabsTrigger>
       </TabsList>
       {tab !== 'history' && (
@@ -118,8 +131,8 @@ function Content() {
             ref={searchRef}
             type="search"
             value={query}
-            placeholder={tab === 'bases' ? t('searchBases') : t('searchModels')}
-            aria-label={tab === 'bases' ? t('searchBases') : t('searchModels')}
+            placeholder={searchLabel}
+            aria-label={searchLabel}
             autoComplete="off"
             data-testid="catalog-search"
             onChange={(e) => setQuery(e.target.value)}
@@ -189,6 +202,22 @@ function Content() {
               )}
               {!isAdmin && <p className="text-xs text-muted-foreground">{t('basesAdminOnly')}</p>}
             </TabsContent>
+            <TabsContent value="coatings" className="flex flex-col gap-4">
+              <p className="text-sm leading-snug text-muted-foreground">{t('coatingsHint')}</p>
+              {catalog.coatings.length > 0 && coatings.length === 0 ? (
+                noMatches
+              ) : (
+                <CoatingsTable coatings={coatings} absorptance={coatingAbsorptance} currency={currency} onEdit={isAdmin ? openCoating : undefined}>
+                  {isAdmin && (
+                    <Button onClick={create}>
+                      <PlusIcon />
+                      {t('newCoating')}
+                    </Button>
+                  )}
+                </CoatingsTable>
+              )}
+              {!isAdmin && <p className="text-xs text-muted-foreground">{t('coatingsAdminOnly')}</p>}
+            </TabsContent>
             <TabsContent value="history" className="flex flex-col gap-4">
               <p className="text-sm leading-snug text-muted-foreground">{t('historyHint')}</p>
               <HistoryTable changes={history} names={names} />
@@ -198,6 +227,7 @@ function Content() {
       </Page>
       {turbine && <TurbineSheet key={turbine.key} initial={turbine.record} open={turbine.open} onClose={() => setTurbine((x) => x && { ...x, open: false })} />}
       {base && <BaseDialog key={base.key} initial={base.record} open={base.open} onClose={() => setBase((x) => x && { ...x, open: false })} />}
+      {coating && <CoatingDialog key={coating.key} initial={coating.record} open={coating.open} onClose={() => setCoating((x) => x && { ...x, open: false })} />}
     </Tabs>
   )
 }

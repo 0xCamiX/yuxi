@@ -1,25 +1,29 @@
-// The proposal in use: title and note, turbine groups, how it performs with
-// this layout, the inlet louvers it adds and what the equipment costs.
+// The open proposal: title, note and whether it is the final one, its turbine
+// groups, the thermal paint, how it performs, the inlet louvers it adds and
+// what it all costs.
 
 import { PlusIcon } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Field, Section, Spinner, TextAreaField, TextField } from '@/components/fields'
+import { Field, Pill, Section, Spinner, SwitchField, TextAreaField, TextField } from '@/components/fields'
 import { useScenarioName } from '@/features/simulation/labels'
 import { resultFor } from '@/features/simulation/useSimulation'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { useT } from '@/i18n'
 import type { BuildingModel, Catalog, Proposal, Scenario, Simulation, TurbineGroup } from '@/lib/types'
 import { useUnits } from '@/lib/units'
+import { CoatingEditor } from './CoatingEditor'
 import { GroupEditor } from './GroupEditor'
 import { LouversEditor } from './LouversEditor'
 import { composedTitle, proposalCost } from './proposal-utils'
 
-export function ProposalEditor({ proposal, model, catalog, currency, scenarios, simulation, simulating, selectedGroup, onSelectGroup, onChange, onRedistribute, onAddGroup, onAddLouver, onRemove, onOpenPlan }: {
+export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, currency, scenarios, simulation, simulating, selectedGroup, onSelectGroup, onChange, onFinal, onRedistribute, onAddGroup, onAddLouver, onRemove, onOpenPlan }: {
   proposal: Proposal
   model: BuildingModel
   catalog: Catalog | null
+  /** Share of the sun each coating leaves the roof absorbing, by coating id. */
+  coatingAbsorptance: Record<string, number>
   currency: string
   scenarios: Scenario[]
   /** Last simulation of the saved proposal. */
@@ -28,6 +32,8 @@ export function ProposalEditor({ proposal, model, catalog, currency, scenarios, 
   selectedGroup: number
   onSelectGroup: (index: number) => void
   onChange: (mutate: (proposal: Proposal) => void) => void
+  /** Marks this proposal as the final one, or back as a draft. */
+  onFinal: (final: boolean) => void
   onRedistribute: (index: number, changes?: Partial<TurbineGroup>) => void
   onAddGroup: () => void
   onAddLouver: () => void
@@ -42,11 +48,19 @@ export function ProposalEditor({ proposal, model, catalog, currency, scenarios, 
   const cost = proposalCost(proposal, catalog, model, t('costBase'))
   const money = (v: number | null) => (v === null ? tc('toBeDefined') : f.money(v, currency))
   const target = simulation?.targetAch ?? 0
+  // The stored simulation may still be the one of another proposal while this one is being saved.
+  const proposed = simulation?.proposalId === proposal.id ? simulation.proposed : null
+  const final = proposal.status === 'final'
 
   return (
     <>
       <Section
-        title={t('editorTitle')}
+        title={
+          <>
+            {t('editorTitle')} {proposal.id}
+            <Pill tone={final ? 'success' : 'neutral'}>{final ? t('statusFinal') : t('statusDraft')}</Pill>
+          </>
+        }
         description={t('editorHint')}
         actions={
           <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" data-testid="proposal-remove" onClick={onRemove}>
@@ -61,11 +75,13 @@ export function ProposalEditor({ proposal, model, catalog, currency, scenarios, 
           <Field label={t('noteLabel')} hint={t('noteHint')}>
             <TextAreaField value={proposal.note} rows={2} onChange={(v) => onChange((p) => (p.note = v))} />
           </Field>
+          <SwitchField checked={final} label={t('finalLabel')} description={t('finalHint')} onChange={onFinal} />
         </div>
       </Section>
 
       <Section title={t('groupsTitle')} description={t('groupsHint')}>
         <div className="flex flex-col gap-3">
+          {proposal.groups.length === 0 && <p className="text-sm text-muted-foreground">{t('groupsEmpty')}</p>}
           {proposal.groups.map((group, i) => (
             <GroupEditor
               key={i}
@@ -93,6 +109,10 @@ export function ProposalEditor({ proposal, model, catalog, currency, scenarios, 
         </div>
       </Section>
 
+      <Section title={t('coatingTitle')} description={t('coatingHint')} collapsible defaultOpen>
+        <CoatingEditor coating={proposal.roofCoating} model={model} catalog={catalog} absorptance={coatingAbsorptance} currency={currency} onChange={(next) => onChange((p) => (p.roofCoating = next))} />
+      </Section>
+
       <Section
         title={
           <>
@@ -108,18 +128,20 @@ export function ProposalEditor({ proposal, model, catalog, currency, scenarios, 
         }
         flush
       >
-        {simulation?.proposed ? (
+        {proposed ? (
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-4">{t('colScenario')}</TableHead>
                 <TableHead className="text-right">{t('colAch')}</TableHead>
-                <TableHead className="pr-4 text-right">{t('colIndoor')}</TableHead>
+                <TableHead className={cn('text-right', !proposal.roofCoating && 'pr-4')}>{t('colIndoor')}</TableHead>
+                {proposal.roofCoating && <TableHead className="pr-4 text-right">{t('colRoof')}</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
               {scenarios.map((s) => {
-                const r = resultFor(simulation.proposed, s.id)
+                const r = resultFor(proposed, s.id)
+                const today = resultFor(simulation?.current, s.id)
                 return (
                   <TableRow key={s.id}>
                     <TableCell className="pl-4 whitespace-normal">
@@ -130,7 +152,13 @@ export function ProposalEditor({ proposal, model, catalog, currency, scenarios, 
                       <span className={cn('font-semibold', r && (r.ach >= target ? 'text-success' : 'text-warning'))}>{f.num(r?.ach, 1)}</span>
                       <span className="block text-xs text-muted-foreground">{f.flow(r?.freshAirM3h)}</span>
                     </TableCell>
-                    <TableCell className="pr-4 text-right tabular-nums">{f.temp(r?.indoorTempC)}</TableCell>
+                    <TableCell className={cn('text-right tabular-nums', !proposal.roofCoating && 'pr-4')}>{f.temp(r?.indoorTempC)}</TableCell>
+                    {proposal.roofCoating && (
+                      <TableCell className="pr-4 text-right tabular-nums">
+                        {f.temp(r?.roof.outerSurfaceTempC)}
+                        {today && <span className="block text-xs text-muted-foreground">{f.temp(today.roof.outerSurfaceTempC)}</span>}
+                      </TableCell>
+                    )}
                   </TableRow>
                 )
               })}
@@ -164,9 +192,9 @@ export function ProposalEditor({ proposal, model, catalog, currency, scenarios, 
               <TableRow key={i}>
                 <TableCell className="pl-4 whitespace-normal">
                   {row.name}
-                  <span className="block text-xs text-muted-foreground">{t('costUnit', { price: money(row.unitPrice) })}</span>
+                  <span className="block text-xs text-muted-foreground">{t(row.perArea ? 'costUnitArea' : 'costUnit', { price: money(row.unitPrice) })}</span>
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{f.num(row.quantity, 0)}</TableCell>
+                <TableCell className="text-right tabular-nums">{row.perArea ? f.area(row.quantity, 0) : f.num(row.quantity, 0)}</TableCell>
                 <TableCell className="pr-4 text-right tabular-nums">{money(row.subtotal)}</TableCell>
               </TableRow>
             ))}

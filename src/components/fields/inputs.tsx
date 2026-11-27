@@ -229,6 +229,7 @@ export interface SelectFieldProps<T extends string | number> {
   id?: string
   className?: string
   'aria-label'?: string
+  'data-testid'?: string
 }
 
 export function SelectField<T extends string | number>({ value, options, onChange, disabled, placeholder, size, id, className, ...rest }: SelectFieldProps<T>) {
@@ -241,7 +242,7 @@ export function SelectField<T extends string | number>({ value, options, onChang
         if (picked) onChange(picked.value)
       }}
     >
-      <SelectTrigger id={id} size={size} className={cn('w-full min-w-0', className)} aria-label={rest['aria-label']}>
+      <SelectTrigger id={id} size={size} className={cn('w-full min-w-0', className)} aria-label={rest['aria-label']} data-testid={rest['data-testid']}>
         <SelectValue placeholder={placeholder}>{options.find((o) => o.value === value)?.label}</SelectValue>
       </SelectTrigger>
       <SelectContent>

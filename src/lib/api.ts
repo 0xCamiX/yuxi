@@ -122,6 +122,19 @@ export async function openFile(path: string): Promise<void> {
   window.open(`/file?path=${encodeURIComponent(path)}`, '_blank')
 }
 
+/** Opens the site's map link in the system browser. The desktop app only opens map links. */
+export async function openMapLink(url: string): Promise<void> {
+  if (inTauri) {
+    try {
+      await invoke('open_map_link', { url })
+    } catch (e) {
+      throw toApiError(e)
+    }
+    return
+  }
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
 /** Files dropped on the window. Returns the unsubscribe function. */
 export function onFileDrop(onDrop: (paths: string[]) => void, onHover: (inside: boolean) => void): () => void {
   if (inTauri) {

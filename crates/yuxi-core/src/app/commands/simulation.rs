@@ -4,20 +4,21 @@ use super::ProjectIdArgs;
 use crate::app::core::Ctx;
 use crate::app::registry::{MinRole, Registry};
 use crate::clock;
-use crate::domain::building::{BuildingModel, Opening};
+use crate::domain::building::BuildingModel;
 use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::project::{LayoutStrategy, ProjectStatus};
 use crate::engine::flow_field::{self, FlowField};
 use crate::engine::network::{self, SimInput, SimResult, ENGINE_VERSION};
 use crate::engine::recommend::{self, Recommendation};
 use crate::engine::layout;
-use crate::services::simulation::{self as service, Simulation};
+use crate::services::simulation::{self as service, Comparison, Measures, Simulation};
 use serde::{Deserialize, Serialize};
 
 pub fn register(r: &mut Registry) {
     r.register("simulate", MinRole::Advisor, simulate);
     r.register("flow_field", MinRole::Advisor, flow_field_cmd);
     r.register("recommend", MinRole::Advisor, recommend_cmd);
+    r.register("proposals_compare", MinRole::Advisor, proposals_compare);
     r.register("turbines_layout", MinRole::Public, turbines_layout);
 }
 
@@ -71,14 +72,30 @@ fn flow_field_cmd(ctx: &Ctx, args: FlowFieldArgs) -> AppResult<FlowFieldResult> 
     let (_, model) = repos.models.current(&args.project_id)?.ok_or_else(|| AppError::validation(keys::ERROR_MODEL_MISSING))?;
     let scenario = project.scenarios.iter().find(|s| s.id == args.scenario_id).ok_or_else(|| AppError::not_found(keys::ERROR_NOT_FOUND_SCENARIO))?;
     let proposal = service::active_proposal(&project).filter(|_| args.variant == Variant::Proposed);
-    let turbines = match proposal {
-        Some(p) => service::installed(&repos.catalog.catalog()?, p)?,
-        None => vec![],
+    let base = service::roof_calibration(&project, &model).map(|c| c.absorptance);
+    let measures = match proposal {
+        Some(p) => service::measures(&repos.catalog.catalog()?, &model, base, p)?,
+        None => Measures::none(base),
     };
-    let louvers: &[Opening] = proposal.map_or(&[], |p| &p.inlet_louvers);
-    let result = network::simulate(&SimInput { model: &model, site: service::site_of(&project), scenario, loads: &project.parameters.loads, turbines: &turbines, extra_louvers: louvers });
+    let result = network::simulate(&SimInput {
+        model: &model,
+        site: service::site_of(&project),
+        scenario,
+        loads: &project.parameters.loads,
+        turbines: &measures.turbines,
+        extra_louvers: measures.louvers,
+        roof_absorptance: measures.roof_absorptance,
+    });
     let cells = args.cells.unwrap_or(40_000).clamp(2_000, 150_000);
     Ok(FlowFieldResult { field: flow_field::compute(&model, &result, proposal, cells), result })
+}
+
+/// Every proposal of the project simulated side by side.
+fn proposals_compare(ctx: &Ctx, args: ProjectIdArgs) -> AppResult<Comparison> {
+    let repos = ctx.repos();
+    let project = repos.projects.get(&args.project_id)?;
+    let (_, model) = repos.models.current(&args.project_id)?.ok_or_else(|| AppError::validation(keys::ERROR_MODEL_MISSING))?;
+    service::compare(&project, &model, &repos.catalog.catalog()?)
 }
 
 fn recommend_cmd(ctx: &Ctx, args: ProjectIdArgs) -> AppResult<Recommendation> {

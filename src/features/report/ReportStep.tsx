@@ -12,6 +12,7 @@ import { StepScroll } from '@/features/workspace/layout'
 import { LOCALE_NAMES, LOCALES, useLocale, useMessage, useT } from '@/i18n'
 import { call, openFile } from '@/lib/api'
 import { attempt, notify } from '@/lib/notify'
+import { activeProposal } from '@/lib/proposals'
 import { useShortcuts } from '@/lib/shortcuts'
 import type { FlowField, Locale, ProjectBundle, ReportData } from '@/lib/types'
 import { useCatalog } from '@/stores/catalog'
@@ -101,6 +102,11 @@ export default function ReportStep() {
   }, [ready, projectId, signature, tick, refresh])
 
   const shown = ready ? data : null
+  // The captures show the roof as the heat source it is, with its two readings in the design scenario.
+  const roofOf = (results: ReportData['simulation']['current'] | null | undefined) => {
+    const r = results?.find((x) => x.scenarioId === shown?.designScenarioId)
+    return r ? { aboveC: r.roof.outerSurfaceTempC, belowC: r.roof.innerSurfaceTempC, heatFluxWm2: r.roof.heatFluxWm2, outdoorC: r.outdoorTempC, measured: false } : null
+  }
   const unavailable = blocked?.text ?? (loading && !shown ? t('loadingData') : !shown ? t('generateUnavailable') : null)
   const generate = async () => {
     if (generating) return
@@ -173,14 +179,14 @@ export default function ReportStep() {
                   <figure className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">
                     <figcaption className="text-sm font-semibold">{t('beforeTitle')}</figcaption>
                     <div className={frame}>
-                      <Viewer3D ref={before} bare model={model} field={fields.before} scenario={scenario} />
+                      <Viewer3D ref={before} bare model={model} field={fields.before} scenario={scenario} roof={roofOf(shown?.simulation.current)} />
                     </div>
                   </figure>
                   <figure className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">
                     <figcaption className="text-sm font-semibold">{t('afterTitle')}</figcaption>
                     <div className={frame}>
                       {shown?.proposal ? (
-                        <Viewer3D ref={after} bare model={model} proposal={shown.project.proposal} catalog={catalog} field={fields.after} scenario={scenario} />
+                        <Viewer3D ref={after} bare model={model} proposal={activeProposal(shown.project)} catalog={catalog} field={fields.after} scenario={scenario} roof={roofOf(shown.simulation.proposed)} />
                       ) : (
                         <div className="flex size-full items-center justify-center text-sm text-muted-foreground">{loading && !shown ? <Spinner /> : t('noProposal')}</div>
                       )}

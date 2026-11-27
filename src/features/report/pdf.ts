@@ -100,12 +100,23 @@ function summary(ctx: ReportContext, images: ReportImages) {
       sheet.text(foot, x + 3, sheet.y + 19)
     })
     sheet.y += 28
+    // The roof as a heat source: its two readings, today and with the proposal.
+    const [above, below] = [f.temp(today.roof.outerSurfaceTempC), f.temp(today.roof.innerSurfaceTempC)]
+    sheet.paragraph(
+      proposed ? t('pdfRoofLineProposal', { above, below, aboveAfter: f.temp(proposed.roof.outerSurfaceTempC), belowAfter: f.temp(proposed.roof.innerSurfaceTempC) }) : t('pdfRoofLine', { above, below }),
+      { size: 9, color: MUTED },
+    )
   }
 
-  if (d.proposal && ctx.units > 0) {
-    const list = d.proposal.groups.map((g) => t('pdfUnits', { count: g.quantity, name: g.name ?? g.modelId })).join(' + ')
+  const coating = d.proposal?.coating
+  if (d.proposal && (ctx.units > 0 || coating)) {
+    const parts = d.proposal.groups.filter((g) => g.quantity > 0).map((g) => t('pdfUnits', { count: g.quantity, name: g.name ?? g.modelId }))
+    if (coating) parts.push(t('pdfCoatingItem', { name: coating.name ?? coating.coatingId, area: f.area(coating.areaM2, 0) }))
+    const list = parts.join(' + ')
     const louvers = d.proposal.inletLouvers.reduce((sum, louver) => sum + louver.widthM * louver.heightM, 0)
     const title = d.proposal.title.trim()
+    // A client must not take a draft for the final choice.
+    sheet.paragraph(t(d.proposal.status === 'final' ? 'pdfProposalFinal' : 'pdfProposalDraft', { id: d.proposal.id }), { size: 8.5, color: MUTED })
     if (title) sheet.paragraph(title, { size: 10.5, bold: true })
     sheet.paragraph(louvers > 0 ? t('pdfProposalWithLouvers', { list, area: f.area(louvers) }) : t('pdfProposalLine', { list }), { size: 10.5, bold: !title })
   }

@@ -2,14 +2,15 @@
 //! without the proposal, and gather everything the client report shows.
 
 use crate::domain::building::{BuildingModel, DataOrigin, Finding, ModelVersion, Opening, CONFIDENCE_THRESHOLD};
-use crate::domain::catalog::{ach_range, AchRange, Catalog};
+use crate::domain::catalog::{absorptance, ach_range, AchRange, Catalog};
 use crate::domain::climate::ClimateSource;
 use crate::domain::message::{keys, AppError, AppResult, Message};
 use crate::domain::photo::PhotoRecord;
-use crate::domain::project::{Project, Proposal};
+use crate::domain::project::{Project, Proposal, ProposalStatus, RoofCoatingUse};
 use crate::domain::settings::Branding;
 use crate::engine::network::{self, InstalledTurbine, SimInput, SimResult, Site, ENGINE_VERSION};
-use crate::engine::recommend::{self, InletCheck};
+use crate::engine::recommend::{self, InletCheck, ScenarioSummary};
+use crate::engine::roof::{self, RoofCalibration};
 use serde::{Deserialize, Serialize};
 
 /// Last simulation of a project: every scenario in the current state and,
@@ -23,6 +24,12 @@ pub struct Simulation {
     pub target_ach: f64,
     pub current: Vec<SimResult>,
     pub proposed: Option<Vec<SimResult>>,
+    /// Proposal `proposed` was simulated with: the one open in the editor.
+    #[serde(default)]
+    pub proposal_id: Option<String>,
+    /// Set when the roof was fitted to a temperature measured on site.
+    #[serde(default)]
+    pub roof_calibration: Option<RoofCalibration>,
     pub findings: Vec<Finding>,
 }
 
@@ -43,9 +50,57 @@ pub fn installed(catalog: &Catalog, proposal: &Proposal) -> AppResult<Vec<Instal
         .collect()
 }
 
-/// The adopted proposal, if it has any turbine.
+/// The proposal open in the editor, if it changes anything in the building.
 pub fn active_proposal(project: &Project) -> Option<&Proposal> {
-    project.proposal.as_ref().filter(|p| p.total_turbines() > 0)
+    project.proposal().filter(|p| p.has_measures())
+}
+
+/// What a proposal changes in the building, ready for the engine.
+pub struct Measures<'a> {
+    pub turbines: Vec<InstalledTurbine>,
+    pub louvers: &'a [Opening],
+    /// `None` leaves the roof with the absorptance of its tone.
+    pub roof_absorptance: Option<f64>,
+}
+
+impl Measures<'_> {
+    /// The building as it is today. `base` is the roof's absorptance when it
+    /// was calibrated to a measurement.
+    pub fn none(base: Option<f64>) -> Self {
+        Measures { turbines: vec![], louvers: &[], roof_absorptance: base }
+    }
+}
+
+/// Roof area the proposal coats.
+pub fn coating_area(model: &BuildingModel, coating: &RoofCoatingUse) -> f64 {
+    model.roof_area() * coating.coverage.clamp(0.0, 1.0)
+}
+
+/// The proposal's turbines, louvers and coating with their catalog data.
+pub fn measures<'a>(catalog: &Catalog, model: &BuildingModel, base: Option<f64>, proposal: &'a Proposal) -> AppResult<Measures<'a>> {
+    let roof_absorptance = match &proposal.roof_coating {
+        Some(applied) => {
+            let coating = catalog.coating(&applied.coating_id).ok_or_else(|| AppError::not_found(keys::ERROR_NOT_FOUND_COATING).with("id", applied.coating_id.as_str()))?;
+            Some(roof::coated(base.unwrap_or_else(|| absorptance(model.roof.tone)), coating, applied.coverage))
+        }
+        None => base,
+    };
+    Ok(Measures { turbines: installed(catalog, proposal)?, louvers: &proposal.inlet_louvers, roof_absorptance })
+}
+
+/// Turbines with their bases and the coating at catalog prices; `None` while
+/// an item or a price is missing.
+pub fn proposal_cost(model: &BuildingModel, catalog: &Catalog, proposal: &Proposal) -> Option<f64> {
+    let mut total = 0.0;
+    for g in proposal.groups.iter().filter(|g| g.quantity > 0) {
+        let turbine = catalog.turbine(&g.model_id)?;
+        let base = g.base_id.as_ref().and_then(|b| catalog.bases.iter().find(|x| &x.id == b)).or_else(|| catalog.base_for(model.roof.material, turbine.throat_cm))?;
+        total += g.quantity as f64 * (turbine.price? + base.price?);
+    }
+    if let Some(applied) = &proposal.roof_coating {
+        total += catalog.coating(&applied.coating_id)?.price_per_m2? * coating_area(model, applied);
+    }
+    Some(total)
 }
 
 /// Fails with `key` if the model has blocking findings; the parameters tell how
@@ -58,6 +113,32 @@ pub fn require_valid(findings: &[Finding], key: &str) -> AppResult<()> {
     }
 }
 
+/// Every scenario of the project with the given measures.
+fn run_all(project: &Project, model: &BuildingModel, measures: &Measures) -> Vec<SimResult> {
+    let site = site_of(project);
+    project
+        .scenarios
+        .iter()
+        .map(|s| {
+            network::simulate(&SimInput {
+                model,
+                site,
+                scenario: s,
+                loads: &project.parameters.loads,
+                turbines: &measures.turbines,
+                extra_louvers: measures.louvers,
+                roof_absorptance: measures.roof_absorptance,
+            })
+        })
+        .collect()
+}
+
+/// The roof fitted to the temperature measured on site, in the design scenario.
+pub fn roof_calibration(project: &Project, model: &BuildingModel) -> Option<RoofCalibration> {
+    let design = recommend::design_scenario(&project.scenarios)?;
+    roof::calibrate(model, site_of(project), &project.parameters.loads, design)
+}
+
 /// Simulates every scenario of the project.
 pub fn run(project: &Project, model: &BuildingModel, model_version: i64, catalog: &Catalog, created_at: &str) -> AppResult<Simulation> {
     let findings = model.validate();
@@ -65,17 +146,12 @@ pub fn run(project: &Project, model: &BuildingModel, model_version: i64, catalog
     if project.scenarios.is_empty() {
         return Err(AppError::validation(keys::ERROR_SIMULATION_NO_SCENARIOS));
     }
-    let site = site_of(project);
-    let run_all = |turbines: &[InstalledTurbine], louvers: &[Opening]| -> Vec<SimResult> {
-        project
-            .scenarios
-            .iter()
-            .map(|s| network::simulate(&SimInput { model, site, scenario: s, loads: &project.parameters.loads, turbines, extra_louvers: louvers }))
-            .collect()
-    };
-    let current = run_all(&[], &[]);
-    let proposed = match active_proposal(project) {
-        Some(p) => Some(run_all(&installed(catalog, p)?, &p.inlet_louvers)),
+    let roof_calibration = roof_calibration(project, model);
+    let base = roof_calibration.as_ref().map(|c| c.absorptance);
+    let current = run_all(project, model, &Measures::none(base));
+    let active = active_proposal(project);
+    let proposed = match active {
+        Some(p) => Some(run_all(project, model, &measures(catalog, model, base, p)?)),
         None => None,
     };
     Ok(Simulation {
@@ -85,8 +161,79 @@ pub fn run(project: &Project, model: &BuildingModel, model_version: i64, catalog
         target_ach: project.parameters.target_ach,
         current,
         proposed,
+        proposal_id: active.map(|p| p.id.clone()),
+        roof_calibration,
         findings,
     })
+}
+
+/// One proposal of the project next to the others.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposalComparison {
+    pub id: String,
+    /// Empty when the proposal cannot be simulated.
+    pub results: Vec<ScenarioSummary>,
+    pub meets_design: bool,
+    /// Outer face of the roof in the design scenario.
+    pub roof_surface_temp_c: Option<f64>,
+    pub turbines: u32,
+    pub coating_area_m2: f64,
+    /// Equipment and coating at catalog prices; `None` while a price is missing.
+    pub cost: Option<f64>,
+    /// Why it could not be simulated (an item left the catalog).
+    pub error: Option<Message>,
+}
+
+/// Every proposal of the project simulated side by side, to choose the final one.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Comparison {
+    pub target_ach: f64,
+    pub design_scenario_id: Option<String>,
+    pub current: Vec<ScenarioSummary>,
+    pub current_roof_surface_temp_c: Option<f64>,
+    pub proposals: Vec<ProposalComparison>,
+}
+
+pub fn compare(project: &Project, model: &BuildingModel, catalog: &Catalog) -> AppResult<Comparison> {
+    require_valid(&model.validate(), keys::ERROR_SIMULATION_MODEL_HAS_ERRORS)?;
+    if project.scenarios.is_empty() {
+        return Err(AppError::validation(keys::ERROR_SIMULATION_NO_SCENARIOS));
+    }
+    let target = project.parameters.target_ach;
+    let design = recommend::design_scenario(&project.scenarios).map(|s| s.id.clone());
+    let base = roof_calibration(project, model).map(|c| c.absorptance);
+    let summarize = |results: &[SimResult]| -> (Vec<ScenarioSummary>, Option<f64>) {
+        let summaries = results.iter().zip(&project.scenarios).map(|(r, s)| recommend::summarize(r, s, target)).collect();
+        let roof = results.iter().find(|r| Some(&r.scenario_id) == design.as_ref()).map(|r| r.roof.outer_surface_temp_c);
+        (summaries, roof)
+    };
+    let (current, current_roof_surface_temp_c) = summarize(&run_all(project, model, &Measures::none(base)));
+    let proposals = project
+        .proposals
+        .iter()
+        .map(|p| {
+            let (results, roof_surface_temp_c, error) = match measures(catalog, model, base, p) {
+                Ok(m) => {
+                    let (results, roof) = summarize(&run_all(project, model, &m));
+                    (results, roof, None)
+                }
+                Err(e) => (vec![], None, Some(e.message)),
+            };
+            ProposalComparison {
+                id: p.id.clone(),
+                meets_design: results.iter().find(|r| Some(&r.scenario_id) == design.as_ref()).map_or(false, |r| r.meets_target),
+                results,
+                roof_surface_temp_c,
+                turbines: p.total_turbines(),
+                coating_area_m2: p.roof_coating.as_ref().map_or(0.0, |c| coating_area(model, c)),
+                cost: proposal_cost(model, catalog, p),
+                error,
+            }
+        })
+        .collect();
+    Ok(Comparison { target_ach: target, design_scenario_id: design, current, current_roof_surface_temp_c, proposals })
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -152,15 +299,36 @@ pub struct ReportGroup {
     pub base: Option<ReportBase>,
 }
 
+/// The coating the proposal applies, with the catalog data behind its effect.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportCoating {
+    pub coating_id: String,
+    /// Catalog data; `None` if the coating is no longer in the catalog.
+    pub name: Option<String>,
+    pub surface_reduction_c: Option<f64>,
+    pub test_site: Option<String>,
+    /// Share of the sun the coated roof absorbs.
+    pub absorptance: Option<f64>,
+    pub price_per_m2: Option<f64>,
+    pub coverage: f64,
+    pub area_m2: f64,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportProposal {
+    pub id: String,
+    pub status: ProposalStatus,
     pub title: String,
     pub note: String,
     pub groups: Vec<ReportGroup>,
     pub inlet_louvers: Vec<Opening>,
-    /// Inlet check in the design scenario; `None` without scenarios.
+    pub coating: Option<ReportCoating>,
+    /// Inlet check in the design scenario; `None` without scenarios or turbines.
     pub inlets: Option<InletCheck>,
+    /// At catalog prices; `None` while a price is missing.
+    pub cost: Option<f64>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -208,7 +376,8 @@ pub struct ReportInput<'a> {
 /// Warnings every report carries, plus the ones this project earns.
 fn warnings(project: &Project, model: &BuildingModel, catalog: &Catalog) -> Vec<Message> {
     let mut w = vec![Message::new(keys::REPORT_WARNING_MODEL_LIMITS), Message::new(keys::REPORT_WARNING_ANIMATION_ILLUSTRATIVE)];
-    let in_proposal = |id: &str| project.proposal.as_ref().map_or(false, |p| p.groups.iter().any(|g| g.model_id == id));
+    let proposal = active_proposal(project);
+    let in_proposal = |id: &str| proposal.map_or(false, |p| p.groups.iter().any(|g| g.model_id == id));
     if catalog.turbines.iter().any(|t| t.curve_provisional && in_proposal(&t.id)) {
         w.push(Message::new(keys::REPORT_WARNING_CURVE_PROVISIONAL));
     }
@@ -228,6 +397,22 @@ fn warnings(project: &Project, model: &BuildingModel, catalog: &Catalog) -> Vec<
             ClimateSource::NasaPower => Message::new(keys::REPORT_WARNING_CLIMATE_NASA_POWER).with("year", year),
             ClimateSource::CityPreset => Message::new(keys::REPORT_WARNING_CLIMATE_CITY_PRESET).with("city", c.city.as_ref().map_or("", |x| x.city.as_str())),
         });
+    }
+    if let Some(measured) = model.roof.measured_surface_temp_c {
+        w.push(Message::new(keys::REPORT_WARNING_ROOF_MEASURED).with("measured", measured));
+    }
+    let by_temperature = model.heat_sources.iter().filter(|h| h.by_temperature()).count();
+    if by_temperature > 0 {
+        w.push(Message::new(keys::REPORT_WARNING_HEAT_FROM_TEMPERATURE).with("count", by_temperature));
+    }
+    if let Some(c) = proposal.and_then(|p| p.roof_coating.as_ref()).and_then(|applied| catalog.coating(&applied.coating_id)) {
+        let site = c.test_site.trim();
+        let key = if site.is_empty() { keys::REPORT_WARNING_COATING_FIELD_TEST } else { keys::REPORT_WARNING_COATING_FIELD_TEST_SITE };
+        let mut message = Message::new(key).with("name", c.name.as_str()).with("reduction", c.surface_reduction_c);
+        if !site.is_empty() {
+            message = message.with("site", site);
+        }
+        w.push(message);
     }
     w
 }
@@ -257,12 +442,29 @@ pub fn build_report(input: ReportInput) -> ReportData {
                 }
             })
             .collect();
+        let coating = p.roof_coating.as_ref().map(|applied| {
+            let c = catalog.coating(&applied.coating_id);
+            ReportCoating {
+                coating_id: applied.coating_id.clone(),
+                name: c.map(|c| c.name.clone()),
+                surface_reduction_c: c.map(|c| c.surface_reduction_c),
+                test_site: c.map(|c| c.test_site.clone()).filter(|s| !s.trim().is_empty()),
+                absorptance: c.map(roof::coating_absorptance),
+                price_per_m2: c.and_then(|c| c.price_per_m2),
+                coverage: applied.coverage.clamp(0.0, 1.0),
+                area_m2: coating_area(&model, applied),
+            }
+        });
         ReportProposal {
+            id: p.id.clone(),
+            status: p.status,
             title: p.title.clone(),
             note: p.note.clone(),
             groups,
             inlet_louvers: p.inlet_louvers.clone(),
-            inlets: design.as_ref().map(|s| recommend::inlet_check(&model, s, p, catalog)),
+            coating,
+            inlets: design.as_ref().filter(|_| p.total_turbines() > 0).map(|s| recommend::inlet_check(&model, s, p, catalog)),
+            cost: proposal_cost(&model, catalog, p),
         }
     });
     ReportData {
@@ -303,7 +505,7 @@ mod tests {
     use crate::domain::building::tests::sample_warehouse;
     use crate::domain::building::Question;
     use crate::domain::climate::{city_climate, generate_scenarios};
-    use crate::domain::project::tests::test_project;
+    use crate::domain::project::tests::{test_project, use_proposal};
     use crate::domain::project::{LayoutStrategy, TurbineGroup};
     use crate::domain::settings::Locale;
     use crate::engine::layout;
@@ -318,7 +520,6 @@ mod tests {
 
     fn proposal(model: &BuildingModel, quantity: u32) -> Proposal {
         Proposal {
-            title: String::new(),
             groups: vec![TurbineGroup {
                 model_id: "turbine-31".into(),
                 quantity,
@@ -327,8 +528,7 @@ mod tests {
                 positions: layout::place(model, quantity, 50.0, LayoutStrategy::Ridge),
                 base_id: None,
             }],
-            inlet_louvers: vec![],
-            note: String::new(),
+            ..Default::default()
         }
     }
 
@@ -339,8 +539,9 @@ mod tests {
         let mut p = project_with_scenarios();
         let sim = run(&p, &model, 3, &catalog, "now").unwrap();
         assert_eq!((sim.current.len(), sim.proposed.is_none(), sim.model_version, sim.target_ach), (3, true, 3, 6.0));
-        p.proposal = Some(proposal(&model, 6));
+        use_proposal(&mut p, proposal(&model, 6));
         let sim = run(&p, &model, 3, &catalog, "now").unwrap();
+        assert_eq!((sim.proposal_id.as_deref(), sim.roof_calibration.is_none()), (Some("P1"), true));
         let proposed = sim.proposed.as_ref().unwrap();
         for i in 0..3 {
             assert!(proposed[i].ach > sim.current[i].ach, "scenario {i}");
@@ -351,9 +552,10 @@ mod tests {
         assert_eq!(serde_json::from_value::<Simulation>(v).unwrap(), sim);
 
         // A turbine that left the catalog cannot be simulated.
-        p.proposal.as_mut().unwrap().groups[0].model_id = "gone".into();
+        p.proposals[0].groups[0].model_id = "gone".into();
         assert_eq!(run(&p, &model, 3, &catalog, "now").unwrap_err().key(), keys::ERROR_NOT_FOUND_TURBINE_MODEL);
-        p.proposal = None;
+        p.proposals.clear();
+        p.normalize_proposals();
         p.scenarios.clear();
         assert_eq!(run(&p, &model, 3, &catalog, "now").unwrap_err().key(), keys::ERROR_SIMULATION_NO_SCENARIOS);
         model.openings[1].position_m = 29.8;
@@ -372,7 +574,7 @@ mod tests {
             Question { id: "Q2".into(), text: String::new(), critical: false, answer: String::new(), resolved: false, message: Some(Message::new(keys::RECON_QUESTION_FACADE_BEARING)) },
         ];
         let mut p = project_with_scenarios();
-        p.proposal = Some(proposal(&model, 4));
+        use_proposal(&mut p, proposal(&model, 4));
         let simulation = run(&p, &model, 2, &catalog, "now").unwrap();
         let branding = Branding { company_name: "Vientos SAS".into(), ..Default::default() };
         let version = ModelVersion { version: 2, origin: crate::domain::building::ModelOrigin::Manual, note: String::new(), author: "ana".into(), created_at: "now".into() };
@@ -417,5 +619,108 @@ mod tests {
         assert!(v["proposal"]["inlets"]["status"].is_string());
         assert_eq!(v["versions"]["engine"], ENGINE_VERSION);
         assert_eq!(v["modelVersion"]["version"], 2);
+        assert_eq!((&v["proposal"]["id"], &v["proposal"]["status"]), (&serde_json::json!("P1"), &serde_json::json!("draft")));
+        assert!(v["proposal"]["coating"].is_null() && v["proposal"]["cost"].is_null());
+    }
+
+    #[test]
+    fn a_proposal_with_only_paint_cools_the_roof_and_the_building() {
+        let catalog = Catalog::initial(Locale::En);
+        let model = sample_warehouse();
+        let mut p = project_with_scenarios();
+        let paint = Proposal { roof_coating: Some(RoofCoatingUse { coating_id: "coating-thermal".into(), coverage: 1.0 }), ..Default::default() };
+        use_proposal(&mut p, paint);
+        let sim = run(&p, &model, 1, &catalog, "now").unwrap();
+        let proposed = sim.proposed.as_ref().expect("paint alone is a proposal");
+        for (before, after) in sim.current.iter().zip(proposed) {
+            assert!(after.roof.outer_surface_temp_c < before.roof.outer_surface_temp_c - 8.0, "{} -> {}", before.roof.outer_surface_temp_c, after.roof.outer_surface_temp_c);
+            assert!(after.indoor_temp_c < before.indoor_temp_c);
+            assert!(after.roof.absorptance < 0.2 && before.roof.absorptance == 0.6);
+        }
+        // The report describes the coating, prices it by roof area and says where its effect comes from.
+        let mut priced = catalog.clone();
+        priced.coatings[0].price_per_m2 = Some(20_000.0);
+        let version = ModelVersion { version: 1, origin: crate::domain::building::ModelOrigin::Manual, note: String::new(), author: "ana".into(), created_at: "now".into() };
+        let r = build_report(ReportInput {
+            branding: Branding::default(),
+            currency: "COP".into(),
+            project: p.clone(),
+            model: model.clone(),
+            model_version: version,
+            model_versions: 1,
+            photos: &[],
+            catalog: &priced,
+            simulation: sim,
+            author: "Ana".into(),
+            generated_at: "now".into(),
+        });
+        let proposal = r.proposal.as_ref().unwrap();
+        let coating = proposal.coating.as_ref().unwrap();
+        assert_eq!((coating.name.as_deref(), coating.surface_reduction_c, coating.test_site.as_deref()), (Some("Thermal roof paint"), Some(30.0), Some("Cali")));
+        assert!((coating.area_m2 - model.roof_area()).abs() < 1e-9 && proposal.inlets.is_none());
+        assert!((proposal.cost.unwrap() - 20_000.0 * model.roof_area()).abs() < 1e-6);
+        let coating_warning = r.warnings.iter().find(|m| m.key == keys::REPORT_WARNING_COATING_FIELD_TEST_SITE).expect("coating warning");
+        assert_eq!((coating_warning.params["site"].as_str(), coating_warning.params["reduction"].as_f64()), (Some("Cali"), Some(30.0)));
+        // A coating that left the catalog cannot be simulated.
+        p.proposals[0].roof_coating.as_mut().unwrap().coating_id = "gone".into();
+        assert_eq!(run(&p, &model, 1, &catalog, "now").unwrap_err().key(), keys::ERROR_NOT_FOUND_COATING);
+    }
+
+    #[test]
+    fn the_measured_roof_temperature_anchors_every_run() {
+        let catalog = Catalog::initial(Locale::En);
+        let mut model = sample_warehouse();
+        let mut p = project_with_scenarios();
+        let by_tone = run(&p, &model, 1, &catalog, "now").unwrap();
+        let design = by_tone.current.iter().find(|r| r.scenario_id == "mean-wind").unwrap().roof.outer_surface_temp_c;
+        // The advisor measured a roof 8 °C hotter than the tone suggests.
+        model.roof.measured_surface_temp_c = Some(design + 8.0);
+        use_proposal(&mut p, Proposal { roof_coating: Some(RoofCoatingUse { coating_id: "coating-thermal".into(), coverage: 1.0 }), ..Default::default() });
+        let sim = run(&p, &model, 1, &catalog, "now").unwrap();
+        let calibration = sim.roof_calibration.as_ref().unwrap();
+        assert!(calibration.notice.is_none() && calibration.absorptance > 0.6, "{calibration:?}");
+        let measured = sim.current.iter().find(|r| r.scenario_id == "mean-wind").unwrap();
+        assert!((measured.roof.outer_surface_temp_c - (design + 8.0)).abs() < 0.3);
+        assert!(measured.indoor_temp_c > by_tone.current[1].indoor_temp_c);
+        // The paint starts from the calibrated roof and ends at its own absorptance.
+        assert!(sim.proposed.as_ref().unwrap()[1].roof.absorptance < 0.2);
+    }
+
+    #[test]
+    fn compares_every_proposal_of_the_project() {
+        let mut catalog = Catalog::initial(Locale::En);
+        let model = sample_warehouse();
+        let mut p = project_with_scenarios();
+        p.proposals = vec![
+            Proposal { id: "P1".into(), ..proposal(&model, 4) },
+            Proposal { id: "P2".into(), roof_coating: Some(RoofCoatingUse { coating_id: "coating-thermal".into(), coverage: 0.5 }), ..proposal(&model, 8) },
+            Proposal { id: "P3".into(), ..proposal(&model, 2) },
+        ];
+        p.proposals[2].groups[0].model_id = "gone".into();
+        p.normalize_proposals();
+        let c = compare(&p, &model, &catalog).unwrap();
+        assert_eq!((c.design_scenario_id.as_deref(), c.current.len(), c.proposals.len()), (Some("mean-wind"), 3, 3));
+        let (a, b, gone) = (&c.proposals[0], &c.proposals[1], &c.proposals[2]);
+        assert_eq!((a.turbines, b.turbines, a.coating_area_m2), (4, 8, 0.0));
+        assert!((b.coating_area_m2 - 0.5 * model.roof_area()).abs() < 1e-9);
+        let design = |x: &ProposalComparison| x.results.iter().find(|r| r.is_design).unwrap().clone();
+        assert!(design(a).ach > c.current[1].ach);
+        // More turbines and half the roof painted: cooler, even though a cooler building draws less air by itself.
+        assert!(design(b).indoor_temp_c < design(a).indoor_temp_c);
+        // Turbines alone hardly change the roof; the paint does.
+        let (today, with_a, with_b) = (c.current_roof_surface_temp_c.unwrap(), a.roof_surface_temp_c.unwrap(), b.roof_surface_temp_c.unwrap());
+        assert!((today - with_a).abs() < 2.0 && with_b < with_a - 4.0, "{today} {with_a} {with_b}");
+        // No prices yet: no cost. With all of them, turbines, bases and paint add up.
+        assert_eq!((a.cost, b.cost), (None, None));
+        assert_eq!((gone.error.as_ref().map(|m| m.key.as_str()), gone.results.len(), gone.meets_design), (Some(keys::ERROR_NOT_FOUND_TURBINE_MODEL), 0, false));
+        catalog.turbines[0].price = Some(900_000.0);
+        catalog.bases[0].price = Some(100_000.0);
+        catalog.coatings[0].price_per_m2 = Some(10_000.0);
+        let c = compare(&p, &model, &catalog).unwrap();
+        assert_eq!(c.proposals[0].cost, Some(4_000_000.0));
+        assert!((c.proposals[1].cost.unwrap() - (8_000_000.0 + 5_000.0 * model.roof_area())).abs() < 1e-6);
+        let v = serde_json::to_value(&c).unwrap();
+        assert!(v["proposals"][0]["roofSurfaceTempC"].is_number() && v["proposals"][0]["results"][0]["ach"].is_number());
+        assert_eq!(v["proposals"][2]["error"]["key"], keys::ERROR_NOT_FOUND_TURBINE_MODEL);
     }
 }

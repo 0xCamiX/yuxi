@@ -65,7 +65,7 @@ pub(crate) fn round2(v: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::domain::building::tests::sample_warehouse;
-    use crate::domain::building::{DataOrigin, HeatSource};
+    use crate::domain::building::HeatSource;
 
     #[test]
     fn spreads_inside_the_roof_and_near_the_ridge() {
@@ -90,16 +90,7 @@ mod tests {
     #[test]
     fn layout_strategies() {
         let mut m = sample_warehouse();
-        m.heat_sources = vec![HeatSource {
-            id: "H1".into(),
-            description: "Oven".into(),
-            power_kw: Some(12.0),
-            x_m: Some(24.0),
-            y_m: Some(5.0),
-            confidence: 1.0,
-            photos: vec![],
-            origin: DataOrigin::Advisor,
-        }];
+        m.heat_sources = vec![HeatSource { x_m: Some(24.0), y_m: Some(5.0), ..HeatSource::new("H1", "Oven", Some(12.0)) }];
         let mean = |p: &[[f64; 2]], f: &dyn Fn(&[f64; 2]) -> f64| p.iter().map(f).sum::<f64>() / p.len() as f64;
         let to_the_oven = |q: &[f64; 2]| ((q[0] - 24.0).powi(2) + (q[1] - 5.0).powi(2)).sqrt();
         let to_the_ridge = |q: &[f64; 2]| (q[1] - 10.0).abs();
@@ -133,7 +124,7 @@ mod tests {
     #[test]
     fn each_strategy_selects_its_layout_and_manual_falls_back_to_ridge() {
         let mut m = sample_warehouse();
-        m.heat_sources = vec![HeatSource { id: "H1".into(), description: "Oven".into(), power_kw: None, x_m: Some(5.0), y_m: Some(15.0), confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor }];
+        m.heat_sources = vec![HeatSource { x_m: Some(5.0), y_m: Some(15.0), ..HeatSource::new("H1", "Oven", None) }];
         let ridge = RidgeLayout.place(&m, 6, 50.0);
         assert_eq!(for_strategy(LayoutStrategy::Ridge).place(&m, 6, 50.0), ridge);
         assert_eq!(for_strategy(LayoutStrategy::Manual).place(&m, 6, 50.0), ridge);

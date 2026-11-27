@@ -188,11 +188,13 @@ struct Context<'a> {
     loads: &'a InternalLoads,
     scenarios: &'a [Scenario],
     target: f64,
+    /// Roof calibrated to a temperature measured on site; `None` uses its tone.
+    roof_absorptance: Option<f64>,
 }
 
 impl Context<'_> {
     fn simulate(&self, scenario: &Scenario, turbines: &[InstalledTurbine], louvers: &[Opening]) -> SimResult {
-        network::simulate(&SimInput { model: self.model, site: self.site, scenario, loads: self.loads, turbines, extra_louvers: louvers })
+        network::simulate(&SimInput { model: self.model, site: self.site, scenario, loads: self.loads, turbines, extra_louvers: louvers, roof_absorptance: self.roof_absorptance })
     }
 
     fn inlet_area(&self, scenario: &Scenario) -> f64 {
@@ -319,7 +321,6 @@ fn assemble(ctx: &Context, catalog: &Catalog, design: &Scenario, turbine: &Turbi
         quantity: n,
         reason,
         proposal: Proposal {
-            title: String::new(),
             groups: vec![TurbineGroup {
                 model_id: turbine.id.clone(),
                 quantity: n,
@@ -329,7 +330,7 @@ fn assemble(ctx: &Context, catalog: &Catalog, design: &Scenario, turbine: &Turbi
                 base_id: base.map(|b| b.id.clone()),
             }],
             inlet_louvers: louvers,
-            note: String::new(),
+            ..Default::default()
         },
         results,
         meets_design,
@@ -345,7 +346,8 @@ fn assemble(ctx: &Context, catalog: &Catalog, design: &Scenario, turbine: &Turbi
 pub fn recommend(model: &BuildingModel, site: Site, loads: &InternalLoads, scenarios: &[Scenario], catalog: &Catalog, target_ach: f64) -> Recommendation {
     let volume = model.occupied_volume();
     let mut notes = vec![];
-    let ctx = Context { model, site, loads, scenarios, target: target_ach };
+    let roof_absorptance = design_scenario(scenarios).and_then(|s| super::roof::calibrate(model, site, loads, s)).map(|c| c.absorptance);
+    let ctx = Context { model, site, loads, scenarios, target: target_ach, roof_absorptance };
     let current: Vec<ScenarioSummary> = scenarios.iter().map(|s| summarize(&ctx.simulate(s, &[], &[]), s, target_ach)).collect();
     let Some(design) = design_scenario(scenarios) else {
         return Recommendation {

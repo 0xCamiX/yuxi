@@ -31,6 +31,15 @@ fn open_file(app: tauri::AppHandle, path: String) -> Result<(), AppErrorJson> {
     app.opener().open_path(target.to_string_lossy(), None::<&str>).map_err(|e| AppError::io(keys::ERROR_IO).with("detail", e.to_string()).to_json())
 }
 
+/// Opens the site's map link in the system browser. Only map links are opened.
+#[tauri::command]
+fn open_map_link(app: tauri::AppHandle, url: String) -> Result<(), AppErrorJson> {
+    if !yuxi_core::services::map_link::is_maps_link(&url) {
+        return Err(AppError::validation(keys::ERROR_LOCATION_LINK_NOT_SUPPORTED).to_json());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| AppError::io(keys::ERROR_IO).with("detail", e.to_string()).to_json())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -41,7 +50,7 @@ fn main() {
             app.manage(core);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![api, open_file])
+        .invoke_handler(tauri::generate_handler![api, open_file, open_map_link])
         .run(tauri::generate_context!())
         .expect("could not start Yuxi");
 }

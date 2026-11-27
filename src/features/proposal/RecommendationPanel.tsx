@@ -7,7 +7,7 @@ import { EyeIcon } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { EmptyState, KeyValue, LoadingState, Notice, Pill, type Tone } from '@/components/fields'
+import { EmptyState, KeyValue, LoadingState, Notice, Pill, Tip, type Tone } from '@/components/fields'
 import { useScenarioName } from '@/features/simulation/labels'
 import { useMessage, useT } from '@/i18n'
 import type { Alternative, InletCheck, Proposal, Recommendation, Scenario, ScenarioSummary } from '@/lib/types'
@@ -57,7 +57,7 @@ export function InletCheckNotice({ check }: { check: InletCheck }) {
   )
 }
 
-export function RecommendationPanel({ recommendation, loading, error, scenarios, proposal, currency, previewId, onPreview, onApply }: {
+export function RecommendationPanel({ recommendation, loading, error, scenarios, proposal, currency, previewId, onPreview, onApply, onAddAsOption }: {
   recommendation: Recommendation | null
   loading: boolean
   error: unknown
@@ -68,6 +68,8 @@ export function RecommendationPanel({ recommendation, loading, error, scenarios,
   previewId: string | null
   onPreview: (id: string | null) => void
   onApply: (alternative: Alternative) => void
+  /** Keeps the open proposal and adds the alternative as another draft; offered once there is a proposal. */
+  onAddAsOption: ((alternative: Alternative) => void) | null
 }) {
   const t = useT('proposal')
   const tc = useT('common')
@@ -131,9 +133,18 @@ export function RecommendationPanel({ recommendation, loading, error, scenarios,
                 <EyeIcon />
                 {previewing ? t('previewStop') : t('preview')}
               </Button>
-              <Button size="sm" variant={inUse ? 'outline' : 'default'} disabled={inUse} data-testid="proposal-apply" onClick={() => onApply(a)}>
-                {inUse ? t('inUse') : t('useThis')}
-              </Button>
+              {onAddAsOption && !inUse && (
+                <Tip label={t('addAsOptionHint')}>
+                  <Button size="sm" variant="outline" data-testid="proposal-add-option" onClick={() => onAddAsOption(a)}>
+                    {t('addAsOption')}
+                  </Button>
+                </Tip>
+              )}
+              <Tip label={t('useThisHint')}>
+                <Button size="sm" variant={inUse ? 'outline' : 'default'} disabled={inUse} data-testid="proposal-apply" onClick={() => onApply(a)}>
+                  {inUse ? t('inUse') : t('useThis')}
+                </Button>
+              </Tip>
             </div>
           </section>
         )

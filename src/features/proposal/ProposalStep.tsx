@@ -1,12 +1,15 @@
 // Proposal step: the core recommends turbine layouts sized by simulation; the
-// advisor adopts one and adjusts it (quantities, models, layout, louvers). The
-// viewport shows the result in 3D or as a roof plan where turbines are dragged.
+// advisor adopts one and adjusts it (quantities, models, layout, louvers,
+// thermal paint). A project keeps several proposals: drafts to compare and one
+// final choice. The viewport shows the open one in 3D or as a roof plan where
+// turbines are dragged.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FanIcon, SparklesIcon } from 'lucide-react'
+import { ChevronDownIcon, FanIcon, PlusIcon, SparklesIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { EmptyState, Spinner, Tip } from '@/components/fields'
+import { EmptyState, SelectField, Spinner, Tip } from '@/components/fields'
 import { confirm } from '@/components/shell'
 import { BlockerNotice, useBlocker } from '@/features/simulation/blocker'
 import { useSimulation } from '@/features/simulation/useSimulation'
@@ -15,15 +18,17 @@ import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { useT } from '@/i18n'
 import { call } from '@/lib/api'
 import { attempt, notify } from '@/lib/notify'
+import { activeProposal, addProposal, removeProposal, setFinalProposal } from '@/lib/proposals'
 import { useDraft } from '@/lib/save-queue'
 import { useShortcuts } from '@/lib/shortcuts'
-import type { Alternative, LayoutStrategy, Proposal, Recommendation, TurbineGroup } from '@/lib/types'
+import type { Alternative, LayoutStrategy, Proposal, ProposalsComparison, Recommendation, TurbineGroup } from '@/lib/types'
 import { useUnits } from '@/lib/units'
 import { useCatalog } from '@/stores/catalog'
 import { useBundle, useProject } from '@/stores/project'
 import { useSession } from '@/stores/session'
 import { ProposalEditor } from './ProposalEditor'
-import { newGroup, newLouver, throatOf } from './proposal-utils'
+import { ProposalOptions } from './ProposalOptions'
+import { newGroup, newLouver, proposalTitle, throatOf } from './proposal-utils'
 import { ProposalViewport, type ProposalView } from './ProposalViewport'
 import { RecommendationPanel } from './RecommendationPanel'
 
@@ -37,6 +42,7 @@ export default function ProposalStep() {
   const goTo = useWorkspaceNav((s) => s.goTo)
   const currency = useSession((s) => s.info?.currency ?? 'USD')
   const catalog = useCatalog((s) => s.catalog)
+  const coatingAbsorptance = useCatalog((s) => s.coatingAbsorptance)
   const loadCatalog = useCatalog((s) => s.load)
   useEffect(() => {
     loadCatalog()
@@ -44,7 +50,8 @@ export default function ProposalStep() {
 
   const blocked = useBlocker()
   const draft = useDraft(project, saveProject, notify.error)
-  const proposal = draft.value.proposal
+  const proposals = draft.value.proposals
+  const proposal = activeProposal(draft.value)
   // Async edits (layout requests) must build on the newest draft, not on the render that started them.
   const latest = useRef(proposal)
   latest.current = proposal
@@ -54,7 +61,7 @@ export default function ProposalStep() {
   const [recommending, setRecommending] = useState(false)
   const [recommendError, setRecommendError] = useState<unknown>(null)
   const [tick, setTick] = useState(0)
-  const [tab, setTab] = useState(project.proposal ? 'proposal' : 'recommendation')
+  const [tab, setTab] = useState(activeProposal(project) ? 'proposal' : 'recommendation')
   const [view, setView] = useState<ProposalView>('3d')
   const [selectedGroup, setSelectedGroup] = useState(0)
   const [previewId, setPreviewId] = useState<string | null>(null)
@@ -89,13 +96,47 @@ export default function ProposalStep() {
     }
   }, [ready, projectId, signature, tick])
 
+  // Every saved proposal simulated side by side, for the options tab.
+  const [comparison, setComparison] = useState<ProposalsComparison | null>(null)
+  const [comparing, setComparing] = useState(false)
+  const [compareError, setCompareError] = useState<unknown>(null)
+  const savedProposals = useMemo(() => JSON.stringify(project.proposals.map((p) => ({ ...p, title: '', note: '', status: 'draft' }))), [project.proposals])
+  const hasProposals = project.proposals.length > 0
+  useEffect(() => {
+    if (!ready || !hasProposals) {
+      setComparison(null)
+      return setComparing(false)
+    }
+    let current = true
+    setComparing(true)
+    call('proposals_compare', { projectId })
+      .then((c) => {
+        if (!current) return
+        setComparison(c)
+        setCompareError(null)
+      })
+      .catch((e: unknown) => {
+        if (!current) return
+        setComparison(null)
+        setCompareError(e)
+      })
+      .finally(() => {
+        if (current) setComparing(false)
+      })
+    return () => {
+      current = false
+    }
+  }, [ready, hasProposals, projectId, signature, savedProposals, catalog])
+
   const preview = recommendation?.alternatives.find((a) => a.id === previewId) ?? null
   const group = Math.min(selectedGroup, Math.max(0, (proposal?.groups.length ?? 1) - 1))
 
   const changeProposal = (mutate: (p: Proposal) => void) =>
     draft.change((p) => {
-      if (p.proposal) mutate(p.proposal)
+      const open = activeProposal(p)
+      if (open) mutate(open)
     })
+  const titleOf = (p: Proposal) => proposalTitle(p, catalog, t('untitled', { id: p.id }))
 
   const recommend = () => {
     if (blocked) return void notify.info(blocked.text)
@@ -103,16 +144,63 @@ export default function ProposalStep() {
     // Pending edits go first: the core recommends for what is saved.
     draft.flush().then(() => setTick((n) => n + 1))
   }
+  /** Puts the alternative's turbines and louvers in the open proposal (its title, note and paint stay), or starts the first one. */
   const apply = (alternative: Alternative) => {
-    draft.change((p) => (p.proposal = structuredClone(alternative.proposal)))
+    draft.change((p) => {
+      const open = activeProposal(p)
+      if (!open) return void addProposal(p, alternative.proposal)
+      open.groups = structuredClone(alternative.proposal.groups)
+      open.inletLouvers = structuredClone(alternative.proposal.inletLouvers)
+    })
     setPreviewId(null)
     setSelectedGroup(0)
     notify.success(t('applied'), t('appliedHint'))
   }
-  const remove = async () => {
+  const addAsOption = (alternative: Alternative) => {
+    let id = ''
+    draft.change((p) => void (id = addProposal(p, alternative.proposal)))
+    setPreviewId(null)
+    setSelectedGroup(0)
+    notify.success(t('addedAsOption', { id }))
+  }
+  const newOption = (copyOpen: boolean) => {
+    const source = copyOpen ? latest.current : null
+    draft.change((p) => void addProposal(p, source ? { ...source, title: source.title.trim() ? t('copyTitle', { title: source.title.trim() }) : '' } : {}))
+    setSelectedGroup(0)
+    setTab('proposal')
+  }
+  const duplicate = (id: string) =>
+    draft.change((p) => {
+      const source = p.proposals.find((x) => x.id === id)
+      const openId = p.activeProposalId
+      if (!source) return
+      addProposal(p, { ...source, title: source.title.trim() ? t('copyTitle', { title: source.title.trim() }) : '' })
+      // Duplicating from the list does not change which one is open.
+      p.activeProposalId = openId
+    })
+  const open = (id: string) => {
+    draft.change((p) => void (p.activeProposalId = id))
+    setSelectedGroup(0)
+    setPreviewId(null)
+  }
+  const setFinal = (id: string, final: boolean) => {
+    const target = draft.value.proposals.find((p) => p.id === id)
+    draft.change((p) => setFinalProposal(p, id, final))
+    if (final && target) notify.success(t('markedFinal', { title: titleOf(target) }))
+  }
+  const remove = async (id: string | undefined = latest.current?.id) => {
+    if (!id) return
     if (!(await confirm({ title: t('removeTitle'), description: t('removeText'), confirmLabel: t('removeConfirm'), destructive: true }))) return
-    draft.change((p) => (p.proposal = null))
-    setTab('recommendation')
+    draft.change((p) => removeProposal(p, id))
+    setSelectedGroup(0)
+    if (draft.value.proposals.length <= 1) setTab('recommendation')
+  }
+  /** A proposal with only the thermal paint: it lowers the heat of the roof without adding turbines. */
+  const startPaint = () => {
+    const coating = catalog?.coatings.find((c) => c.active)
+    if (!coating) return void notify.warning(t('noCoatings'))
+    draft.change((p) => void addProposal(p, { roofCoating: { coatingId: coating.id, coverage: 1 } }))
+    setTab('proposal')
   }
 
   // Each layout request supersedes the one before it (typing "12" asks for 1, then for 12).
@@ -144,8 +232,9 @@ export default function ProposalStep() {
       if (!fresh || !model) return void notify.warning(t('noActiveModels'))
       fresh.positions = await call('turbines_layout', { model, quantity: fresh.quantity, throatCm: throatOf(catalog, fresh.modelId), strategy: fresh.strategy })
       draft.change((p) => {
-        if (p.proposal) p.proposal.groups.push(fresh)
-        else p.proposal = { title: '', groups: [fresh], inletLouvers: [], note: '' }
+        const open = activeProposal(p)
+        if (open) open.groups.push(fresh)
+        else addProposal(p, { groups: [fresh] })
       })
       setSelectedGroup(latest.current?.groups.length ?? 0)
       setTab('proposal')
@@ -202,10 +291,40 @@ export default function ProposalStep() {
             ? t('summary', { target: f.num(recommendation.targetAch, 1), volume: f.volume(recommendation.volumeM3), flow: f.flow(recommendation.requiredFlowM3h) })
             : t('summaryEmpty')}
         </p>
+        {proposals.length > 0 && (
+          <div className="flex items-center gap-2">
+            <SelectField
+              className="min-w-0 flex-1"
+              aria-label={t('pickerLabel')}
+              value={proposal?.id ?? null}
+              options={proposals.map((p) => ({ value: p.id, label: t(p.status === 'final' ? 'pickerOptionFinal' : 'pickerOption', { id: p.id, title: titleOf(p) }) }))}
+              onChange={open}
+              data-testid="proposal-picker"
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" data-testid="proposal-new">
+                  <PlusIcon data-icon="inline-start" />
+                  {t('newProposal')}
+                  <ChevronDownIcon data-icon="inline-end" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuItem onSelect={() => newOption(false)} data-testid="proposal-new-blank">{t('newBlank')}</DropdownMenuItem>
+                <DropdownMenuItem disabled={!proposal} onSelect={() => newOption(true)} data-testid="proposal-new-copy">{t('newDuplicate')}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={startPaint}>{t('startPaint')}</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <TabsList className="flex-1">
             <TabsTrigger value="recommendation">{t('tabRecommendation')}</TabsTrigger>
             <TabsTrigger value="proposal">{t('tabProposal')}</TabsTrigger>
+            <TabsTrigger value="options" data-testid="proposal-tab-options">
+              {t('tabOptions')}
+              {proposals.length > 1 && <span className="text-xs text-muted-foreground tabular-nums">{proposals.length}</span>}
+            </TabsTrigger>
           </TabsList>
           <Tip label={blocked?.text ?? t('recommendHint')} keys={blocked ? undefined : 'mod+enter'}>
             <span className="inline-flex">
@@ -235,6 +354,30 @@ export default function ProposalStep() {
               previewId={previewId}
               onPreview={setPreviewId}
               onApply={apply}
+              onAddAsOption={proposal ? addAsOption : null}
+            />
+          )}
+        </InspectorBody>
+      </TabsContent>
+      <TabsContent value="options" className="flex min-h-0 flex-col">
+        <InspectorBody>
+          {model && !blocked && (
+            <ProposalOptions
+              proposals={proposals}
+              activeId={proposal?.id ?? null}
+              model={model}
+              catalog={catalog}
+              currency={currency}
+              comparison={comparison}
+              loading={comparing || draft.state !== 'saved'}
+              error={compareError}
+              onOpen={(id) => {
+                open(id)
+                setTab('proposal')
+              }}
+              onFinal={setFinal}
+              onDuplicate={duplicate}
+              onRemove={(id) => void remove(id)}
             />
           )}
         </InspectorBody>
@@ -246,6 +389,7 @@ export default function ProposalStep() {
               proposal={proposal}
               model={model}
               catalog={catalog}
+              coatingAbsorptance={coatingAbsorptance}
               currency={currency}
               scenarios={draft.value.scenarios}
               simulation={sim.simulation}
@@ -253,10 +397,11 @@ export default function ProposalStep() {
               selectedGroup={group}
               onSelectGroup={setSelectedGroup}
               onChange={changeProposal}
+              onFinal={(final) => proposal && setFinal(proposal.id, final)}
               onRedistribute={(index, changes) => void attempt(() => redistribute(index, changes))}
               onAddGroup={addGroup}
               onAddLouver={addLouver}
-              onRemove={remove}
+              onRemove={() => void remove()}
               onOpenPlan={() => setView('plan')}
             />
           ) : (
@@ -264,6 +409,9 @@ export default function ProposalStep() {
               <Button onClick={() => setTab('recommendation')}>{t('seeRecommendation')}</Button>
               <Button variant="outline" disabled={!model} data-testid="proposal-start-manual" onClick={addGroup}>
                 {t('startManual')}
+              </Button>
+              <Button variant="outline" disabled={!model} data-testid="proposal-start-paint" onClick={startPaint}>
+                {t('startPaint')}
               </Button>
             </EmptyState>
           )}

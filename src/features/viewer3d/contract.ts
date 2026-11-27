@@ -3,6 +3,23 @@
 
 import type { BuildingModel, Catalog, FlowField, Proposal, Scenario } from '@/lib/types'
 
+/**
+ * The roof as a heat source: the two readings that describe it (on top and
+ * right below, at the highest part) and the heat it sends down.
+ */
+export interface RoofReadings {
+  /** Outer face, in deg C; null when unknown. */
+  aboveC: number | null
+  /** Inner face, in deg C; null when unknown. */
+  belowC: number | null
+  /** Heat given to the air below, in W per m2 of roof; null when it was not simulated. */
+  heatFluxWm2: number | null
+  /** Outdoor air, to place the roof on the colour scale; null leaves the roof in its own colour. */
+  outdoorC: number | null
+  /** The readings were measured on site, not simulated. */
+  measured: boolean
+}
+
 export interface Viewer3DHandle {
   /** JPEG data URL of the current frame, for the report. */
   capture: () => string
@@ -26,6 +43,12 @@ export interface Viewer3DProps {
   /** Id of the highlighted opening, heat source or existing ventilation item. */
   selection?: string | null
   onSelect?: (id: string | null) => void
+  /** Called while a heat source is dragged over the floor; without it they cannot be moved. */
+  onMoveHeatSource?: (id: string, xM: number, yM: number) => void
+  /** Draws the roof as a heat source: its colour by temperature, its two readings and the heat it sends down. */
+  roof?: RoofReadings | null
+  /** Heat each source releases, in kW by source id (from the simulation); shown on its label. */
+  heatPowerKw?: Record<string, number> | null
   /** Turbine heads rotate (wind above start-up speed). */
   spinning?: boolean
   /** AI-detected elements below this confidence are highlighted in amber. */

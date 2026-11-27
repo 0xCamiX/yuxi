@@ -154,6 +154,7 @@ const enums: typeof en = {
   "jobStage.error": "Falló",
   "aiMode.byok": "Clave propia de la API de Claude",
   "aiMode.managed": "Administrada por el proveedor (licencia)",
+  "locationSource.map_link": "Enlace de Google Maps",
 }
 
 export default enums

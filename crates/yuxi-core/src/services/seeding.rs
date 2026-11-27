@@ -23,6 +23,11 @@ fn text(locale: Locale, en: &str, es: &str) -> String {
 /// whether it seeded.
 pub fn ensure_seeded(repos: &Repositories, locale: Option<Locale>) -> AppResult<bool> {
     if !repos.users.list()?.is_empty() {
+        // Installations seeded before the catalog had coatings get the starting one.
+        if repos.catalog.catalog()?.coatings.is_empty() {
+            let installed = repos.settings.install_locale()?.unwrap_or_default();
+            repos.catalog.seed(&Catalog { coatings: Catalog::initial_coatings(installed), ..Default::default() })?;
+        }
         return Ok(false);
     }
     let locale = locale.unwrap_or_default();
@@ -58,6 +63,7 @@ pub fn sample_project(locale: Locale, id: &str, author: &str, ai_budget_usd: f64
             terrain: Terrain::Suburban,
             shelter: Shelter::SemiSheltered,
             source: LocationSource::City,
+            maps_url: String::new(),
         },
         use_type: UseType::Warehouse,
         status: ProjectStatus::Model,
@@ -72,7 +78,8 @@ pub fn sample_project(locale: Locale, id: &str, author: &str, ai_budget_usd: f64
         parameters: Parameters { target_ach: 6.0, max_indoor_temp_c: Some(26.0), loads: InternalLoads { people: 8, heat_per_person_w: 100.0, lighting_w_m2: 8.0 }, design_month: None },
         climate: Some(climate),
         scenarios,
-        proposal: None,
+        proposals: vec![],
+        active_proposal_id: None,
         skipped_shots: vec![],
         ai_budget_usd,
         created_by: author.to_string(),
@@ -109,14 +116,12 @@ pub fn sample_project(locale: Locale, id: &str, author: &str, ai_budget_usd: f64
         opening("P2", OpeningKind::Door, WallId::D, 4.0, 1.0, 2.1, 0.0, 1.0, 1.0, DataOrigin::Advisor),
     ];
     model.heat_sources = vec![HeatSource {
-        id: "H1".into(),
-        description: text(locale, "Curing oven", "Horno de curado"),
-        power_kw: Some(12.0),
         x_m: Some(22.0),
         y_m: Some(12.0),
-        confidence: 1.0,
-        photos: vec![],
-        origin: DataOrigin::Advisor,
+        length_m: 2.0,
+        width_m: 1.5,
+        height_m: 1.8,
+        ..HeatSource::new("H1", &text(locale, "Curing oven", "Horno de curado"), Some(12.0))
     }];
     model.questions = vec![Question {
         id: "Q1".into(),

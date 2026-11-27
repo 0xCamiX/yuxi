@@ -8,14 +8,14 @@ import { EmptyState, KeyValue, LoadingState, Notice, Pill, Stat } from '@/compon
 import { temperatureRange } from '@/features/viewer3d/Viewer3D'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { useMessage, useT } from '@/i18n'
-import type { Catalog, FlowField, Scenario, Simulation } from '@/lib/types'
+import type { BuildingModel, Catalog, FlowField, Scenario, Simulation } from '@/lib/types'
 import { useUnits } from '@/lib/units'
 import { AssumptionsSection } from './AssumptionsSection'
 import { FlowPathsTable } from './FlowPathsTable'
 import { useScenarioName } from './labels'
 import { resultFor, type Variant } from './useSimulation'
 
-export function ResultsPanel({ simulation, running, error, scenarios, scenario, variant, targetAch, maxIndoorTempC, field, catalog, onSelectScenario }: {
+export function ResultsPanel({ simulation, running, error, scenarios, scenario, variant, targetAch, maxIndoorTempC, field, catalog, model, onSelectScenario }: {
   simulation: Simulation | null
   running: boolean
   error: unknown
@@ -27,6 +27,8 @@ export function ResultsPanel({ simulation, running, error, scenarios, scenario, 
   maxIndoorTempC: number | null
   field: FlowField | null
   catalog: Catalog | null
+  /** For the names of the heat sources and what was measured on the roof. */
+  model: BuildingModel | null
   onSelectScenario: (id: string) => void
 }) {
   const t = useT('simulation')
@@ -47,6 +49,11 @@ export function ResultsPanel({ simulation, running, error, scenarios, scenario, 
   const compare = (value: string) => t(variant === 'proposed' ? 'compareToday' : 'compareProposed', { value })
   const hint = (...parts: (string | null | false | undefined)[]) => parts.filter(Boolean).join(' · ')
   const range = field ? temperatureRange(field) : null
+  const roof = shown?.roof
+  const otherRoof = other?.roof
+  const calibration = simulation.roofCalibration
+  const measured = (value: number | null | undefined) => value !== null && value !== undefined && t('roofMeasured', { value: f.temp(value) })
+  const sourceName = (id: string) => model?.heatSources.find((h) => h.id === id)?.description || id
 
   return (
     <>
@@ -75,6 +82,59 @@ export function ResultsPanel({ simulation, running, error, scenarios, scenario, 
               maxIndoorTempC !== null && t('tempLimit', { limit: f.temp(maxIndoorTempC) }),
               other && compare(f.temp(other.indoorTempC)),
             )}
+          />
+        </div>
+      )}
+
+      {shown && roof && (
+        <div className="flex flex-col gap-2" data-testid="simulation-roof">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            {t('roofTitle')}
+            {otherRoof && Math.abs(roof.absorptance - otherRoof.absorptance) > 0.005 && variant === 'proposed' && <Pill tone="success">{t('roofCoated')}</Pill>}
+          </h3>
+          <div className="grid grid-cols-2 gap-2">
+            <Stat
+              label={t('roofAbove')}
+              value={f.num(f.toUser.temp(roof.outerSurfaceTempC), 1)}
+              unit={f.symbol.temp}
+              hint={hint(t('roofAboveOutdoor', { delta: f.tempDelta(roof.outerSurfaceTempC - shown.outdoorTempC) }), variant === 'current' && measured(model?.roof.measuredSurfaceTempC), otherRoof && compare(f.temp(otherRoof.outerSurfaceTempC)))}
+            />
+            <Stat
+              label={t('roofBelow')}
+              value={f.num(f.toUser.temp(roof.innerSurfaceTempC), 1)}
+              unit={f.symbol.temp}
+              hint={hint(variant === 'current' && measured(model?.roof.measuredUndersideTempC), otherRoof && compare(f.temp(otherRoof.innerSurfaceTempC)))}
+            />
+          </div>
+          <KeyValue
+            items={[
+              [t('roofHeat'), t('roofHeatValue', { flux: f.num(roof.heatFluxWm2, 0), power: f.num(roof.heatKw, 1) })],
+              [t('roofAbsorbs'), t('roofAbsorbsValue', { percent: f.num(roof.absorptance * 100, 0) })],
+              [t('roofAirBelow'), f.temp(roof.airBelowTempC)],
+            ]}
+          />
+          {calibration &&
+            (calibration.notice ? (
+              <Notice tone="warning">{say(calibration.notice)}</Notice>
+            ) : (
+              <Notice tone="info">{t('roofCalibrated', { measured: f.temp(calibration.measuredTempC), percent: f.num(calibration.absorptance * 100, 0) })}</Notice>
+            ))}
+          <p className="text-xs leading-snug text-muted-foreground">{t('roofHint')}</p>
+        </div>
+      )}
+
+      {shown && shown.heatSources.length > 0 && (
+        <div className="flex flex-col gap-2" data-testid="simulation-heat">
+          <h3 className="text-sm font-semibold">{t('heatTitle')}</h3>
+          <KeyValue
+            items={[
+              ...shown.heatSources.map((h): [string, string] => {
+                const source = model?.heatSources.find((x) => x.id === h.id)
+                const power = f.num(h.powerKw, 1)
+                return [sourceName(h.id), h.fromTemperature && source?.surfaceTempC != null ? t('heatFromTemperature', { power, temp: f.temp(source.surfaceTempC) }) : t('heatFromPower', { power })]
+              }),
+              [t('heatInternal'), t('heatFromPower', { power: f.num(shown.internalGainKw, 1) })],
+            ]}
           />
         </div>
       )}

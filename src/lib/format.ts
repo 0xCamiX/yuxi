@@ -43,12 +43,23 @@ export function hasRole(role: Role | undefined, minimum: Role): boolean {
   return !!role && ROLE_ORDER.indexOf(role) >= ROLE_ORDER.indexOf(minimum)
 }
 
-/** Parses "4.6097, -74.0817", "4.6097 -74.0817" or a Google Maps link into coordinates. */
+/** Whether the text is a web address (a map link) rather than a pair of numbers. */
+export function isWebLink(text: string): boolean {
+  return /^https?:\/\/\S+$/i.test(text.trim())
+}
+
+/**
+ * Parses "4.6097, -74.0817", "4.6097 -74.0817" or a Google Maps address that
+ * carries its coordinates. Short links (maps.app.goo.gl) carry none: the core
+ * follows them (`location_from_link`).
+ */
 export function parseCoordinates(text: string): { lat: number; lon: number } | null {
   const candidates = [
+    // The pin of a place comes first: the `@lat,lon` of the same address is only the centre of the view.
+    /!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/,
+    /[?&](?:q|ll|query|destination|daddr|center)=(?:loc:)?(-?\d{1,2}(?:\.\d+)?)(?:,|%2C)(?:\s|\+|%20)*(-?\d{1,3}(?:\.\d+)?)/i,
     /@(-?\d{1,2}(?:\.\d+)?),\s*(-?\d{1,3}(?:\.\d+)?)/, // maps URL: .../@4.6097,-74.0817,17z
-    /[?&](?:q|ll|query)=(-?\d{1,2}(?:\.\d+)?)(?:,|%2C)\s*(-?\d{1,3}(?:\.\d+)?)/i,
-    /!3d(-?\d{1,2}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)/, // maps place URL
+    /\/(?:search|place)\/(-?\d{1,2}(?:\.\d+)?),(?:\s|\+|%20)*(-?\d{1,3}(?:\.\d+)?)/,
     /^\s*(-?\d{1,2}(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:[.,]\d+)?)\s*$/,
   ]
   for (const pattern of candidates) {

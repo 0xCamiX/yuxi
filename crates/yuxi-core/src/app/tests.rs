@@ -15,6 +15,7 @@ use crate::domain::project::{Consent, Project, SiteMeasurements};
 use crate::domain::settings::{AiMode, AiSettings, Settings, WeatherSettings};
 use crate::ports::ai::AiGateway;
 use crate::ports::elevation::ElevationProvider;
+use crate::ports::links::{LinkResolver, LinkTarget};
 use crate::ports::secrets::{credential_name, SecretStore};
 use crate::ports::weather::WeatherProvider;
 use crate::ports::ProviderFactory;
@@ -124,7 +125,7 @@ fn the_bundle_serializes_in_the_contract_shape() {
     let id = bundle["project"]["id"].as_str().unwrap().to_string();
     let rec = f.core.dispatch("recommend", json!({"projectId": id})).unwrap();
     let mut project = bundle["project"].clone();
-    project["proposal"] = rec["alternatives"][0]["proposal"].clone();
+    project["proposals"] = json!([rec["alternatives"][0]["proposal"].clone()]);
     f.core.dispatch("project_save", json!({"project": project})).unwrap();
     f.core.dispatch("simulate", json!({"projectId": id})).unwrap();
     let b = f.core.dispatch("project_get", json!({"id": id})).unwrap();
@@ -148,10 +149,14 @@ fn the_bundle_serializes_in_the_contract_shape() {
     assert!(b["model"]["findings"][0]["message"]["key"].as_str().unwrap().starts_with("finding."));
 
     let p = &b["project"];
-    assert_eq!(p["proposal"]["groups"][0]["neckHeightM"], 0.3);
-    assert_eq!(p["proposal"]["groups"][0]["strategy"], "ridge");
-    assert_eq!(p["proposal"]["title"], "");
-    assert!(p["proposal"]["inletLouvers"].is_array());
+    assert_eq!((&p["activeProposalId"], &p["proposals"][0]["id"], &p["proposals"][0]["status"]), (&json!("P1"), &json!("P1"), &json!("draft")));
+    assert_eq!(p["proposals"][0]["groups"][0]["neckHeightM"], 0.3);
+    assert_eq!(p["proposals"][0]["groups"][0]["strategy"], "ridge");
+    assert_eq!(p["proposals"][0]["title"], "");
+    assert!(p["proposals"][0]["inletLouvers"].is_array() && p["proposals"][0]["roofCoating"].is_null());
+    assert!(p.get("proposal").is_none());
+    assert_eq!((&p["location"]["mapsUrl"], &model["heatSources"][0]["surfaceTempC"], &model["heatSources"][0]["heightM"]), (&json!(""), &Value::Null, &json!(1.8)));
+    assert!(model["roof"]["measuredSurfaceTempC"].is_null());
     assert_eq!(p["status"], "simulated");
     assert_eq!(p["location"]["source"], "city");
     assert_eq!(p["climate"]["provider"], "city_preset");
@@ -420,9 +425,12 @@ fn full_walkthrough_of_the_sample() {
 
     // The first alternative is adopted and the project simulated again.
     let mut p: Project = serde_json::from_value(bundle["project"].clone()).unwrap();
-    p.proposal = Some(serde_json::from_value(alternatives[0]["proposal"].clone()).unwrap());
-    f.core.dispatch("project_save", json!({"project": p})).unwrap();
+    p.proposals = vec![serde_json::from_value(alternatives[0]["proposal"].clone()).unwrap()];
+    let saved = f.core.dispatch("project_save", json!({"project": p})).unwrap();
+    // The core names the proposal and opens it.
+    assert_eq!((&saved["project"]["proposals"][0]["id"], &saved["project"]["activeProposalId"], &saved["project"]["proposals"][0]["status"]), (&json!("P1"), &json!("P1"), &json!("draft")));
     let sim = f.core.dispatch("simulate", json!({"projectId": id})).unwrap();
+    assert_eq!(sim["proposalId"], "P1");
     let (before, after) = (&sim["current"], sim["proposed"].as_array().unwrap());
     for i in 0..3 {
         assert!(after[i]["ach"].as_f64().unwrap() > before[i]["ach"].as_f64().unwrap(), "scenario {i}");
@@ -455,6 +463,99 @@ fn full_walkthrough_of_the_sample() {
     assert_eq!(err(&f.core, "report_path", json!({"projectId": id, "file": "other.pdf"})).key(), keys::ERROR_NOT_FOUND_REPORT);
     let e = err(&f.core, "report_save", json!({"projectId": id, "pdfBase64": "aG9sYQ=="}));
     assert_eq!((e.code, e.key()), (ErrorCode::Validation, keys::ERROR_REPORT_NOT_PDF));
+}
+
+#[test]
+fn several_proposals_with_thermal_paint_and_a_final_choice() {
+    let f = signed_in();
+    let bundle = f.core.dispatch("project_create_sample", json!({})).unwrap();
+    let id = bundle["project"]["id"].as_str().unwrap().to_string();
+    let catalog = f.core.dispatch("catalog_get", json!({})).unwrap();
+    assert_eq!(catalog["catalog"]["coatings"][0]["id"], "coating-thermal");
+    let absorbed = catalog["coatingAbsorptance"]["coating-thermal"].as_f64().unwrap();
+    assert!((absorbed - 0.18).abs() < 0.01, "{absorbed}");
+
+    // Three options: turbines, paint, and both. The second one is opened; the third is the final one.
+    let rec = f.core.dispatch("recommend", json!({"projectId": id})).unwrap();
+    let turbines = rec["alternatives"][0]["proposal"].clone();
+    let paint = json!({"groups": [], "roofCoating": {"coatingId": "coating-thermal", "coverage": 1.0}});
+    let mut both = turbines.clone();
+    both["roofCoating"] = json!({"coatingId": "coating-thermal", "coverage": 1.0});
+    both["status"] = json!("final");
+    both["title"] = json!("Turbines and paint");
+    let mut project = bundle["project"].clone();
+    project["proposals"] = json!([turbines, paint, both]);
+    project["activeProposalId"] = json!("P2");
+    let saved = f.core.dispatch("project_save", json!({"project": project})).unwrap();
+    let ids: Vec<&str> = saved["project"]["proposals"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+    assert_eq!((ids, saved["project"]["activeProposalId"].as_str()), (vec!["P1", "P2", "P3"], Some("P2")));
+
+    // The simulation follows the proposal that is open: paint alone cools the roof.
+    let sim = f.core.dispatch("simulate", json!({"projectId": id})).unwrap();
+    assert_eq!(sim["proposalId"], "P2");
+    let (before, after) = (&sim["current"][1], &sim["proposed"][1]);
+    assert!(after["roof"]["outerSurfaceTempC"].as_f64().unwrap() < before["roof"]["outerSurfaceTempC"].as_f64().unwrap() - 5.0, "{} -> {}", before["roof"], after["roof"]);
+    assert!(after["indoorTempC"].as_f64().unwrap() < before["indoorTempC"].as_f64().unwrap());
+    assert_eq!(after["ach"].as_f64().unwrap() > 0.0, true);
+    let field = f.core.dispatch("flow_field", json!({"projectId": id, "scenarioId": "mean-wind", "variant": "proposed", "cells": 4000})).unwrap();
+    assert_eq!(field["result"]["roof"]["absorptance"], after["roof"]["absorptance"]);
+
+    let comparison = f.core.dispatch("proposals_compare", json!({"projectId": id})).unwrap();
+    let rows = comparison["proposals"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    let design = |row: &Value, field: &str| row["results"].as_array().unwrap().iter().find(|r| r["isDesign"] == true).unwrap()[field].as_f64().unwrap();
+    assert!(design(&rows[2], "indoorTempC") < design(&rows[0], "indoorTempC") && design(&rows[2], "indoorTempC") < design(&rows[1], "indoorTempC"));
+    assert!(design(&rows[0], "ach") > design(&rows[1], "ach"));
+    assert!(rows[1]["coatingAreaM2"].as_f64().unwrap() > 600.0 && rows[0]["coatingAreaM2"] == 0.0 && rows[1]["turbines"] == 0);
+    assert!(comparison["currentRoofSurfaceTempC"].as_f64().unwrap() > rows[1]["roofSurfaceTempC"].as_f64().unwrap());
+
+    // The report is about the open proposal and says whether it is the final one.
+    let rep = f.core.dispatch("report_data", json!({"projectId": id})).unwrap();
+    assert_eq!((&rep["proposal"]["id"], &rep["proposal"]["status"], &rep["proposal"]["coating"]["name"]), (&json!("P2"), &json!("draft"), &json!("Thermal roof paint")));
+    assert!(rep["proposal"]["inlets"].is_null() && rep["proposal"]["groups"].as_array().unwrap().is_empty());
+    assert!(rep["warnings"].as_array().unwrap().iter().any(|w| w["key"] == keys::REPORT_WARNING_COATING_FIELD_TEST_SITE));
+    let mut project = saved["project"].clone();
+    project["activeProposalId"] = json!("P3");
+    f.core.dispatch("project_save", json!({"project": project})).unwrap();
+    let rep = f.core.dispatch("report_data", json!({"projectId": id})).unwrap();
+    assert_eq!((&rep["proposal"]["id"], &rep["proposal"]["status"], &rep["proposal"]["title"]), (&json!("P3"), &json!("final"), &json!("Turbines and paint")));
+    assert!(rep["proposal"]["inlets"]["ratio"].as_f64().unwrap() > 0.0);
+
+    // The admin prices the paint; a claim out of range is refused.
+    let mut coating = catalog["catalog"]["coatings"][0].clone();
+    coating["pricePerM2"] = json!(18_000.0);
+    let saved_coating = f.core.dispatch("coating_save", json!({"coating": coating})).unwrap();
+    assert_eq!(saved_coating["coating"]["pricePerM2"], 18_000.0);
+    assert!((saved_coating["absorptance"].as_f64().unwrap() - absorbed).abs() < 1e-12);
+    coating["surfaceReductionC"] = json!(95.0);
+    let e = err(&f.core, "coating_save", json!({"coating": coating}));
+    assert_eq!((e.code, e.key(), e.message.params["max"].as_f64()), (ErrorCode::Validation, keys::ERROR_COATING_REDUCTION_OUT_OF_RANGE, Some(60.0)));
+    coating["surfaceReductionC"] = json!(25.0);
+    coating["name"] = json!("  ");
+    assert_eq!(err(&f.core, "coating_save", json!({"coating": coating})).key(), keys::ERROR_COATING_NAME_MISSING);
+}
+
+#[test]
+fn the_site_is_located_from_the_shared_map_link() {
+    let (_dir, core, _) = with_stubs(Some(1000.0));
+    core.dispatch("session_login", json!({"userId": "admin"})).unwrap();
+    // The link of the Share button is short: it is opened to find the pin.
+    let located = core.dispatch("location_from_link", json!({"url": "https://maps.app.goo.gl/AbCdEf123"})).unwrap();
+    assert_eq!(located, json!({"lat": 3.4516, "lon": -76.532, "url": "https://maps.app.goo.gl/AbCdEf123"}));
+    let long = core.dispatch("location_from_link", json!({"url": "https://www.google.com/maps/@4.6097,-74.0817,15z"})).unwrap();
+    assert_eq!((long["lat"].as_f64(), long["lon"].as_f64()), (Some(4.6097), Some(-74.0817)));
+    let e = err(&core, "location_from_link", json!({"url": "https://example.com/somewhere"}));
+    assert_eq!((e.code, e.key()), (ErrorCode::Validation, keys::ERROR_LOCATION_LINK_NOT_SUPPORTED));
+
+    // The link stays with the project, next to where the point came from.
+    let bundle = core.dispatch("project_create", json!({"name": "Bodega", "use": "warehouse"})).unwrap();
+    let mut project = bundle["project"].clone();
+    project["location"]["lat"] = located["lat"].clone();
+    project["location"]["lon"] = located["lon"].clone();
+    project["location"]["source"] = json!("map_link");
+    project["location"]["mapsUrl"] = located["url"].clone();
+    let saved = core.dispatch("project_save", json!({"project": project})).unwrap();
+    assert_eq!((&saved["project"]["location"]["source"], &saved["project"]["location"]["mapsUrl"]), (&json!("map_link"), &json!("https://maps.app.goo.gl/AbCdEf123")));
 }
 
 #[test]
@@ -729,6 +830,18 @@ impl ProviderFactory for StubProviders {
     }
     fn elevation(&self, _settings: &WeatherSettings) -> Box<dyn ElevationProvider> {
         Box::new(StubElevation(self.terrain_m))
+    }
+    fn links(&self) -> Box<dyn LinkResolver> {
+        Box::new(StubLinks)
+    }
+}
+
+/// Every short link leads to the same warehouse in Cali.
+struct StubLinks;
+
+impl LinkResolver for StubLinks {
+    fn open(&self, _url: &str) -> AppResult<LinkTarget> {
+        Ok(LinkTarget { url: "https://www.google.com/maps/place/Bodega/@3.4520,-76.5310,17z/data=!3m1!4b1!8m2!3d3.4516!4d-76.532".into(), body: String::new() })
     }
 }
 

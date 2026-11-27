@@ -39,7 +39,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: { open: bool
     setBusy(true)
     const preset = lists?.cities.find((c) => c.name === city)
     const location: Location | undefined = preset
-      ? { address: '', city: preset.name, lat: preset.lat, lon: preset.lon, altitudeM: preset.altitudeM, terrain: 'suburban', shelter: 'semi_sheltered', source: 'city' }
+      ? { address: '', city: preset.name, lat: preset.lat, lon: preset.lon, altitudeM: preset.altitudeM, terrain: 'suburban', shelter: 'semi_sheltered', source: 'city', mapsUrl: '' }
       : undefined
     const bundle = await attempt(() => call('project_create', { name: name.trim(), use, client: { name: client.trim(), contact: '', phone: '', email: '' }, location }))
     setBusy(false)

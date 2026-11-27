@@ -21,9 +21,11 @@ export function ReportContents({ data }: { data: ReportData | null }) {
   const items: [included: boolean, text: string][] = [
     [true, t('contentBuilding')],
     [true, t('contentResults')],
+    [true, t('contentRoof')],
     [withProposal, t('contentComparison')],
-    [withProposal, t('contentTurbines')],
-    [withProposal, t('contentLouvers')],
+    [withProposal && (data?.proposal?.groups.length ?? 0) > 0, t('contentTurbines')],
+    [withProposal && (data?.proposal?.inletLouvers.length ?? 0) > 0, t('contentLouvers')],
+    [!!data?.proposal?.coating, t('contentCoating')],
     [true, t('contentBasis')],
     [true, t('contentWarnings')],
   ]
@@ -37,6 +39,26 @@ export function ReportContents({ data }: { data: ReportData | null }) {
           </li>
         ))}
       </ul>
+      {data?.proposal &&
+        (() => {
+          const { id, status } = data.proposal
+          const final = data.project.proposals.find((p) => p.status === 'final')
+          return (
+            <Notice
+              tone={status === 'final' ? 'success' : 'warning'}
+              className="mt-3"
+              action={
+                status === 'final' ? undefined : (
+                  <Button size="sm" variant="outline" onClick={() => goTo('proposal')}>
+                    {t('reviewProposals')}
+                  </Button>
+                )
+              }
+            >
+              <span data-testid="report-proposal-status">{status === 'final' ? t('finalNotice', { id }) : final ? t('draftNoticeOther', { id, final: final.id }) : t('draftNotice', { id })}</span>
+            </Notice>
+          )
+        })()}
       {data && !data.proposal && (
         <Notice
           tone="warning"

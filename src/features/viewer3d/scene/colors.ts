@@ -16,7 +16,10 @@ export const COLOR = {
   door: 0x8a6a4f,
   louver: 0x6f8590,
   proposed: 0x2fa36b,
-  heat: 0xe8542e,
+  heat: 0xd92d20,
+  heatEdge: 0x7a1a12,
+  coated: 0xf6f5f0,
+  probe: 0x1b2126,
   wind: 0x2c7be5,
   person: 0x2f4550,
   ceiling: 0xffffff,
@@ -32,7 +35,8 @@ export const ROOF_TONE: Record<ColorTone, number> = { light: 0xdcdcd6, medium: 0
 /** Text colour of the label sprites, which sit on a white translucent plate. */
 export const LABEL = {
   wall: '#12313a',
-  heat: '#a33a1a',
+  heat: '#a3160d',
+  probe: '#1b2126',
   person: '#2f4550',
   dimension: '#1b2126',
   north: '#1b2126',

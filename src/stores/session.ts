@@ -90,9 +90,22 @@ export const useSession = create<SessionState>((set, get) => ({
     set({ info })
   },
   savePreferences: async (p) => {
-    const preferences = await call('preferences_save', { preferences: p })
-    applyPreferences(preferences)
-    set({ preferences })
+    // Applied at once: a second change made before the core answers must build on this one, not undo it.
+    const previous = get().preferences
+    applyPreferences(p)
+    set({ preferences: p })
+    try {
+      const saved = await call('preferences_save', { preferences: p })
+      if (get().preferences !== p) return
+      applyPreferences(saved)
+      set({ preferences: saved })
+    } catch (error) {
+      if (get().preferences === p) {
+        applyPreferences(previous)
+        set({ preferences: previous })
+      }
+      throw error
+    }
   },
   setLocalPreferences: (p) => {
     const preferences = { ...get().preferences, ...p }

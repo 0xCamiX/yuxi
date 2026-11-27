@@ -136,16 +136,71 @@ pub struct TurbineBase {
     pub active: bool,
 }
 
+/// Reflective paint for the roof (thermal paint). It is entered as it is
+/// sold: by the drop of the roof's surface temperature measured in a field
+/// test. The engine turns that measurement into the share of the sun the
+/// painted roof absorbs, so the effect follows the sun, the wind and the
+/// roofing of each project.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoofCoating {
+    pub id: String,
+    pub name: String,
+    /// Drop of the outer surface temperature measured in the field test (°C).
+    pub surface_reduction_c: f64,
+    /// Roofing the test was made on, and its tone before painting.
+    pub test_material: RoofMaterial,
+    pub test_tone: ColorTone,
+    /// Solar radiation at the time of the test (W/m², horizontal).
+    pub test_solar_wm2: f64,
+    /// Where the test was made; printed with the claim.
+    #[serde(default)]
+    pub test_site: String,
+    /// Per square metre of roof, in the organization's currency.
+    #[serde(default)]
+    pub price_per_m2: Option<f64>,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default = "yes")]
+    pub active: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalog {
     pub turbines: Vec<TurbineModel>,
     pub bases: Vec<TurbineBase>,
+    #[serde(default)]
+    pub coatings: Vec<RoofCoating>,
 }
 
 impl Catalog {
     pub fn turbine(&self, id: &str) -> Option<&TurbineModel> {
         self.turbines.iter().find(|t| t.id == id)
+    }
+
+    pub fn coating(&self, id: &str) -> Option<&RoofCoating> {
+        self.coatings.iter().find(|c| c.id == id)
+    }
+
+    /// Starting coating: the thermal paint the company sells, with the 30 °C
+    /// it measured in Cali on corrugated fiber-cement (Eternit) roofing. The
+    /// test conditions are the usual ones of that measurement: an aged, dark
+    /// sheet under the midday sun.
+    pub fn initial_coatings(locale: Locale) -> Vec<RoofCoating> {
+        let es = locale == Locale::Es;
+        vec![RoofCoating {
+            id: "coating-thermal".into(),
+            name: if es { "Pintura térmica para cubierta" } else { "Thermal roof paint" }.into(),
+            surface_reduction_c: 30.0,
+            test_material: RoofMaterial::FiberCement,
+            test_tone: ColorTone::Dark,
+            test_solar_wm2: 800.0,
+            test_site: "Cali".into(),
+            price_per_m2: None,
+            note: if es { "Medida en teja ondulada de fibrocemento (Eternit)." } else { "Measured on corrugated fiber-cement (Eternit) roofing." }.into(),
+            active: true,
+        }]
     }
 
     /// Base suited to the roof material and the throat.
@@ -242,7 +297,7 @@ impl Catalog {
                 text("Requires drilling the slab and waterproofing the collar.", "Exige perforar la losa e impermeabilizar el collarín."),
             ),
         ];
-        Catalog { turbines, bases }
+        Catalog { turbines, bases, coatings: Self::initial_coatings(locale) }
     }
 }
 
@@ -251,6 +306,7 @@ impl Catalog {
 pub enum CatalogEntity {
     Turbine,
     Base,
+    Coating,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -496,7 +552,8 @@ mod tests {
         assert_eq!(es.turbines[0].name, "Extractor eólico 31\" aluminio");
         assert_eq!(en.turbines[0].name, "Wind turbine ventilator 31\" aluminum");
         assert_eq!(es.bases[0].name, "Base para teja ondulada de fibrocemento");
-        assert_eq!((en.turbines.len(), en.bases.len()), (2, 5));
+        assert_eq!((en.turbines.len(), en.bases.len(), en.coatings.len()), (2, 5, 1));
+        assert_eq!((en.coatings[0].surface_reduction_c, en.coatings[0].test_site.as_str(), es.coatings[0].name.as_str()), (30.0, "Cali", "Pintura térmica para cubierta"));
         for (a, b) in en.turbines.iter().zip(&es.turbines) {
             assert_eq!((&a.id, &a.curve, a.throat_cm, a.throat_cd, a.startup_wind_ms), (&b.id, &b.curve, b.throat_cm, b.throat_cd, b.startup_wind_ms));
         }
@@ -506,6 +563,8 @@ mod tests {
         assert_eq!(v["turbines"][0]["startupWindMs"], 2.0);
         assert!(v["turbines"][0]["price"].is_null());
         assert_eq!(v["bases"][1]["roofMaterials"], serde_json::json!(["metal", "insulated_panel"]));
+        assert_eq!((&v["coatings"][0]["surfaceReductionC"], &v["coatings"][0]["testTone"], &v["coatings"][0]["testSolarWm2"]), (&serde_json::json!(30.0), &serde_json::json!("dark"), &serde_json::json!(800.0)));
+        assert!(v["coatings"][0]["pricePerM2"].is_null());
         assert_eq!(typical_loads()[1].id, "four_burner_range");
         assert_eq!(serde_json::to_value(&ach_ranges()[3]).unwrap(), serde_json::json!({"use": "warehouse", "min": 5.0, "max": 10.0, "suggested": 6.0}));
     }

@@ -427,8 +427,11 @@ fn temperatures(g: &Grid, phi: &[f64], boundaries: &[Boundary], model: &Building
     }
     let mut point_sources = 0.0;
     for f in &model.heat_sources {
-        if let (Some(kw), Some(x), Some(y)) = (f.power_kw, f.x_m, f.y_m) {
-            let (i, j, k) = g.cell(x, y, 0.75);
+        // The power level 1 counted for it: the nameplate one, or the one
+        // derived from its measured temperature.
+        let Some(kw) = r.heat_sources.iter().find(|h| h.id == f.id).map(|h| h.power_kw).or(f.power_kw) else { continue };
+        if let (Some(x), Some(y)) = (f.x_m, f.y_m) {
+            let (i, j, k) = g.cell(x, y, f.z_m.max(0.0) + f.height_m.max(0.0) / 2.0);
             if let Some(k) = g.down_to_air(i, j, k) {
                 heat[g.idx(i, j, k)] += kw.max(0.0) * 1000.0;
                 point_sources += kw.max(0.0) * 1000.0;
@@ -579,9 +582,8 @@ mod tests {
         let cat = Catalog::initial(Locale::En);
         let turbines = vec![InstalledTurbine { model: cat.turbine("turbine-31").unwrap().clone(), quantity: 6, neck_height_m: 0.3, positions: vec![] }];
         let sc = test_scenario(0.0, 27.0, 750.0);
-        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &InternalLoads::default(), turbines: &turbines, extra_louvers: &[] });
+        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &InternalLoads::default(), turbines: &turbines, extra_louvers: &[], roof_absorptance: None });
         let p = Proposal {
-            title: String::new(),
             groups: vec![TurbineGroup {
                 model_id: "turbine-31".into(),
                 quantity: 6,
@@ -590,8 +592,7 @@ mod tests {
                 positions: layout::place(&m, 6, 50.0, LayoutStrategy::Ridge),
                 base_id: None,
             }],
-            inlet_louvers: vec![],
-            note: String::new(),
+            ..Default::default()
         };
         (m, r, p)
     }

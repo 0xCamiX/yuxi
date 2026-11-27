@@ -21,6 +21,14 @@ const viewer: typeof en = {
   legendFresh: "{value} · fresco",
   legendOrMore: "{value} o más",
   illustrative: "Animación ilustrativa: el aire lento se muestra acelerado para que se vea su recorrido. Los caudales y la temperatura media salen del cálculo de red de flujo.",
+  roofAbove: "Sobre el techo {temp}",
+  roofBelow: "Bajo el techo {temp}",
+  roofBelowFlux: "Bajo el techo {temp} · {flux} W/m²",
+  roofAboveMeasured: "Medido arriba {temp}",
+  roofBelowMeasured: "Medido abajo {temp}",
+  heatPower: "{power} kW",
+  legendRoof: "El techo toma su color de su temperatura; las flechas son el calor que emite hacia abajo.",
+  dragHeatHint: "Arrastre un cubo rojo para mover esa fuente de calor.",
 }
 
 export default viewer

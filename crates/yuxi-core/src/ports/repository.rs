@@ -3,7 +3,7 @@
 
 use crate::domain::ai::{ApiUsage, MonthUsage, ProjectUsage};
 use crate::domain::building::{BuildingModel, ModelOrigin, ModelVersion};
-use crate::domain::catalog::{Catalog, CatalogChange, Measurement, TurbineBase, TurbineModel};
+use crate::domain::catalog::{Catalog, CatalogChange, Measurement, TurbineBase, TurbineModel, RoofCoating};
 use crate::domain::message::AppResult;
 use crate::domain::photo::PhotoRecord;
 use crate::domain::project::{Project, ProjectSummary, ReportRecord};
@@ -65,6 +65,7 @@ pub trait CatalogRepository: Send + Sync {
     /// Saves and records the change in the history; saving without changes leaves no trace.
     fn save_turbine(&self, turbine: &TurbineModel, user: &str) -> AppResult<()>;
     fn save_base(&self, base: &TurbineBase, user: &str) -> AppResult<()>;
+    fn save_coating(&self, coating: &RoofCoating, user: &str) -> AppResult<()>;
     /// Newest first.
     fn history(&self, limit: u32) -> AppResult<Vec<CatalogChange>>;
 

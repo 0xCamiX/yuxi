@@ -39,7 +39,22 @@ export function buildingSection(ctx: ReportContext) {
   const w = wording(ctx)
   const { project: p, model: m, geometry: g } = d
   const ceiling = m.roof.ceiling
-  const heat = m.heatSources.filter((h) => h.powerKw).map((h) => t('pdfHeatSource', { description: h.description, power: f.num(h.powerKw, 1) }))
+  // Each source with the heat the simulation counted for it: its nameplate power, or the one derived from its measured temperature.
+  const counted = resultOf(d.simulation.current, ctx.design?.id)?.heatSources ?? []
+  const heat = m.heatSources.flatMap((h) => {
+    const result = counted.find((x) => x.id === h.id)
+    if (result?.fromTemperature && h.surfaceTempC !== null) return [t('pdfHeatSourceMeasured', { description: h.description || h.id, power: f.num(result.powerKw, 1), temp: f.temp(h.surfaceTempC) })]
+    return h.powerKw ? [t('pdfHeatSource', { description: h.description || h.id, power: f.num(h.powerKw, 1) })] : []
+  })
+  const { measuredSurfaceTempC: above, measuredUndersideTempC: below } = m.roof
+  const roofMeasured =
+    above !== null && below !== null
+      ? t('pdfRoofMeasuredBoth', { above: f.temp(above), below: f.temp(below) })
+      : above !== null
+        ? t('pdfRoofMeasuredAbove', { above: f.temp(above) })
+        : below !== null
+          ? t('pdfRoofMeasuredBelow', { below: f.temp(below) })
+          : null
 
   sheet.heading(t('pdfBuildingTitle'))
   sheet.pairs([
@@ -60,6 +75,8 @@ export function buildingSection(ctx: ReportContext) {
     [t('pdfOrientation'), t('pdfOrientationValue', { direction: w.compass(m.envelope.wallAAzimuthDeg), degrees: f.num(m.envelope.wallAAzimuthDeg, 0) })],
     [t('pdfPartyWalls'), WALLS.filter((id) => m.walls[id].partyWall).join(', ') || t('pdfNone')],
     [t('pdfLocation'), t('pdfLocationValue', { place: [p.location.city, t('pdfAltitude', { altitude: f.length(p.location.altitudeM, 0) })].filter(Boolean).join(', '), terrain: lowerFirst(label('terrain', p.location.terrain)) })],
+    ...(p.location.mapsUrl ? [[t('pdfMapLink'), p.location.mapsUrl] as [string, string]] : []),
+    ...(roofMeasured ? [[t('pdfRoofMeasured'), roofMeasured] as [string, string]] : []),
     [t('pdfLoads'), t('pdfLoadsValue', { people: w.count('pdfPeople_one', 'pdfPeople_other', p.parameters.loads.people), sources: heat.join(', ') || t('pdfNoHeatSources') })],
   ])
 
@@ -151,6 +168,21 @@ export function resultsSection(ctx: ReportContext) {
     }),
     { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
   )
+  // The roof as a heat source: what a thermometer reads on top of it and right below, at the highest part.
+  sheet.paragraph(t('pdfRoofTableTitle'), { size: 9.5, bold: true })
+  sheet.table(
+    sim.proposed
+      ? [t('pdfColScenario'), t('pdfColRoofAboveToday'), t('pdfColRoofAboveProposal'), t('pdfColRoofBelowToday'), t('pdfColRoofBelowProposal')]
+      : [t('pdfColScenario'), t('pdfColRoofAbove'), t('pdfColRoofBelow'), t('pdfColRoofHeat')],
+    d.project.scenarios.map((s) => {
+      const a = resultOf(sim.current, s.id)
+      const b = resultOf(sim.proposed, s.id)
+      return b
+        ? [w.scenarioName(s), f.temp(a?.roof.outerSurfaceTempC), f.temp(b.roof.outerSurfaceTempC), f.temp(a?.roof.innerSurfaceTempC), f.temp(b.roof.innerSurfaceTempC)]
+        : [w.scenarioName(s), f.temp(a?.roof.outerSurfaceTempC), f.temp(a?.roof.innerSurfaceTempC), f.num(a?.roof.heatFluxWm2, 0)]
+    }),
+    { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+  )
   const notes = new Set((sim.proposed ?? sim.current).flatMap((r) => (r.scenarioId === design?.id ? r.notices.map(say) : [])))
   for (const note of notes) sheet.paragraph(t('pdfEngineNote', { note }), { size: 8.5, color: MUTED })
 }
@@ -170,6 +202,7 @@ export function basisSection(ctx: ReportContext) {
     [t('pdfBasisDensity'), t('pdfDensityValue', { outdoor: f.num(a.outdoorDensity, 3), indoor: f.num(a.indoorDensity, 3) })],
     [t('pdfBasisCd'), f.num(a.openingCd, 2)],
     [t('pdfBasisRoofU'), t('pdfUValue', { value: f.num(a.roofUValue, 2) })],
+    [t('pdfBasisRoofAbsorbs'), t('pdfPercent', { value: f.num(result.roof.absorptance * 100, 0) })],
     [t('pdfBasisSolAir'), f.temp(a.solAirTempC)],
     [t('pdfBasisFloor'), f.temp(a.floorMassTempC)],
     [t('pdfBasisSolarGain'), t('pdfKw', { value: f.num(result.solarGainKw, 1) })],

@@ -1,10 +1,12 @@
-// Parametric building: floor, walls that follow the roof line, openings, roof,
-// ceiling and heat sources, rebuilt from the model on every change.
+// Parametric building: floor, walls that follow the roof line, openings, the
+// roof (also as the heat source it is), ceiling and heat sources, rebuilt from
+// the model on every change.
 
 import * as THREE from 'three'
 import { pointOnWall, roofHeight, spanAndRidge, wallLength, wallNormal, WALLS } from '@/lib/geometry'
 import type { BuildingModel, Opening, Proposal, Scenario, WallId } from '@/lib/types'
-import { COLOR, LABEL, ROOF_TONE, type Ink } from './colors'
+import type { RoofReadings } from '../contract'
+import { COLOR, LABEL, PALETTE, ROOF_TONE, type Ink } from './colors'
 import { makeLabel, outline, quad, triangles } from './primitives'
 
 /** What every scene module needs to add its part of the building. */
@@ -28,6 +30,24 @@ export interface BuildingOptions {
   /** Opaque roof; otherwise a faint shell that lets the interior show. */
   roofVisible: boolean
   wallLabel: (wall: WallId, partyWall: boolean) => string
+  /** The roof as a heat source; its labels arrive formatted. */
+  roof?: (RoofReadings & { aboveLabel: string | null; belowLabel: string | null }) | null
+  /** Second line of a heat source's label (its power or its temperature), by source id. */
+  heatLabel?: (id: string) => string | null
+  /** Heat sources answer to a drag over the floor. */
+  movableHeat?: boolean
+}
+
+/** Temperature rise of the roof over the outdoor air that reads as the hot end of the scale. */
+const ROOF_SCALE_SPAN_C = 35
+/** Heat flux drawn with the longest arrows. */
+const ROOF_FLUX_FULL_WM2 = 200
+
+/** Colour of a roof on the particle scale: blue at the outdoor temperature, red some 35 °C above it. */
+function roofHeatColor(aboveC: number, outdoorC: number): THREE.Color {
+  const t = Math.min(Math.max((aboveC - outdoorC) / ROOF_SCALE_SPAN_C, 0), 1) * (PALETTE.length - 1)
+  const i = Math.min(Math.floor(t), PALETTE.length - 2)
+  return PALETTE[i].clone().lerp(PALETTE[i + 1], t - i)
 }
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
@@ -123,7 +143,7 @@ function addOpening(ctx: SceneContext, opening: Opening, proposed: boolean, scen
 }
 
 /** Roof surface: a strip mesh over the height function, plus its edges. */
-function addRoof({ group, model, clipping }: SceneContext, visible: boolean) {
+function addRoof({ group, model, clipping }: SceneContext, visible: boolean, coated: boolean, readings: BuildingOptions['roof']) {
   const [span, ridge] = spanAndRidge(model)
   const { shape } = model.roof
   const strips = shape === 'arched' ? 20 : shape === 'gable' ? 2 : 1
@@ -140,11 +160,15 @@ function addRoof({ group, model, clipping }: SceneContext, visible: boolean) {
   const vertices: THREE.Vector3[] = []
   for (let i = 0; i < strips; i++) vertices.push(rows[i][0], rows[i + 1][0], rows[i + 1][1], rows[i][0], rows[i + 1][1], rows[i][1])
   const translucent = model.roof.material === 'polycarbonate'
+  // With readings the roof takes its colour from its temperature; a coated one without them looks painted.
+  const heat = readings && readings.aboveC !== null && readings.outdoorC !== null ? roofHeatColor(readings.aboveC, readings.outdoorC) : null
+  const color = heat ?? (coated ? COLOR.coated : translucent ? COLOR.polycarbonate : ROOF_TONE[model.roof.tone])
+  const faint = heat ? 0.42 : coated ? 0.3 : 0.14
   group.add(
     new THREE.Mesh(
       triangles(vertices),
       new THREE.MeshStandardMaterial({
-        color: translucent ? COLOR.polycarbonate : ROOF_TONE[model.roof.tone], transparent: true, opacity: visible ? (translucent ? 0.7 : 0.93) : 0.14,
+        color, transparent: true, opacity: visible ? (translucent && !heat ? 0.7 : 0.93) : faint,
         side: THREE.DoubleSide, depthWrite: visible, roughness: 0.9, clippingPlanes: clipping,
       }),
     ),
@@ -153,6 +177,49 @@ function addRoof({ group, model, clipping }: SceneContext, visible: boolean) {
   for (let i = 0; i <= strips; i += shape === 'arched' ? strips / 2 : 1) edges.push(rows[i][0], rows[i][1])
   for (let i = 0; i < strips; i++) edges.push(rows[i][0], rows[i + 1][0], rows[i][1], rows[i + 1][1])
   group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(edges), new THREE.LineBasicMaterial({ color: COLOR.edge, clippingPlanes: clipping })))
+}
+
+/** Highest point of the roof nearest to the middle of the plan. */
+function roofTop(model: BuildingModel): [number, number, number] {
+  const { lengthM: length, widthM: width } = model.envelope
+  const [x, y]: [number, number] = model.roof.shape === 'mono_pitch' ? (model.roof.ridgeAxis === 'length' ? [length / 2, width] : [length, width / 2]) : [length / 2, width / 2]
+  return [x, y, roofHeight(model, x, y)]
+}
+
+/**
+ * The roof as a heat source: a probe on top and one right below at its
+ * highest part, each with its reading, and arrows for the heat it sends down.
+ */
+function addRoofReadings({ group, model, size }: SceneContext, readings: NonNullable<BuildingOptions['roof']>) {
+  const [x, y, top] = roofTop(model)
+  // On a mono-pitch roof the top is on a wall: the probes step inside.
+  const inset = model.roof.shape === 'mono_pitch' ? Math.min(1, size * 0.04) : 0
+  const [px, py] = model.roof.ridgeAxis === 'length' ? [x, y - inset] : [x - inset, y]
+  const gap = Math.max(0.35, size * 0.022)
+  const probe = (z: number, label: string | null, lift: number) => {
+    if (!label) return
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(Math.max(0.09, size * 0.007), 16, 12), new THREE.MeshBasicMaterial({ color: COLOR.probe, depthTest: false }))
+    dot.position.set(px, py, z)
+    dot.renderOrder = 9
+    group.add(dot)
+    const text = makeLabel(label, LABEL.probe, size * 0.034)
+    text.position.set(px, py, z + lift)
+    group.add(text)
+  }
+  probe(top + gap, readings.aboveLabel, size * 0.035)
+  probe(top - gap, readings.belowLabel, -size * 0.035)
+
+  const flux = readings.heatFluxWm2 ?? 0
+  if (flux <= 5) return
+  const { lengthM: length, widthM: width } = model.envelope
+  const reach = Math.max(0.5, Math.min(flux / ROOF_FLUX_FULL_WM2, 1) * Math.min(1.8, 0.3 * model.envelope.eaveHeightM))
+  const down = v(0, 0, -1)
+  for (const fx of [0.2, 0.5, 0.8]) {
+    for (const fy of [0.28, 0.72]) {
+      const [ax, ay] = [length * fx, width * fy]
+      group.add(new THREE.ArrowHelper(down, v(ax, ay, roofHeight(model, ax, ay) - 0.12), reach, COLOR.heat, reach * 0.32, reach * 0.16))
+    }
+  }
 }
 
 function addCeiling({ group, model, clipping }: SceneContext) {
@@ -167,24 +234,36 @@ function addCeiling({ group, model, clipping }: SceneContext) {
   group.add(plane)
 }
 
-/** Heat sources with a known position, as a labelled box on the floor. */
-function addHeatSources({ group, model, size, selectables, selection, confidenceThreshold }: SceneContext) {
+/**
+ * Heat sources with a known position: a red box of their own size, with their
+ * name and what they release. In the editor they are dragged over the floor.
+ */
+function addHeatSources({ group, model, size, selectables, selection, confidenceThreshold }: SceneContext, heatLabel: BuildingOptions['heatLabel'], movable: boolean) {
+  const { lengthM: planLength, widthM: planWidth } = model.envelope
   for (const source of model.heatSources) {
     if (source.xM === null || source.yM === null) continue
-    const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), new THREE.MeshStandardMaterial({ color: COLOR.heat, transparent: true, opacity: 0.85 }))
-    box.position.set(source.xM, source.yM, 0.6)
+    const [l, w, h] = [Math.max(source.lengthM, 0.1), Math.max(source.widthM, 0.1), Math.max(source.heightM, 0.1)]
+    const centre = v(source.xM, source.yM, Math.max(source.zM, 0) + h / 2)
+    const box = new THREE.Mesh(new THREE.BoxGeometry(l, w, h), new THREE.MeshStandardMaterial({ color: COLOR.heat, emissive: COLOR.heat, emissiveIntensity: 0.25, transparent: true, opacity: 0.88, roughness: 0.6 }))
+    box.position.copy(centre)
     box.userData.id = source.id
+    // The centre may travel as far as the box stays inside the plan.
+    if (movable) box.userData.movable = { x: source.xM, y: source.yM, bounds: [Math.min(l / 2, planLength / 2), Math.max(planLength - l / 2, planLength / 2), Math.min(w / 2, planWidth / 2), Math.max(planWidth - w / 2, planWidth / 2)] }
     group.add(box)
     selectables.push(box)
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(l, w, h)), new THREE.LineBasicMaterial({ color: COLOR.heatEdge }))
+    edges.position.copy(centre)
+    group.add(edges)
     const selected = selection === source.id
     const uncertain = source.origin === 'ai' && source.confidence < confidenceThreshold
     if (selected || uncertain) {
-      const halo = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.5, 1.5, 1.5)), new THREE.LineBasicMaterial({ color: selected ? COLOR.accent : COLOR.warning }))
-      halo.position.set(source.xM, source.yM, 0.75)
+      const halo = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(l + 0.3, w + 0.3, h + 0.3)), new THREE.LineBasicMaterial({ color: selected ? COLOR.accent : COLOR.warning }))
+      halo.position.copy(centre)
       group.add(halo)
     }
-    const name = makeLabel(source.description || source.id, LABEL.heat, size * 0.032)
-    name.position.set(source.xM, source.yM, 1.9)
+    const detail = heatLabel?.(source.id)
+    const name = makeLabel([source.description || source.id, detail].filter(Boolean).join(' · '), LABEL.heat, size * 0.032)
+    name.position.set(source.xM, source.yM, centre.z + h / 2 + Math.max(0.5, size * 0.03))
     group.add(name)
   }
 }
@@ -196,7 +275,8 @@ export function addBuilding(ctx: SceneContext, options: BuildingOptions) {
   // An opening on a party wall is a data error the editor reports; it is not drawn.
   for (const opening of ctx.model.openings) if (!ctx.model.walls[opening.wall].partyWall) addOpening(ctx, opening, false, options.scenario)
   for (const louver of options.proposal?.inletLouvers ?? []) addOpening(ctx, louver, true, options.scenario)
-  addRoof(ctx, options.roofVisible)
+  addRoof(ctx, options.roofVisible, !!options.proposal?.roofCoating, options.roof)
+  if (options.roof) addRoofReadings(ctx, options.roof)
   addCeiling(ctx)
-  addHeatSources(ctx)
+  addHeatSources(ctx, options.heatLabel, !!options.movableHeat)
 }

@@ -20,6 +20,11 @@ export interface Stage {
   /** Turbine heads, rotated while `spinning`. */
   rotors: THREE.Object3D[]
   selectables: THREE.Object3D[]
+  /**
+   * Called while a movable element (`userData.movable`) is dragged over a
+   * horizontal plane, with the new plan position of its centre. Null: nothing moves.
+   */
+  onDrag: ((id: string, x: number, y: number) => void) | null
   /** Section cut: hides what lies between wall A and the plane. */
   cutPlane: THREE.Plane
   spinning: boolean
@@ -39,7 +44,16 @@ export function sceneSize(model: BuildingModel): number {
   return Math.max(model.envelope.lengthM, model.envelope.widthM, 2 * maxHeight(model))
 }
 
+/** What a movable mesh carries in `userData.movable`: where its centre is and how far it may go. */
+interface Movable {
+  x: number
+  y: number
+  bounds: [minX: number, maxX: number, minY: number, maxY: number]
+}
+
 const CLICK_TOLERANCE_PX = 4
+/** Dragged elements snap to this grid (m). */
+const DRAG_STEP_M = 0.05
 const SPIN_RAD_PER_S = 5
 
 /**
@@ -87,23 +101,75 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
   observer.observe(host)
   resize()
 
-  // A click without a drag selects what is under the pointer.
-  let pressedAt: [number, number] | null = null
-  const onPointerDown = (event: PointerEvent) => {
-    pressedAt = [event.clientX, event.clientY]
-  }
-  const onPointerUp = (event: PointerEvent) => {
-    const start = pressedAt
-    pressedAt = null
-    if (!start || Math.hypot(event.clientX - start[0], event.clientY - start[1]) > CLICK_TOLERANCE_PX) return
+  const rayFrom = (event: PointerEvent) => {
     const rect = canvas.getBoundingClientRect()
     const ray = new THREE.Raycaster()
     ray.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1), camera)
-    const hit = ray.intersectObjects(stage.selectables, false)[0]
+    return ray
+  }
+
+  // A movable element follows the pointer over the horizontal plane it was
+  // grabbed on. The scene is rebuilt while it moves, so only numbers are kept.
+  let drag: { id: string; pointer: number; plane: THREE.Plane; offset: [number, number]; bounds: Movable['bounds']; last: [number, number]; moved: boolean } | null = null
+  let pressedAt: [number, number] | null = null
+  const snap = (value: number, min: number, max: number) => Math.min(Math.max(Math.round(value / DRAG_STEP_M) * DRAG_STEP_M, min), max)
+  const endDrag = () => {
+    if (!drag) return false
+    const { moved, pointer } = drag
+    drag = null
+    controls.enabled = true
+    if (canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer)
+    canvas.style.cursor = ''
+    return moved
+  }
+  const onPointerDown = (event: PointerEvent) => {
+    pressedAt = [event.clientX, event.clientY]
+    if (!stage.onDrag || event.button !== 0) return
+    const hit = rayFrom(event).intersectObjects(stage.selectables, false)[0]
+    const movable = hit?.object.userData.movable as Movable | undefined
+    if (!hit || !movable) return
+    drag = {
+      id: hit.object.userData.id as string,
+      pointer: event.pointerId,
+      plane: new THREE.Plane(new THREE.Vector3(0, 0, 1), -hit.point.z),
+      offset: [movable.x - hit.point.x, movable.y - hit.point.y],
+      bounds: movable.bounds,
+      last: [movable.x, movable.y],
+      moved: false,
+    }
+    // The camera stays still while the element moves.
+    event.stopImmediatePropagation()
+    controls.enabled = false
+    canvas.setPointerCapture(event.pointerId)
+    canvas.style.cursor = 'grabbing'
+    onPick(drag.id)
+  }
+  const onPointerMove = (event: PointerEvent) => {
+    if (!drag || event.pointerId !== drag.pointer) return
+    const point = rayFrom(event).ray.intersectPlane(drag.plane, new THREE.Vector3())
+    if (!point) return
+    const [minX, maxX, minY, maxY] = drag.bounds
+    const next: [number, number] = [snap(point.x + drag.offset[0], minX, maxX), snap(point.y + drag.offset[1], minY, maxY)]
+    if (next[0] === drag.last[0] && next[1] === drag.last[1]) return
+    drag.last = next
+    drag.moved = true
+    stage.onDrag?.(drag.id, Number(next[0].toFixed(2)), Number(next[1].toFixed(2)))
+  }
+  // A click without a drag selects what is under the pointer.
+  const onPointerUp = (event: PointerEvent) => {
+    const start = pressedAt
+    pressedAt = null
+    // The element was already selected when it was grabbed.
+    if (drag) return void endDrag()
+    if (!start || Math.hypot(event.clientX - start[0], event.clientY - start[1]) > CLICK_TOLERANCE_PX) return
+    const hit = rayFrom(event).intersectObjects(stage.selectables, false)[0]
     onPick((hit?.object.userData.id as string | undefined) ?? null)
   }
-  canvas.addEventListener('pointerdown', onPointerDown)
+  // Capture phase: a drag must be claimed before the orbit controls start turning the camera.
+  canvas.addEventListener('pointerdown', onPointerDown, true)
+  canvas.addEventListener('pointermove', onPointerMove)
   canvas.addEventListener('pointerup', onPointerUp)
+  canvas.addEventListener('pointercancel', endDrag)
 
   let frameId = 0
   let previous = performance.now()
@@ -123,6 +189,7 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
     particles: null,
     rotors: [],
     selectables: [],
+    onDrag: null,
     cutPlane: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
     spinning: false,
     paused: false,
@@ -148,8 +215,10 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
     dispose: () => {
       cancelAnimationFrame(frameId)
       observer.disconnect()
-      canvas.removeEventListener('pointerdown', onPointerDown)
+      canvas.removeEventListener('pointerdown', onPointerDown, true)
+      canvas.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerup', onPointerUp)
+      canvas.removeEventListener('pointercancel', endDrag)
       controls.dispose()
       disposeTree(scene)
       environment.dispose()
