@@ -17,7 +17,7 @@ Code, identifiers, comments and developer docs are in English. The UI ships in E
 ```
 src/
   domain/          Pure types and rules. No I/O, no clock, no globals.
-    building.rs      BuildingModel, geometry, heat sources (movable boxes), validation -> Vec<Finding>
+    building.rs      BuildingModel, geometry, heat sources (movable boxes), ceiling grilles, validation -> Vec<Finding>
     project.rs       Project, Scenario, Proposal (several per project: drafts and one final), Parameters
     catalog.rs       TurbineModel (curve, suction), TurbineBase, RoofCoating (thermal paint), ACH ranges, material properties
     climate.rs       Climate, monthly summaries, scenario generation
@@ -141,6 +141,7 @@ src/
 | antepecho | sill height | |
 | anjeo, reja | insect screen, security bars | |
 | cielo raso, entretecho | ceiling, attic | |
+| rejilla de cielo raso | ceiling grille | drawn one by one, with a size and a place on the plan |
 | extractor eólico, garganta, cuello | wind turbine (ventilator), throat, neck | |
 | renovaciones por hora | air changes per hour (ACH) | |
 | efecto chimenea | stack effect | |
@@ -169,6 +170,8 @@ Where the core ended up different from the layout above, and why:
 - **Several proposals.** `Project.proposals` holds every option; `active_proposal_id` names the one open in the editor, which is the one `simulate`, `flow_field` and `report_data` use. `Project::from_stored` reads the documents written when a project had a single `proposal`. `services::simulation::compare` simulates all of them side by side (`proposals_compare`).
 - **Heat from measurements.** A heat source without a power but with a measured surface temperature releases what `physics::surface_heat_w` gives for its box (convection plus radiation), found together with the indoor temperature. A temperature measured on top of the roof makes `engine::roof::calibrate` look for the solar absorptance that reproduces it in the design scenario; every run of the project then uses that absorptance instead of the one of the roof's tone.
 - **Thermal paint.** A `RoofCoating` is entered by the surface-temperature drop of its field test (roofing, tone and sun of the test). `engine::roof::coating_absorptance` turns that into the absorptance of the painted roof, so its effect on another roof follows that roof's own tone, sun and wind. Every `SimResult` reports the roof as a heat source (`roof`: outer face, inner face, heat sent down).
+- **Ceiling grilles.** `Ceiling.grilles` lists the grilles drawn one by one (centre and size on the plan). `Ceiling::grille_area()` is their sum, or the total typed by hand while none is drawn; the network joins the room and the attic through that area, and the flow field takes the air out of the room at each grille in proportion to its size.
+- **Turbine spin and full screen (UI).** The 3D view turns each head at `spinRadPerS` (`features/viewer3d/spin.ts`): a tip-speed ratio times the wind at turbine height of the scenario, times the engine's `spin_fraction` (zero below the start-up wind). The stage eases between speeds, so changing scenario speeds the heads up or lets them coast down. `StepSplit` can expand its viewport over the whole window (`useViewportExpansion`) and asks the window for full screen (`lib/fullscreen.ts`; in the desktop app through the `core:window:allow-set-fullscreen` permission).
 - A stored simulation of another `ENGINE_VERSION` is not returned in the bundle: the UI simulates again.
 - The English message catalog is compiled into the core (`include_str!` of `src/i18n/messages/en.json`) to render the fallback text of errors, so it cannot drift from what the UI shows.
 - First run: the first `app_info { locale }` seeds an empty installation (admin, catalog) in that language. No other command seeds, so until then there is no user to sign in as.
