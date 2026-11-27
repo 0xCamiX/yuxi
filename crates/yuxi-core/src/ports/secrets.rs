@@ -1,4 +1,4 @@
-//! Custody of the AI credential.
+//! Custody of the credentials: the AI one and the key that publishes shared links.
 //!
 //! The app uses the OS keychain (macOS Keychain, Windows Credential Manager):
 //! the credential is encrypted by the system and never stored in the database
@@ -20,6 +20,9 @@ pub fn credential_name(mode: AiMode) -> &'static str {
         AiMode::Managed => "ai-credential-managed",
     }
 }
+
+/// Keychain entry of the key that publishes shared links.
+pub const SHARE_KEY: &str = "share-key";
 
 /// Last characters of a credential: it is never shown in full.
 pub fn suffix(credential: &str) -> String {

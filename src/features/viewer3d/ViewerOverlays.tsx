@@ -119,7 +119,8 @@ export function ViewerLegend({ field, colorBy }: { field: FlowField; colorBy: Co
         </Glass>
       </ViewportOverlay>
       <ViewportOverlay corner="bottom-right">
-        <Glass className="max-w-xs px-2.5 py-2 leading-snug text-muted-foreground">{t('illustrative')}</Glass>
+        {/* On a phone-wide screen (the page of a shared link) it would cover the legend; the page says it in its own words. */}
+        <Glass className="max-w-xs px-2.5 py-2 leading-snug text-muted-foreground max-sm:hidden">{t('illustrative')}</Glass>
       </ViewportOverlay>
     </>
   )

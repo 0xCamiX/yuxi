@@ -40,6 +40,21 @@ fn open_map_link(app: tauri::AppHandle, url: String) -> Result<(), AppErrorJson>
     app.opener().open_url(url, None::<&str>).map_err(|e| AppError::io(keys::ERROR_IO).with("detail", e.to_string()).to_json())
 }
 
+/// Opens a shared link in the system browser. Only an address shaped like the
+/// links the sharing service gives is opened: `https://<site>/s/<token>`, or
+/// plain HTTP on this machine during development.
+#[tauri::command]
+fn open_share_link(app: tauri::AppHandle, url: String) -> Result<(), AppErrorJson> {
+    let site = url.strip_prefix("https://").or_else(|| ["http://localhost", "http://127.0.0.1"].iter().find(|local| url.starts_with(*local)).map(|_| &url["http://".len()..]));
+    let shaped = site.and_then(|rest| rest.split_once("/s/")).map_or(false, |(host, token)| {
+        !host.is_empty() && !host.contains(['/', '?', '#', '@', ' ']) && token.len() == 22 && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    });
+    if !shaped {
+        return Err(AppError::validation(keys::ERROR_NOT_FOUND_SHARE).to_json());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| AppError::io(keys::ERROR_IO).with("detail", e.to_string()).to_json())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -50,7 +65,7 @@ fn main() {
             app.manage(core);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![api, open_file, open_map_link])
+        .invoke_handler(tauri::generate_handler![api, open_file, open_map_link, open_share_link])
         .run(tauri::generate_context!())
         .expect("could not start Yuxi");
 }

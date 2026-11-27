@@ -5,6 +5,7 @@ src-tauri/gen/
 *.log
 .DS_Store
 e2e/output/
+e2e/output-share/
 .astro/
 .yuxi-dev/
 .env

@@ -3,11 +3,13 @@
 // language and keeps the history of generated reports.
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { FileDownIcon } from 'lucide-react'
+import { FileDownIcon, Share2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Field, LoadingState, Notice, Section, SelectField, Spinner, Tip } from '@/components/fields'
 import { BlockerNotice, useBlocker } from '@/features/simulation/blocker'
 import { Viewer3D, type Viewer3DHandle } from '@/features/viewer3d/Viewer3D'
+import { ShareDialog } from '@/features/share/ShareDialog'
+import { useShareDialog } from '@/features/share/store'
 import { StepScroll } from '@/features/workspace/layout'
 import { LOCALE_NAMES, LOCALES, useLocale, useMessage, useT } from '@/i18n'
 import { call, openFile } from '@/lib/api'
@@ -128,7 +130,20 @@ export default function ReportStep() {
 
   const live = useRef(generate)
   live.current = generate
-  useShortcuts([{ id: 'report-generate', keys: 'mod+enter', group: 'project', label: t('generate'), run: () => void live.current() }], [t])
+  const ts = useT('share')
+  const sharing = useShareDialog((s) => s.open)
+  const setSharing = useShareDialog((s) => s.setOpen)
+  // Leaving the step closes the dialog with it.
+  useEffect(() => () => useShareDialog.getState().setOpen(false), [])
+  useShortcuts(
+    [
+      { id: 'report-generate', keys: 'mod+enter', group: 'project', label: t('generate'), run: () => void live.current() },
+      { id: 'report-share', keys: '', group: 'project', label: ts('shareButton'), run: () => setSharing(true) },
+    ],
+    [t, ts, setSharing],
+  )
+  const open = activeProposal(bundle.project)
+  const shareProposal = shown?.proposal ? { id: shown.proposal.id, title: shown.proposal.title.trim() || shown.proposal.groups.map((g) => `${g.quantity} × ${g.name ?? g.modelId}`).concat(shown.proposal.coating ? [shown.proposal.coating.name ?? shown.proposal.coating.coatingId] : []).join(' + ') } : open && !shown ? { id: open.id, title: open.title.trim() } : null
 
   const scenario = bundle.project.scenarios.find((s) => s.id === shown?.designScenarioId) ?? null
   const frame = 'relative aspect-[1.61] overflow-hidden rounded-md bg-viewport'
@@ -145,6 +160,14 @@ export default function ReportStep() {
             <Field label={t('language')} className="w-36">
               <SelectField value={reportLocale} options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l] }))} onChange={setReportLocale} aria-label={t('languageHint')} />
             </Field>
+            <Tip label={unavailable ?? ts('shareButtonHint')}>
+              <span className="inline-flex">
+                <Button variant="outline" data-testid="report-share" disabled={!shown} onClick={() => setSharing(true)}>
+                  <Share2Icon />
+                  {ts('shareButton')}
+                </Button>
+              </span>
+            </Tip>
             <Tip label={unavailable ?? t('generateHint')} keys={unavailable ? undefined : 'mod+enter'}>
               <span className="inline-flex">
                 <Button data-testid="report-generate" disabled={!shown || generating} onClick={generate}>
@@ -215,6 +238,15 @@ export default function ReportStep() {
           </div>
         </div>
       </StepScroll>
+      <ShareDialog
+        open={sharing && !!shown}
+        onOpenChange={setSharing}
+        projectId={projectId}
+        proposal={shareProposal}
+        proposals={bundle.project.proposals.length}
+        reports={bundle.reports}
+        capture={() => captureOf(shown?.proposal ? after : before) ?? captureOf(before)}
+      />
     </div>
   )
 }

@@ -9,7 +9,7 @@
 import type {
   AppInfo, BuildingModel, Catalog, CatalogChange, Estimate, Finding, FlowField, JobState, LayoutStrategy, Lists, Measurement,
   ModelCalibration, ModelVersion, Photo, Preferences, Project, ProjectBundle, ProjectSummary, ProposalsComparison, Recommendation, ReportData,
-  RoofCoating, Settings, SimResult, Simulation, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
+  RoofCoating, Settings, ShareLink, ShareOptions, SimResult, Simulation, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
 } from './types'
 
 export interface Commands {
@@ -43,7 +43,7 @@ export interface Commands {
   project_get: { args: { id: string }; result: ProjectBundle }
   /** `status` and `climate` are owned by the core and ignored here. Only an admin may change `aiBudgetUsd`. The core names new proposals and keeps one final at most. */
   project_save: { args: { project: Project }; result: ProjectBundle }
-  /** Admin. Deletes photos, models and reports; API usage records are kept. */
+  /** Admin. Deletes photos, models and reports; API usage records are kept. Refused while the project has shared links still open. */
   project_delete: { args: { id: string }; result: null }
   project_export: { args: { id: string; path: string }; result: { path: string } }
   /** Fails with `validation` / key `project.import.exists` unless `replace` when the project already exists. */
@@ -124,6 +124,24 @@ export interface Commands {
   report_data: { args: { projectId: string }; result: ReportData }
   report_save: { args: { projectId: string; pdfBase64: string }; result: { path: string; file: string } }
   report_path: { args: { projectId: string; file: string }; result: { path: string } }
+
+  // --- Shared links ---------------------------------------------------------
+  /** Whether links can be published: the service has an address (settings) and a key (keychain). */
+  share_status: { args: Record<string, never>; result: { configured: boolean; baseUrl: string; keySuffix: string | null } }
+  /** Admin. Stores the organization's key in the OS keychain after trying it against the service (unless `skipTest`). */
+  share_credential_save: { args: { credential: string; skipTest?: boolean }; result: { configured: boolean; suffix: string; organization: string } }
+  /** Admin. */
+  share_credential_test: { args: Record<string, never>; result: { organization: string } }
+  /** Admin. */
+  share_credential_delete: { args: Record<string, never>; result: { configured: false } }
+  /** Simulates the project again and publishes a read-only link for the client. `previewJpeg` is a JPEG data URL of the 3D view. Needs network. */
+  share_publish: { args: { projectId: string; options: ShareOptions; previewJpeg?: string | null }; result: ShareLink }
+  /** Replaces what a link shows with the project as it is now; its address stays. */
+  share_update: { args: { shareId: string; options: ShareOptions; previewJpeg?: string | null }; result: ShareLink }
+  /** Links of the project, newest first; with the service reachable, with how often they were opened. */
+  shares_list: { args: { projectId: string }; result: ShareLink[] }
+  /** The link stops opening. Needs network. */
+  share_revoke: { args: { id: string }; result: ShareLink }
 }
 
 export type CommandName = keyof Commands

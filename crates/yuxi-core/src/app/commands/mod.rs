@@ -12,6 +12,7 @@ pub mod projects;
 pub mod reconstruction;
 pub mod report;
 pub mod session;
+pub mod share;
 pub mod simulation;
 pub mod usage;
 
@@ -30,6 +31,7 @@ pub fn register_all(r: &mut Registry) {
     catalog::register(r);
     usage::register(r);
     report::register(r);
+    share::register(r);
 }
 
 /// Commands that take no arguments.

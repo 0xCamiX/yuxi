@@ -1,0 +1,40 @@
+{
+  "name": "yuxi-share",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Yuxi shared links: the page a client opens and the API the desktop app publishes to",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "typecheck": "astro sync && tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "org:create": "node scripts/org-create.ts"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@astrojs/react": "^7.1.9",
+    "@astrojs/vercel": "^11.0.22",
+    "@hono/zod-validator": "^0.9.1",
+    "@neondatabase/serverless": "^1.2.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@vercel/blob": "^2.9.0",
+    "astro": "^7.4.13",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.23",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7"
+  }
+}

@@ -4,6 +4,9 @@
   "version": "0.2.1",
   "description": "Natural ventilation simulator for wind turbine ventilators",
   "type": "module",
+  "workspaces": [
+    "web"
+  ],
   "scripts": {
     "dev": "astro dev",
     "build": "astro sync && tsc --noEmit && astro build",
@@ -14,7 +17,11 @@
     "app:build": "tauri build",
     "core:test": "cargo test -p yuxi-core",
     "bridge": "cargo run -p yuxi-dev --",
-    "e2e": "node e2e/walkthrough.mjs"
+    "e2e": "node e2e/walkthrough.mjs",
+    "web:dev": "npm run dev -w web",
+    "web:build": "npm run build -w web",
+    "web:test": "npm run test -w web",
+    "e2e:web": "node e2e/share-link.mjs"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.5",

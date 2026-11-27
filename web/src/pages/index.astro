@@ -1,0 +1,26 @@
+---
+// Nothing is listed here: a study is only reached through its own link.
+import '../styles.css'
+import { texts } from '../texts.ts'
+
+export const prerender = false
+const locale = (Astro.request.headers.get('accept-language') ?? '').toLowerCase().startsWith('es') ? 'es' : 'en'
+const t = texts[locale]
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Yuxi</title>
+  </head>
+  <body class="min-h-screen bg-background text-foreground antialiased">
+    <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-3 px-6">
+      <h1 class="text-2xl font-semibold">Yuxi</h1>
+      <p class="text-sm leading-relaxed text-muted-foreground">{t.study}. {t.notFoundText}</p>
+    </main>
+  </body>
+</html>

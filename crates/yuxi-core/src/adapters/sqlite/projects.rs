@@ -65,7 +65,7 @@ impl ProjectRepository for SqliteStore {
         {
             let c = self.conn();
             c.execute("DELETE FROM projects WHERE id = ?1", [id])?;
-            for table in ["simulations", "photos", "models", "reports"] {
+            for table in ["simulations", "photos", "models", "reports", "shares"] {
                 c.execute(&format!("DELETE FROM {table} WHERE project_id = ?1"), [id])?;
             }
         }

@@ -244,6 +244,34 @@ impl Default for MapSettings {
     }
 }
 
+/// Where shared links are published. The key that authorizes it lives in the keychain.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShareSettings {
+    /// Address of the sharing service (`https://...`); empty until it is set up.
+    pub base_url: String,
+}
+
+impl ShareSettings {
+    /// The address without a trailing slash, or `None` while sharing is not set up.
+    pub fn endpoint(&self) -> Option<&str> {
+        let url = self.base_url.trim().trim_end_matches('/');
+        (!url.is_empty()).then_some(url)
+    }
+
+    pub fn validate(&self) -> AppResult<()> {
+        let Some(url) = self.endpoint() else { return Ok(()) };
+        // Plain HTTP only reaches a service on this same machine (development).
+        let local = ["http://localhost", "http://127.0.0.1"].iter().any(|p| url.strip_prefix(p).map_or(false, |rest| rest.is_empty() || rest.starts_with(':')));
+        let host = url.strip_prefix("https://").unwrap_or("");
+        if local || (!host.is_empty() && !host.contains(['/', ' ', '?', '#', '@'])) {
+            Ok(())
+        } else {
+            Err(AppError::validation(keys::ERROR_SETTINGS_SHARE_URL_INVALID))
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -251,13 +279,14 @@ pub struct Settings {
     pub ai: AiSettings,
     pub weather: WeatherSettings,
     pub map: MapSettings,
+    pub share: ShareSettings,
     /// ISO 4217 code used for catalog prices and quotes.
     pub currency: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { branding: Branding::default(), ai: AiSettings::default(), weather: WeatherSettings::default(), map: MapSettings::default(), currency: "COP".into() }
+        Settings { branding: Branding::default(), ai: AiSettings::default(), weather: WeatherSettings::default(), map: MapSettings::default(), share: ShareSettings::default(), currency: "COP".into() }
     }
 }
 
@@ -267,6 +296,7 @@ pub const SECRET_MASK: &str = "••••";
 impl Settings {
     pub fn validate(&self) -> AppResult<()> {
         self.branding.validate()?;
+        self.share.validate()?;
         ai_model(&self.ai.model)?;
         if !(self.ai.default_budget_usd > 0.0) {
             return Err(AppError::validation(keys::ERROR_SETTINGS_BUDGET_NOT_POSITIVE));
@@ -366,6 +396,18 @@ mod tests {
         s.validate().unwrap();
         s.currency = "pesos".into();
         assert_eq!(s.validate().unwrap_err().key(), keys::ERROR_SETTINGS_CURRENCY_INVALID);
+        // The sharing service: empty until it is set up, then HTTPS and only the site (plain HTTP on this machine, for development).
+        s = Settings::default();
+        assert_eq!((s.share.endpoint(), s.validate().is_ok()), (None, true));
+        for ok in ["https://share.example.com", "https://share.example.com/", "http://localhost:4321", "http://127.0.0.1:4321/"] {
+            s.share.base_url = ok.into();
+            assert!(s.validate().is_ok(), "{ok}");
+        }
+        assert_eq!(s.share.endpoint(), Some("http://127.0.0.1:4321"));
+        for bad in ["http://share.example.com", "https://share.example.com/app", "share.example.com", "https://user@evil.example", "http://localhost.evil.example"] {
+            s.share.base_url = bad.into();
+            assert_eq!(s.validate().unwrap_err().key(), keys::ERROR_SETTINGS_SHARE_URL_INVALID, "{bad}");
+        }
     }
 
     #[test]

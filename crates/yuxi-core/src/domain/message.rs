@@ -304,6 +304,7 @@ pub mod keys {
         /// `id`
         ERROR_NOT_FOUND_COATING = "error.not_found.coating";
         ERROR_NOT_FOUND_PROPOSAL = "error.not_found.proposal";
+        ERROR_NOT_FOUND_SHARE = "error.not_found.share";
 
         // --- Users, settings and credentials -------------------------------
         ERROR_USER_NAME_REQUIRED = "error.user.name_required";
@@ -316,6 +317,7 @@ pub mod keys {
         ERROR_SETTINGS_LOGO_TOO_LARGE = "error.settings.logo_too_large";
         ERROR_SETTINGS_CURRENCY_INVALID = "error.settings.currency_invalid";
         ERROR_SETTINGS_MANAGED_URL_INVALID = "error.settings.managed_url_invalid";
+        ERROR_SETTINGS_SHARE_URL_INVALID = "error.settings.share_url_invalid";
         ERROR_CREDENTIAL_FORMAT = "error.credential.format";
         ERROR_CREDENTIAL_MISSING = "error.credential.missing";
 
@@ -452,6 +454,22 @@ pub mod keys {
         ERROR_COATING_REDUCTION_OUT_OF_RANGE = "error.coating.reduction_out_of_range";
         /// `min:num0`, `max:num0` (W/m²)
         ERROR_COATING_TEST_SOLAR_OUT_OF_RANGE = "error.coating.test_solar_out_of_range";
+
+        // --- Shared links ----------------------------------------------------
+        ERROR_SHARE_NOT_CONFIGURED = "error.share.not_configured";
+        ERROR_SHARE_UNAUTHORIZED = "error.share.unauthorized";
+        /// `detail`
+        ERROR_SHARE_UNREACHABLE = "error.share.unreachable";
+        /// `status`, `detail`
+        ERROR_SHARE_REJECTED = "error.share.rejected";
+        /// `max` (days)
+        ERROR_SHARE_EXPIRY_OUT_OF_RANGE = "error.share.expiry_out_of_range";
+        ERROR_SHARE_PIN_INVALID = "error.share.pin_invalid";
+        /// `file`, `limit:num1` (MB)
+        ERROR_SHARE_FILE_TOO_LARGE = "error.share.file_too_large";
+        ERROR_SHARE_PREVIEW_INVALID = "error.share.preview_invalid";
+        /// `count`
+        ERROR_PROJECT_HAS_ACTIVE_LINKS = "error.project.has_active_links";
         ERROR_MEASUREMENT_SITE_OR_SPEED_MISSING = "error.measurement.site_or_speed_missing";
         ERROR_CALIBRATION_NO_MEASUREMENTS = "error.calibration.no_measurements";
 

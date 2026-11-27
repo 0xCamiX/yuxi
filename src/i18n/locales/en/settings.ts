@@ -169,6 +169,8 @@ const settings = {
   commercialWeatherNo: "Climate downloads: evaluation only. Add an Open-Meteo key or switch to NASA POWER before using them in a paid study.",
   commercialElevationOk: "Altitude lookup: covered by the Open-Meteo key.",
   commercialElevationNo: "Altitude lookup: it always uses Open-Meteo's elevation service and, without a key, its free endpoint (evaluation only). For a paid study without a key, type the altitude of the site by hand.",
+  "tab.sharing": "Sharing",
+  errorShareUrl: "The address must start with https:// and name only the site, with no path.",
 }
 
 export default settings

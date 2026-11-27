@@ -1,0 +1,123 @@
+---
+// The page a client opens. The server checks the link on every request (it
+// may have expired or been revoked a minute ago), writes the tags link
+// previews read and hands the snapshot to the viewer.
+import '../../styles.css'
+import { service } from '../../server/runtime.ts'
+import { texts } from '../../texts.ts'
+import ShareViewer from '../../viewer/ShareViewer.tsx'
+
+export const prerender = false
+
+const { token = '' } = Astro.params
+const found = await service().shares.open(token, (name) => Astro.cookies.get(name)?.value, Astro.request.headers.get('user-agent'))
+const share = 'share' in found ? found.share : null
+const locale = share?.locale ?? ((Astro.request.headers.get('accept-language') ?? '').toLowerCase().startsWith('es') ? 'es' : 'en')
+const t = texts[locale]
+
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+Astro.response.headers.set('Cache-Control', 'private, no-store')
+Astro.response.headers.set('Referrer-Policy', 'no-referrer')
+if (found.state === 'not_found') Astro.response.status = 404
+if (found.state === 'revoked' || found.state === 'expired') Astro.response.status = 410
+
+// `<` never appears literally, so nothing in the data can close the script tag.
+const snapshot = found.state === 'ok' && found.snapshot ? found.snapshot.replace(/</g, '\\u003c') : null
+// A link with a PIN tells nothing to who has not typed it, link previews included.
+const open = found.state === 'ok' && share && !share.pinHash
+const title = open ? share.projectName : found.state === 'ok' || found.state === 'pin' ? t.study : t[`${found.state === 'not_found' ? 'notFound' : found.state}Title`]
+const description = open && share.clientName ? t.descriptionFor.replace('{client}', share.clientName) : t.description
+const preview = open && share.files['preview.jpg'] ? `${Astro.url.origin}/api/v1/view/${token}/files/preview.jpg` : null
+const lockedMinutes = found.state === 'pin' && found.lockedUntil ? Math.max(1, Math.ceil((found.lockedUntil.getTime() - Date.now()) / 60_000)) : 0
+const message = found.state === 'not_found' ? [t.notFoundTitle, t.notFoundText] : found.state === 'expired' ? [t.expiredTitle, t.expiredText] : found.state === 'revoked' ? [t.revokedTitle, t.revokedText] : null
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {preview && <meta property="og:image" content={preview} />}
+    {preview && <meta name="twitter:card" content="summary_large_image" />}
+  </head>
+  <body class="min-h-screen bg-background text-foreground antialiased">
+    {
+      snapshot ? (
+        <>
+          <script type="application/json" id="yuxi-snapshot" set:html={snapshot} />
+          <ShareViewer client:only="react" token={token}>
+            <p slot="fallback" class="p-10 text-center text-sm text-muted-foreground">{t.loading}</p>
+          </ShareViewer>
+          <noscript>
+            <p class="p-10 text-center text-sm">{t.noScript}</p>
+          </noscript>
+        </>
+      ) : (
+        <main class="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-6 py-10">
+          <p class="text-xs font-medium tracking-wide text-muted-foreground uppercase">{t.study}</p>
+          {message && (
+            <>
+              <h1 class="text-2xl font-semibold" data-testid="share-state">{message[0]}</h1>
+              <p class="text-sm leading-relaxed text-muted-foreground">{message[1]}</p>
+            </>
+          )}
+          {found.state === 'pin' && (
+            <>
+              <h1 class="text-2xl font-semibold" data-testid="share-state">{t.pinTitle}</h1>
+              <p class="text-sm leading-relaxed text-muted-foreground">{t.pinText}</p>
+              <form id="pin-form" class="flex flex-col gap-3">
+                <label class="flex flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+                  {t.pinLabel}
+                  <input
+                    id="pin"
+                    name="pin"
+                    type="text"
+                    inputmode="numeric"
+                    pattern="[0-9]{4,8}"
+                    minlength="4"
+                    maxlength="8"
+                    autocomplete="one-time-code"
+                    required
+                    autofocus
+                    data-testid="share-pin"
+                    class="h-11 rounded-lg border bg-background px-3 text-lg tracking-[0.4em] text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                  />
+                </label>
+                <button type="submit" data-testid="share-pin-open" class="h-11 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60">{t.pinOpen}</button>
+                <p id="pin-error" role="alert" class="min-h-5 text-sm text-destructive" data-testid="share-pin-error">{lockedMinutes > 0 ? t.pinLocked.replace('{minutes}', String(lockedMinutes)) : ''}</p>
+              </form>
+              <script is:inline define:vars={{ token, wrong: t.pinWrong, locked: t.pinLocked, failed: t.pinFailed }}>
+                const form = document.getElementById('pin-form')
+                const error = document.getElementById('pin-error')
+                form.addEventListener('submit', async (event) => {
+                  event.preventDefault()
+                  const button = form.querySelector('button')
+                  button.disabled = true
+                  error.textContent = ''
+                  try {
+                    const response = await fetch(`/api/v1/view/${token}/unlock`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: form.pin.value.trim() }) })
+                    if (response.ok) return location.reload()
+                    const body = await response.json().catch(() => ({}))
+                    if (response.status === 423) error.textContent = locked.replace('{minutes}', String(Math.max(1, Math.ceil((body.error?.retryAfterSeconds ?? 900) / 60))))
+                    else if (response.status === 401 || response.status === 400) error.textContent = wrong.replace('{left}', String(body.error?.attemptsLeft ?? '—'))
+                    else error.textContent = failed
+                  } catch {
+                    error.textContent = failed
+                  }
+                  form.pin.select()
+                  button.disabled = false
+                })
+              </script>
+            </>
+          )}
+        </main>
+      )
+    }
+  </body>
+</html>

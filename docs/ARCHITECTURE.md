@@ -37,6 +37,7 @@ src/
     weather.rs       WeatherProvider: hourly series for a coordinate and year
     elevation.rs     ElevationProvider
     links.rs         LinkResolver: follows a shared map link
+    share.rs         ShareService: the service that hosts the links clients open
     secrets.rs       SecretStore
     repository.rs    ProjectRepository, PhotoRepository, ModelRepository, CatalogRepository, UsageRepository, UserRepository, SettingsRepository
   adapters/        Implementations of the ports.
@@ -45,6 +46,7 @@ src/
     open_meteo.rs    WeatherProvider + ElevationProvider
     nasa_power.rs    WeatherProvider (free for commercial use, coarser grid)
     http_links.rs    LinkResolver over HTTP (Google Maps short links)
+    share_http.rs    ShareService over HTTP (the `web/` app); share_memory.rs for tests and the dev bridge
     keychain.rs      SecretStore over the OS keychain; in-memory variant for tests
     sqlite/          Repositories over rusqlite, schema migrations, project archive (.yuxi)
   services/        Use cases that orchestrate domain, engine and ports.
@@ -52,6 +54,7 @@ src/
     photo_import.rs    Decode, orient, resize, quality check
     simulation.rs      Run scenarios with a proposal's measures, compare proposals, build report data
     map_link.rs        Read the site's coordinates out of a Google Maps link
+    share.rs           Build the snapshot a shared link shows, field by field
     seeding.rs         First-run catalog, admin user, sample project (localized)
   app/
     core.rs          Core: holds repositories, providers, session, jobs. `Core::dispatch(name, args)`
@@ -122,11 +125,23 @@ src/
 - **First launch**: the shell asks for the language before the first `app_info`, because that call seeds the installation in that language.
 - **Layouts**: project steps use `StepScroll` (forms) or `StepSplit` (viewport plus a resizable inspector) from `features/workspace/layout.tsx`.
 
+## Shared links (`web/`)
+
+An advisor can publish a read-only page of a project for the client. It needs a service, the only part of Yuxi that is not on the user's computer: `web/`, an npm workspace deployed on Vercel (Astro rendered on the server, a Hono API under `/api`, Neon Postgres through Drizzle, a private Vercel Blob store). See `web/README.md`.
+
+- **The core still owns the truth.** `services/share.rs` builds a `ShareSnapshot`: the results already computed by the engine plus what the page needs to draw them. The page computes nothing, so a link published by an older app keeps opening after the service is updated (`schemaVersion`).
+- **Nothing private travels.** The snapshot is assembled field by field from the report data; the whole `Project` is never sent. A core test fails if a contact detail, a note, a photo label or a question shows up in it. Prices and the other proposals travel only when the advisor includes them.
+- **The link is the secret.** The service stores a hash of the token, so the address exists only in the client's hands and in the installation's SQLite (`shares` table). A link can carry a PIN, expires, can be replaced under the same address (revisions that switch in one step) and can be revoked. A project with links still open cannot be deleted.
+- **One UI.** The page draws with the desktop UI's own components (`Viewer3D`, `RoofPlan`, the dictionaries and the unit formatting), imported from `src/` through the `@` alias.
+- The key that authorizes publishing belongs to the organization and lives in the OS keychain (`ports/secrets.rs`, `SHARE_KEY`); the address of the service is `Settings.share.base_url`.
+
 ## Testing
 
 - `cargo test -p yuxi-core`: engine checks against the hand calculations of the design document, reconstruction against recorded AI responses, storage round trips, the command contract.
 - `npm run typecheck`: the UI against the contract.
 - `npm run e2e`: Playwright drives the built UI against the real core through the dev bridge (`crates/yuxi-dev`) with the simulated AI.
+- `npm run web:test`: the sharing service through its HTTP face with storage in memory, and its Postgres store on PGlite with the real migration.
+- `npm run e2e:web`: the real core publishes over HTTP to the web app and a phone-sized browser opens the link.
 
 ## Glossary (legacy Spanish -> English)
 

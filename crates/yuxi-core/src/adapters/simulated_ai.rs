@@ -2,9 +2,11 @@
 //! credits: the tests and the development bridge (`--simulated-ai`) use them.
 
 use crate::domain::message::{keys, AppError, AppResult};
-use crate::domain::settings::{AiSettings, WeatherSettings};
+use crate::adapters::share_memory::{MemoryShareService, MemoryShares, MEMORY_BASE_URL};
+use crate::domain::settings::{AiSettings, ShareSettings, WeatherSettings};
 use crate::ports::ai::{AiGateway, AiResponse};
 use crate::ports::elevation::ElevationProvider;
+use crate::ports::share::ShareService;
 use crate::ports::weather::WeatherProvider;
 use crate::ports::ProviderFactory;
 use serde_json::Value;
@@ -73,11 +75,13 @@ impl AiGateway for Shared {
 /// settings say, live weather and elevation.
 pub struct SimulatedProviders {
     pub ai: Arc<SimulatedAi>,
+    /// Links published to the in-memory sharing service (address [`MEMORY_BASE_URL`]).
+    pub shares: Arc<MemoryShares>,
 }
 
 impl SimulatedProviders {
     pub fn new(delay_ms: u64) -> Self {
-        SimulatedProviders { ai: Arc::new(SimulatedAi { delay_ms, ..Default::default() }) }
+        SimulatedProviders { ai: Arc::new(SimulatedAi { delay_ms, ..Default::default() }), shares: Arc::default() }
     }
 }
 
@@ -102,6 +106,14 @@ impl ProviderFactory for SimulatedProviders {
 
     fn links(&self) -> Box<dyn crate::ports::links::LinkResolver> {
         Box::new(crate::adapters::http_links::HttpLinks)
+    }
+
+    /// The in-memory service at its own address; any other address is a real service.
+    fn share(&self, settings: &ShareSettings, key: &str) -> AppResult<Box<dyn ShareService>> {
+        if settings.endpoint() == Some(MEMORY_BASE_URL) {
+            return Ok(Box::new(MemoryShareService { store: self.shares.clone(), key: key.to_string() }));
+        }
+        crate::adapters::share_service(settings, key)
     }
 }
 

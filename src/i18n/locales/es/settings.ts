@@ -171,6 +171,8 @@ const settings: typeof en = {
   commercialWeatherNo: "Descargas de clima: solo evaluación. Agregue una clave de Open-Meteo o cambie a NASA POWER antes de usarlas en un estudio pagado.",
   commercialElevationOk: "Consulta de altitud: cubierta por la clave de Open-Meteo.",
   commercialElevationNo: "Consulta de altitud: siempre usa el servicio de elevación de Open-Meteo y, sin clave, su extremo gratuito (solo evaluación). Para un estudio pagado sin clave, escriba la altitud del sitio a mano.",
+  "tab.sharing": "Compartir",
+  errorShareUrl: "La dirección debe empezar por https:// e indicar solo el sitio, sin ruta.",
 }
 
 export default settings

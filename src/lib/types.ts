@@ -722,11 +722,14 @@ export interface AiSettings {
 }
 export interface WeatherSettings { provider: WeatherProviderId; openMeteoApiKey: string }
 export interface MapSettings { tileUrlTemplate: string; attribution: string }
+/** Where shared links are published; the key that authorizes it lives in the OS keychain. */
+export interface ShareSettings { baseUrl: string }
 export interface Settings {
   branding: Branding
   ai: AiSettings
   weather: WeatherSettings
   map: MapSettings
+  share: ShareSettings
   /** ISO 4217 code used for catalog prices and quotes. */
   currency: string
 }
@@ -749,6 +752,100 @@ export interface UsageSummary {
   /** `name` is null when the project was deleted. */
   byProject: { projectId: string; name: string | null; costUsd: number; calls: number }[]
 }
+// ---------------------------------------------------------------------------
+// Shared links
+// ---------------------------------------------------------------------------
+
+/** What the advisor decides when publishing a link. */
+export interface ShareOptions {
+  /** Days until the link stops opening (1 to 365). */
+  expiresInDays: number
+  /** 4 to 8 digits the client must type; null for none. */
+  pin: string | null
+  includePrices: boolean
+  /** The other proposals of the project, side by side. */
+  includeOptions: boolean
+  /** The last PDF report generated for the project. */
+  includeReport: boolean
+  /** Language the page opens in. */
+  locale: Locale
+}
+export type ShareStatus = 'active' | 'expired' | 'revoked'
+/** A link this installation published. Its address is only known here: the service keeps a hash of it. */
+export interface ShareLink {
+  id: string
+  projectId: string
+  url: string
+  /** Proposal the link shows; null when it only shows the building today. */
+  proposalId: string | null
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+  expiresAt: string
+  /** Grows each time the content of the link is replaced. */
+  revision: number
+  hasPin: boolean
+  includePrices: boolean
+  includeOptions: boolean
+  includeReport: boolean
+  locale: Locale
+  status: ShareStatus
+  /** Times the client opened it; null until the service answers. */
+  views: number | null
+  lastViewedAt: string | null
+}
+export interface SharedOption {
+  id: string
+  /** User-given title; empty means the page composes one from the items. */
+  title: string
+  status: ProposalStatus
+  turbines: { name: string; quantity: number }[]
+  /** Name of the roof coating, if it applies one. */
+  coating: string | null
+  coatingAreaM2: number
+  ach: number | null
+  indoorTempC: number | null
+  roofSurfaceTempC: number | null
+  meetsDesign: boolean
+  /** Only with prices included. */
+  cost: number | null
+}
+/** Names of the files that may travel with a snapshot. */
+export const SHARE_FILES = { fieldCurrent: 'field-current.json', fieldProposed: 'field-proposed.json', report: 'report.pdf', preview: 'preview.jpg' } as const
+/**
+ * Everything the client's page shows: a self-contained copy of the results,
+ * built field by field by the core so nothing private travels. `schemaVersion`
+ * lets the page keep opening links published by older versions of the app.
+ */
+export interface ShareSnapshot {
+  schemaVersion: number
+  appVersion: string
+  engineVersion: string
+  generatedAt: string
+  locale: Locale
+  currency: string
+  branding: Branding
+  project: { name: string; client: string; city: string; use: UseType; altitudeM: number }
+  /** Geometry and heat only: no notes, photo references or open questions. */
+  model: BuildingModel
+  scenarios: Scenario[]
+  designScenarioId: string | null
+  targetAch: number
+  achRange: AchRange
+  current: SimResult[]
+  proposed: SimResult[] | null
+  /** The proposal as the 3D view draws it. */
+  proposal: Proposal | null
+  /** The same proposal as the report describes it; prices are null unless `pricesIncluded`. */
+  proposalDetails: ReportData['proposal']
+  /** Catalog data of the turbine models the proposal uses. */
+  turbines: TurbineModel[]
+  options: SharedOption[] | null
+  pricesIncluded: boolean
+  warnings: Message[]
+  files: string[]
+}
+
 export interface ReportRecord { id: number; file: string; createdAt: string; author: string; appVersion: string; engineVersion: string }
 
 export interface ProjectBundle {

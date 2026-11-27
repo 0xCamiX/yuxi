@@ -3,6 +3,7 @@
 
 use crate::domain::ai::{ApiUsage, MonthUsage, ProjectUsage};
 use crate::domain::building::{BuildingModel, ModelOrigin, ModelVersion};
+use crate::domain::share::ShareLink;
 use crate::domain::catalog::{Catalog, CatalogChange, Measurement, TurbineBase, TurbineModel, RoofCoating};
 use crate::domain::message::AppResult;
 use crate::domain::photo::PhotoRecord;
@@ -135,6 +136,14 @@ pub trait ProjectArchive: Send + Sync {
 }
 
 /// Everything the application stores, behind its traits.
+/// Links published by this installation, with their address.
+pub trait ShareRepository: Send + Sync {
+    fn save(&self, link: &ShareLink) -> AppResult<()>;
+    fn get(&self, id: &str) -> AppResult<Option<ShareLink>>;
+    /// Links of a project, newest first.
+    fn list(&self, project_id: &str) -> AppResult<Vec<ShareLink>>;
+}
+
 #[derive(Clone)]
 pub struct Repositories {
     pub data_dir: PathBuf,
@@ -145,5 +154,6 @@ pub struct Repositories {
     pub usage: Arc<dyn UsageRepository>,
     pub users: Arc<dyn UserRepository>,
     pub settings: Arc<dyn SettingsRepository>,
+    pub shares: Arc<dyn ShareRepository>,
     pub archive: Arc<dyn ProjectArchive>,
 }

@@ -20,14 +20,15 @@ import { AiTab } from './AiTab'
 import { ClimateMapsTab } from './ClimateMapsTab'
 import { OrganizationTab } from './OrganizationTab'
 import { PreferencesTab } from './PreferencesTab'
+import { SharingTab } from './SharingTab'
 import { TILE_PARTS, sectionProblem, useSettingsDraft, type SettingsSection } from './state'
 import { UsersTab } from './UsersTab'
 
-type TabId = 'preferences' | 'organization' | 'ai' | 'climate' | 'users' | 'about'
-const ALL_TABS: TabId[] = ['preferences', 'organization', 'ai', 'climate', 'users', 'about']
+type TabId = 'preferences' | 'organization' | 'ai' | 'climate' | 'sharing' | 'users' | 'about'
+const ALL_TABS: TabId[] = ['preferences', 'organization', 'ai', 'climate', 'sharing', 'users', 'about']
 const EVERYONE: TabId[] = ['preferences', 'about']
 /** Tabs that edit the shared `Settings` document. */
-const SECTIONS: Partial<Record<TabId, SettingsSection>> = { organization: 'organization', ai: 'ai', climate: 'climate' }
+const SECTIONS: Partial<Record<TabId, SettingsSection>> = { organization: 'organization', ai: 'ai', climate: 'climate', sharing: 'sharing' }
 
 function Content() {
   const t = useT('settings')
@@ -128,6 +129,12 @@ function Content() {
               {dirty && problem && <ProblemLine text={t(problem, TILE_PARTS)} />}
               {whenLoaded((d) => (
                 <ClimateMapsTab settings={d} change={settings.change} />
+              ))}
+            </TabsContent>
+            <TabsContent value="sharing" className="flex flex-col gap-4">
+              {dirty && problem && <ProblemLine text={t(problem, TILE_PARTS)} />}
+              {whenLoaded((d, s) => (
+                <SharingTab settings={d} saved={s} change={settings.change} />
               ))}
             </TabsContent>
             <TabsContent value="users">
