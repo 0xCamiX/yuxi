@@ -18,18 +18,20 @@ Two workspaces share the repository: an npm one (`apps/*`, `packages/*`) whose t
 
 ```
 apps/
-  desktop/           The desktop app: Astro pages that mount the screens of the UI package, and the Tauri shell (src-tauri/)
+  desktop/           The desktop app: its screens, shell and stores (src/), and the Tauri shell (src-tauri/)
   share/             Shared links: the page a client opens and the API the desktop app publishes to. Deployed on Vercel
 packages/
-  ui/                The UI in source form: screens, 3D viewer, dictionaries and the contract with the core
+  ui/                What both apps draw with, in source form: 3D viewer, design system, dictionaries and the contract with the core
 crates/
   yuxi-core/         All calculation, storage and network calls
   yuxi-dev/          HTTP bridge for development and tests. Not shipped
 e2e/                 End-to-end tests of the desktop app and of a shared link
 ```
 
-- **A source package.** `packages/ui` is not built on its own: each app compiles it with its own bundler. The apps name it `@yuxi/ui/...`; inside the package the files name each other `@/...`. Both aliases point at `packages/ui/src` in the Astro and TypeScript configuration of each app.
-- **What it holds today.** The whole UI, desktop screens included, moved as it was. What only the desktop app uses (the shell, the stores, the Tauri bridge) is meant to move to `apps/desktop`, so that the share page stops carrying it.
+- **A source package.** `packages/ui` is not built on its own: each app compiles it with its own bundler. Everything names it `@yuxi/ui/...`, its own files included; the alias points at `packages/ui/src` in the Astro and TypeScript configuration of each app. In the desktop app, `@/...` is the app's own `src`.
+- **What the package holds.** Only what the page of a shared link reaches from its own imports: the 3D viewer, the roof plan, the components those draw with, the dictionaries, units, formats and types. The one exception is `lib/commands.ts`, which only the desktop app uses and stays beside `lib/types.ts` because a core test reads it. Whatever only the desktop app uses lives in `apps/desktop/src`, under the same folder names (`components/ui`, `features/proposal`, `lib`, `stores`): a file moves to the package the day the share page needs it.
+- **Nothing of the desktop in the package.** The package never imports from an app, so the share page carries no Tauri bridge, no session and no shortcut registry. Where shared code needs something only one app has, the app hands it over: the language, units and theme go into `stores/preferences`, and the workspace gives a viewport the whole screen and a place for its keys through `components/viewport`.
+- **Dependencies** are declared by the workspace whose source imports them: Tauri, jsPDF, Leaflet and the palette belong to `apps/desktop`; three.js to the package.
 - **Tasks.** `npm run build`, `typecheck` and `test` at the root run every workspace through Turborepo, in dependency order and cached. Rust is outside that cache: Cargo has its own.
 - **Deployment.** Only `apps/share` runs on a server. Its `vercel.json` installs from the root, builds with `turbo run build --filter=@yuxi/share` and skips deployments that touch neither it nor `packages/ui`.
 
@@ -111,50 +113,64 @@ src/
 
 ## UI (`packages/ui`, `apps/desktop`)
 
-Astro builds a static multi-page site that Tauri serves. Each page is a thin `.astro` file that mounts one React screen with `client:only="react"`; the screen renders inside the shared `AppShell`. shadcn/ui (Radix + Tailwind CSS v4) provides the primitives.
+Astro builds a static multi-page site that Tauri serves. Each page is a thin `.astro` file that mounts one React screen with `client:only="react"`; the screen renders inside the `AppShell`. shadcn/ui (Radix + Tailwind CSS v4) provides the primitives.
 
 ```
-apps/desktop/src/
+apps/desktop/src/    The desktop app's own source (`@/...`)
   pages/             index (projects), project, catalog, calibration, usage, settings
-  layouts/           AppLayout.astro: document shell, theme bootstrap, fonts
-packages/ui/src/
-  styles/            globals.css: Tailwind + design tokens
+  layouts/           AppLayout.astro: document shell, theme bootstrap
+  styles.css         The package's tokens, plus the classes of this folder
   components/
-    ui/              shadcn/ui primitives (owned source)
+    ui/              shadcn/ui primitives only this app draws (dialog, sidebar, command, tabs, ...)
     shell/           AppShell, sidebar, command palette, shortcuts dialog, status bar, sign-in, first-launch language
-    fields/          Field, NumberField, QuantityField (unit-aware), etc.
-  features/          One folder per feature: projects, workspace, site, photos, model-editor,
-                     viewer3d, climate, simulation, proposal, report, catalog, calibration, usage, settings
+  features/          One folder per feature: projects, workspace, site, photos, model-editor, climate,
+                     simulation, proposal, report, share, catalog, calibration, usage, settings
+  lib/
+    api.ts           call<K>(command, args): Tauri IPC or dev bridge
+    shortcuts.ts     Shortcut registry
+    save-queue.ts    Debounced saves that flush before navigation
+  stores/            zustand stores: session, project, catalog
+packages/ui/src/     What the share page draws with too (`@yuxi/ui/...`)
+  styles/            globals.css: Tailwind + design tokens, fonts
+  components/
+    ui/              shadcn/ui primitives both apps draw (button, table, tooltip, popover, select, ...)
+    fields/          Field, NumberField, QuantityField (unit-aware), IconButton, etc.
+    viewport.tsx     Overlays drawn over a viewport, and what its host offers it (whole screen, keys)
+  features/
+    viewer3d/        The 3D view
+    proposal/        RoofPlan
+    simulation/      labels: names of scenarios and air paths
   lib/
     types.ts         Payload contract
     commands.ts      Command map
-    api.ts           call<K>(command, args): Tauri IPC or dev bridge
     units.ts         Metric <-> user units
-    shortcuts.ts     Shortcut registry
-    save-queue.ts    Debounced saves that flush before navigation
+    keys.ts          How a key press is named and shown
   i18n/
-    index.ts         useT(), locale state, number/date formatting
+    index.ts         useT(), number/date formatting
     locales/en|es/   UI strings, one module per feature
     messages/        Core message catalogs
-  stores/            zustand stores: session, project, catalog
+  stores/            preferences: the language, units and theme in use
 ```
+
+shadcn has a `components.json` in each place: `npx shadcn add` run in `apps/desktop` adds a primitive to the app, run in `packages/ui` to the package.
 
 - **State**: the core is the source of truth. Stores cache the last bundle returned by a command; mutations go through a serial queue so the newest read always wins.
 - **i18n**: `useT('namespace')` returns a typed `t(key, params)`. English is the reference; the Spanish dictionary must have the same shape (checked by the compiler).
 - **Units**: `QuantityField` and `useUnits()` convert between the core's metric values and the user's preference.
-- **Keyboard**: every action is reachable from the command palette (Ctrl/Cmd+K); the shortcut registry feeds both the palette and the help dialog (`?`). The registry keeps single keys out of text fields and open overlays, leaves native undo and clipboard keys to the field being typed in, and tries a pending sequence (`g c`) before a single key.
+- **Keyboard**: every action is reachable from the command palette (Ctrl/Cmd+K); the shortcut registry (`lib/shortcuts.ts`, desktop only) feeds both the palette and the help dialog (`?`). The 3D view declares its keys with `useViewportKeys`: in the workspace they join the registry, on the share page the view listens for them itself. The registry keeps single keys out of text fields and open overlays, leaves native undo and clipboard keys to the field being typed in, and tries a pending sequence (`g c`) before a single key.
 - **Saving**: form data auto-saves through `useDraft`; organization-wide forms (settings, catalog datasheets) save explicitly and register with `useUnsavedChanges`, so Ctrl/Cmd+S saves them and leaving the page asks first.
 - **First launch**: the shell asks for the language before the first `app_info`, because that call seeds the installation in that language.
-- **Layouts**: project steps use `StepScroll` (forms) or `StepSplit` (viewport plus a resizable inspector) from `features/workspace/layout.tsx`.
+- **Layouts**: project steps use `StepScroll` (forms) or `StepSplit` (viewport plus a resizable inspector) from `features/workspace/layout.tsx`. `StepSplit` is the host of its viewport (`ViewportHostProvider`).
+- **Preferences**: the session store loads and saves the signed-in user's language, units and theme, and keeps them in the package's `stores/preferences`, where `useT`, `useUnits` and `useMessage` read them.
 
 ## Shared links (`apps/share`)
 
-An advisor can publish a read-only page of a project for the client. It needs a service, the only part of Yuxi that is not on the user's computer: `apps/share`, an npm workspace deployed on Vercel (Astro rendered on the server, a Hono API under `/api`, Neon Postgres through Drizzle, a private Vercel Blob store). See `web/README.md`.
+An advisor can publish a read-only page of a project for the client. It needs a service, the only part of Yuxi that is not on the user's computer: `apps/share`, an npm workspace deployed on Vercel (Astro rendered on the server, a Hono API under `/api`, Neon Postgres through Drizzle, a private Vercel Blob store). See `apps/share/README.md`.
 
 - **The core still owns the truth.** `services/share.rs` builds a `ShareSnapshot`: the results already computed by the engine plus what the page needs to draw them. The page computes nothing, so a link published by an older app keeps opening after the service is updated (`schemaVersion`).
 - **Nothing private travels.** The snapshot is assembled field by field from the report data; the whole `Project` is never sent. A core test fails if a contact detail, a note, a photo label or a question shows up in it. Prices and the other proposals travel only when the advisor includes them.
 - **The link is the secret.** The service stores a hash of the token, so the address exists only in the client's hands and in the installation's SQLite (`shares` table). A link can carry a PIN, expires, can be replaced under the same address (revisions that switch in one step) and can be revoked. A project with links still open cannot be deleted.
-- **One UI.** The page draws with the desktop UI's own components (`Viewer3D`, `RoofPlan`, the dictionaries and the unit formatting), imported from the UI package (`@yuxi/ui/...`).
+- **One UI.** The page draws with the desktop UI's own components (`Viewer3D`, `RoofPlan`, the dictionaries and the unit formatting), imported from the UI package (`@yuxi/ui/...`). The package is exactly what this page reaches, so nothing of the desktop app (Tauri bridge, session, screens) is in what the client downloads; the page sets the language and units itself, in `stores/preferences`.
 - The key that authorizes publishing belongs to the organization and lives in the OS keychain (`ports/secrets.rs`, `SHARE_KEY`); the address of the service is `Settings.share.base_url`.
 
 ## Testing
@@ -208,7 +224,7 @@ Where the core ended up different from the layout above, and why:
 - **Heat from measurements.** A heat source without a power but with a measured surface temperature releases what `physics::surface_heat_w` gives for its box (convection plus radiation), found together with the indoor temperature. A temperature measured on top of the roof makes `engine::roof::calibrate` look for the solar absorptance that reproduces it in the design scenario; every run of the project then uses that absorptance instead of the one of the roof's tone.
 - **Thermal paint.** A `RoofCoating` is entered by the surface-temperature drop of its field test (roofing, tone and sun of the test). `engine::roof::coating_absorptance` turns that into the absorptance of the painted roof, so its effect on another roof follows that roof's own tone, sun and wind. Every `SimResult` reports the roof as a heat source (`roof`: outer face, inner face, heat sent down).
 - **Ceiling grilles.** `Ceiling.grilles` lists the grilles drawn one by one (centre and size on the plan). `Ceiling::grille_area()` is their sum, or the total typed by hand while none is drawn; the network joins the room and the attic through that area, and the flow field takes the air out of the room at each grille in proportion to its size.
-- **Turbine spin and full screen (UI).** The 3D view turns each head at `spinRadPerS` (`features/viewer3d/spin.ts`): a tip-speed ratio times the wind at turbine height of the scenario, times the engine's `spin_fraction` (zero below the start-up wind). The stage eases between speeds, so changing scenario speeds the heads up or lets them coast down. `StepSplit` can expand its viewport over the whole window (`useViewportExpansion`) and asks the window for full screen (`lib/fullscreen.ts`; in the desktop app through the `core:window:allow-set-fullscreen` permission).
+- **Turbine spin and full screen (UI).** The 3D view turns each head at `spinRadPerS` (`features/viewer3d/spin.ts`): a tip-speed ratio times the wind at turbine height of the scenario, times the engine's `spin_fraction` (zero below the start-up wind). The stage eases between speeds, so changing scenario speeds the heads up or lets them coast down. `StepSplit` can expand its viewport over the whole window (`useViewportExpansion`, offered to the view through `components/viewport`) and asks the window for full screen (`lib/fullscreen.ts` in the desktop app; in the desktop app through the `core:window:allow-set-fullscreen` permission).
 - A stored simulation of another `ENGINE_VERSION` is not returned in the bundle: the UI simulates again.
 - The English message catalog is compiled into the core (`include_str!` of `packages/ui/src/i18n/messages/en.json`) to render the fallback text of errors, so it cannot drift from what the UI shows.
 - First run: the first `app_info { locale }` seeds an empty installation (admin, catalog) in that language. No other command seeds, so until then there is no user to sign in as.
