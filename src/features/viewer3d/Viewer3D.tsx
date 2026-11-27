@@ -31,9 +31,9 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   const stage = useRef<Stage | null>(null)
   const onSelect = useRef(props.onSelect)
   onSelect.current = props.onSelect
-  const onMoveHeatSource = useRef(props.onMoveHeatSource)
-  onMoveHeatSource.current = props.onMoveHeatSource
-  const movableHeat = !!props.onMoveHeatSource
+  const onMoveElement = useRef(props.onMoveElement)
+  onMoveElement.current = props.onMoveElement
+  const movable = !!props.onMoveElement
   // Compared by value: hosts build these objects on every render.
   const roofKey = roof ? JSON.stringify(roof) : ''
   const heatKey = heatPowerKw ? JSON.stringify(heatPowerKw) : ''
@@ -72,8 +72,8 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   }, [theme.background])
 
   useEffect(() => {
-    if (stage.current) stage.current.onDrag = movableHeat ? (id, x, y) => onMoveHeatSource.current?.(id, x, y) : null
-  }, [movableHeat])
+    if (stage.current) stage.current.onDrag = movable ? (id, x, y) => onMoveElement.current?.(id, x, y) : null
+  }, [movable])
 
   // The building is rebuilt whenever the model, the proposal or what is shown changes.
   useEffect(() => {
@@ -104,7 +104,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
         if (kw !== null) return t('heatPower', { power: f.num(kw, 1) })
         return source?.surfaceTempC != null ? f.temp(source.surfaceTempC) : null
       },
-      movableHeat,
+      movable,
     })
     s.rotors = addTurbines(ctx, proposal, catalog)
     if (view.person) addPerson(ctx, f.length(PERSON_HEIGHT_M, 2))
@@ -118,7 +118,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       s.frame(model)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, theme.ink, f, t, te, roofKey, heatKey, movableHeat])
+  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, theme.ink, f, t, te, roofKey, heatKey, movable])
 
   useEffect(() => {
     if (stage.current) stage.current.cutPlane.constant = view.cut > 0 ? -view.cut * model.envelope.widthM : NO_CUT

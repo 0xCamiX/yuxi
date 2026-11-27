@@ -554,7 +554,7 @@ mod tests {
     #[test]
     fn notes_flag_a_sealed_ceiling_and_a_roof_without_base() {
         let mut m = sample_warehouse();
-        m.roof.ceiling = Ceiling { exists: true, height_m: 5.0, connection: CeilingConnection::None, grille_area_m2: 0.0 };
+        m.roof.ceiling = Ceiling { exists: true, height_m: 5.0, connection: CeilingConnection::None, grille_area_m2: 0.0, grilles: vec![] };
         let mut cat = Catalog::initial(Locale::En);
         cat.bases.retain(|b| !b.roof_materials.contains(&RoofMaterial::FiberCement));
         let r = recommend(&m, site(), &InternalLoads::default(), &scenarios(15.0), &cat, 6.0);

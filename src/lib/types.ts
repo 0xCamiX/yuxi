@@ -63,7 +63,17 @@ export interface Envelope {
   wallAAzimuthDeg: number
   confidence: number
 }
-export interface Ceiling { exists: boolean; heightM: number; connection: CeilingConnection; grilleAreaM2: number }
+/** One grille in the ceiling: the plan position of its centre and its size along the length (x) and the width (y). */
+export interface CeilingGrille { id: string; xM: number; yM: number; lengthM: number; widthM: number }
+export interface Ceiling {
+  exists: boolean
+  heightM: number
+  connection: CeilingConnection
+  /** Total typed by hand; it counts while no grille is drawn. */
+  grilleAreaM2: number
+  /** Grilles drawn one by one; when there are any, their sizes give the area. */
+  grilles: CeilingGrille[]
+}
 export interface Roof {
   shape: RoofShape
   ridgeAxis: RidgeAxis

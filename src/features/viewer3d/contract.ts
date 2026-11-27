@@ -40,11 +40,14 @@ export interface Viewer3DProps {
   field?: FlowField | null
   /** Draws the wind arrow for this scenario. */
   scenario?: Scenario | null
-  /** Id of the highlighted opening, heat source or existing ventilation item. */
+  /** Id of the highlighted opening, heat source, ceiling grille or existing ventilation item. */
   selection?: string | null
   onSelect?: (id: string | null) => void
-  /** Called while a heat source is dragged over the floor; without it they cannot be moved. */
-  onMoveHeatSource?: (id: string, xM: number, yM: number) => void
+  /**
+   * Called while a heat source is dragged over the floor or a grille over the
+   * ceiling, with the new plan position of its centre; without it they cannot be moved.
+   */
+  onMoveElement?: (id: string, xM: number, yM: number) => void
   /** Draws the roof as a heat source: its colour by temperature, its two readings and the heat it sends down. */
   roof?: RoofReadings | null
   /** Heat each source releases, in kW by source id (from the simulation); shown on its label. */

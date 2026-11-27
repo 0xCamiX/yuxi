@@ -182,19 +182,57 @@ pub struct Envelope {
     pub confidence: f64,
 }
 
+/// One grille in the ceiling, drawn where it is: the air of the room rises
+/// through it to the attic.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CeilingGrille {
+    pub id: String,
+    /// Plan position of the centre.
+    pub x_m: f64,
+    pub y_m: f64,
+    /// Size along the building's length (x) and its width (y).
+    pub length_m: f64,
+    pub width_m: f64,
+}
+
+impl CeilingGrille {
+    /// Gross area of the grille.
+    pub fn area_m2(&self) -> f64 {
+        self.length_m.max(0.0) * self.width_m.max(0.0)
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Ceiling {
     pub exists: bool,
     pub height_m: f64,
     pub connection: CeilingConnection,
-    /// Gross grille area in the ceiling (only with `connection = grilles`).
+    /// Gross grille area typed as one total (only with `connection = grilles`).
+    /// It counts while no grille is drawn.
     pub grille_area_m2: f64,
+    /// Grilles drawn one by one, each with its size and its place. When there
+    /// are any, their sizes give the area.
+    #[serde(default)]
+    pub grilles: Vec<CeilingGrille>,
 }
 
 impl Default for Ceiling {
     fn default() -> Self {
-        Ceiling { exists: false, height_m: 0.0, connection: CeilingConnection::None, grille_area_m2: 0.0 }
+        Ceiling { exists: false, height_m: 0.0, connection: CeilingConnection::None, grille_area_m2: 0.0, grilles: vec![] }
+    }
+}
+
+impl Ceiling {
+    /// Gross grille area that joins the room with the attic: the sum of the
+    /// drawn grilles, or the total typed by hand when none is drawn.
+    pub fn grille_area(&self) -> f64 {
+        if self.grilles.is_empty() {
+            self.grille_area_m2.max(0.0)
+        } else {
+            self.grilles.iter().map(CeilingGrille::area_m2).sum()
+        }
     }
 }
 
@@ -706,8 +744,15 @@ impl BuildingModel {
             if c.height_m <= 0.0 || c.height_m > e.eave_height_m + 1e-6 {
                 f.push(Finding::error("roof", Message::new(keys::FINDING_ROOF_CEILING_HEIGHT_OUT_OF_RANGE)));
             }
-            if c.connection == CeilingConnection::Grilles && c.grille_area_m2 <= 0.0 {
+            if c.connection == CeilingConnection::Grilles && c.grille_area() <= 0.0 {
                 f.push(Finding::error("roof", Message::new(keys::FINDING_ROOF_CEILING_GRILLE_AREA_MISSING)));
+            }
+            for g in &c.grilles {
+                if !(g.length_m > 0.0 && g.width_m > 0.0) {
+                    f.push(Finding::error(&g.id, Message::new(keys::FINDING_CEILING_GRILLE_SIZE_NOT_POSITIVE)));
+                } else if g.x_m - g.length_m / 2.0 < -0.01 || g.x_m + g.length_m / 2.0 > e.length_m + 0.01 || g.y_m - g.width_m / 2.0 < -0.01 || g.y_m + g.width_m / 2.0 > e.width_m + 0.01 {
+                    f.push(Finding::warning(&g.id, Message::new(keys::FINDING_CEILING_GRILLE_OUTSIDE_PLAN)));
+                }
             }
             if c.connection == CeilingConnection::None {
                 f.push(Finding::warning("roof", Message::new(keys::FINDING_ROOF_CEILING_SEALED)));
@@ -880,6 +925,28 @@ pub(crate) mod tests {
         m.openings[1].height_m = 1.0;
         m.walls.c.party_wall = true;
         assert!(m.validate().iter().any(|f| f.message.key == keys::FINDING_OPENING_ON_PARTY_WALL && f.message.params["wall"] == "C"));
+    }
+
+    #[test]
+    fn ceiling_grilles_give_the_area_and_are_checked_against_the_plan() {
+        let mut m = sample_warehouse();
+        m.roof.ceiling = Ceiling { exists: true, height_m: 4.0, connection: CeilingConnection::Grilles, grille_area_m2: 3.0, grilles: vec![] };
+        // A total typed by hand counts while no grille is drawn.
+        assert_eq!(m.roof.ceiling.grille_area(), 3.0);
+        let grille = |id: &str, x_m: f64, y_m: f64, length_m: f64, width_m: f64| CeilingGrille { id: id.into(), x_m, y_m, length_m, width_m };
+        m.roof.ceiling.grilles = vec![grille("C1", 5.0, 5.0, 0.6, 0.6), grille("C2", 15.0, 5.0, 1.2, 0.6)];
+        assert!((m.roof.ceiling.grille_area() - 1.08).abs() < 1e-9);
+        assert!(!m.validate().iter().any(|f| f.element == "C1" || f.element == "C2"));
+        // One that sticks out of the plan is a warning; one without a size is an error.
+        m.roof.ceiling.grilles[0].x_m = 29.9;
+        m.roof.ceiling.grilles[1].width_m = 0.0;
+        let findings = m.validate();
+        assert!(findings.iter().any(|f| f.element == "C1" && f.message.key == keys::FINDING_CEILING_GRILLE_OUTSIDE_PLAN && !f.is_error()));
+        assert!(findings.iter().any(|f| f.element == "C2" && f.message.key == keys::FINDING_CEILING_GRILLE_SIZE_NOT_POSITIVE && f.is_error()));
+        // Models saved before grilles could be drawn still open.
+        let old: Ceiling = serde_json::from_value(serde_json::json!({"exists": true, "heightM": 4.0, "connection": "grilles", "grilleAreaM2": 2.0})).unwrap();
+        assert_eq!((old.grilles.len(), old.grille_area()), (0, 2.0));
+        assert_eq!(serde_json::to_value(&m.roof.ceiling).unwrap()["grilles"][0], serde_json::json!({"id": "C1", "xM": 29.9, "yM": 5.0, "lengthM": 0.6, "widthM": 0.6}));
     }
 
     #[test]

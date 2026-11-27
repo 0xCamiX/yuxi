@@ -429,6 +429,7 @@ pub fn convert(text: &str, project: &Project, photos: &[PhotoRecord], previous: 
             height_m: round_to(height.unwrap_or(eave.min(eave * 0.9).max(2.2).min(eave)), 2),
             connection: if ai.roof.ceiling.has_grilles { CeilingConnection::Grilles } else { CeilingConnection::None },
             grille_area_m2: 0.0,
+            grilles: vec![],
         };
         if ai.roof.ceiling.has_grilles {
             questions.push(Draft::core(Message::new(keys::RECON_QUESTION_CEILING_GRILLE_AREA), true));

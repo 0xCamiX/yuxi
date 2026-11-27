@@ -15,9 +15,7 @@ import { useUnits } from '@/lib/units'
 import { useSession } from '@/stores/session'
 import { nextId } from '../openings'
 import { UNIT, useEnumOptions, VENT_KINDS } from '../options'
-import { ElementFindings, ITEM_CARD, type TabProps } from './shared'
-
-const SELECTED = 'border-primary ring-2 ring-primary/20'
+import { ElementFindings, ITEM_CARD, SELECTED_CARD, type TabProps } from './shared'
 
 /** How the heat of a source is known: by its nameplate power, or by the temperature measured on it. */
 type HeatMode = 'power' | 'temperature'
@@ -129,7 +127,7 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
         <div className="flex flex-col gap-3">
           {model.heatSources.length === 0 && <p className="text-sm text-muted-foreground">{t('heatEmpty')}</p>}
           {model.heatSources.map((source) => (
-            <div key={source.id} className={cn(ITEM_CARD, selection === source.id && SELECTED)} onFocusCapture={() => selection !== source.id && onSelect(source.id)} data-testid={`heat-${source.id}`}>
+            <div key={source.id} className={cn(ITEM_CARD, selection === source.id && SELECTED_CARD)} onFocusCapture={() => selection !== source.id && onSelect(source.id)} data-testid={`heat-${source.id}`}>
               <div className="flex items-center gap-2">
                 <TextField className="flex-1" value={source.description} placeholder={t('heatPlaceholder')} aria-label={t('heatDescription')} onChange={(v) => updateSource(source.id, (h) => (h.description = v))} />
                 <IconButton icon={Trash2Icon} label={t('removeHeat')} className="text-destructive hover:text-destructive" onClick={() => edit((m) => void (m.heatSources = m.heatSources.filter((h) => h.id !== source.id)), { atomic: true })} />
@@ -198,7 +196,7 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
         <div className="flex flex-col gap-3">
           {model.existingVentilation.length === 0 && <p className="text-sm text-muted-foreground">{t('ventEmpty')}</p>}
           {model.existingVentilation.map((item) => (
-            <div key={item.id} className={cn(ITEM_CARD, selection === item.id && SELECTED)} onFocusCapture={() => selection !== item.id && onSelect(item.id)} data-testid={`vent-${item.id}`}>
+            <div key={item.id} className={cn(ITEM_CARD, selection === item.id && SELECTED_CARD)} onFocusCapture={() => selection !== item.id && onSelect(item.id)} data-testid={`vent-${item.id}`}>
               <div className="flex items-center gap-2">
                 <SelectField className="flex-1" aria-label={t('ventKind')} value={item.kind} options={options('existingVent', VENT_KINDS)} onChange={(kind) => updateVent(item.id, (v) => (v.kind = kind), true)} />
                 <IconButton icon={Trash2Icon} label={t('removeVent')} className="text-destructive hover:text-destructive" onClick={() => edit((m) => void (m.existingVentilation = m.existingVentilation.filter((v) => v.id !== item.id)), { atomic: true })} />

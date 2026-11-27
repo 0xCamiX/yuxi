@@ -8,7 +8,7 @@
 use super::layout;
 use super::network::{PathKind, SimResult};
 use super::physics::AIR_CP;
-use crate::domain::building::{BuildingModel, CeilingConnection, WallId};
+use crate::domain::building::{BuildingModel, CeilingConnection, CeilingGrille, WallId};
 use crate::domain::message::{keys, Message};
 use crate::domain::project::{LayoutStrategy, Proposal};
 use base64::Engine;
@@ -221,8 +221,8 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
                 add(&t.id, on_roof(&grid, &positions), net, &mut boundaries);
             }
             PathKind::Ceiling => {
-                // Grilles spread over the ceiling.
-                let positions = ridge(6, 100.0);
+                // Drawn grilles take the air where they are; a total typed by hand is spread over the ceiling.
+                let positions = if ceiling.grilles.is_empty() { ridge(6, 100.0) } else { grille_points(&ceiling.grilles, e.length_m, e.width_m, grid.dx) };
                 add(&t.id, on_roof(&grid, &positions), net, &mut boundaries);
             }
             PathKind::Opening | PathKind::ProposedLouver => {}
@@ -296,6 +296,27 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
 }
 
 /// Spreads a flow (positive enters, negative leaves) over the boundary cells.
+/// Most points one grille is sampled with along each side.
+const GRILLE_POINTS_PER_SIDE: usize = 6;
+
+/// Points that stand for the drawn ceiling grilles: a lattice over each one,
+/// about one point per cell, so a larger grille takes a larger share of the air.
+fn grille_points(grilles: &[CeilingGrille], length_m: f64, width_m: f64, dx: f64) -> Vec<[f64; 2]> {
+    let count = |side: f64| ((side / dx).round() as usize).clamp(1, GRILLE_POINTS_PER_SIDE);
+    let mut points = vec![];
+    for g in grilles.iter().filter(|g| g.area_m2() > 0.0) {
+        let (nx, ny) = (count(g.length_m), count(g.width_m));
+        for i in 0..nx {
+            for j in 0..ny {
+                let x = g.x_m - g.length_m / 2.0 + (i as f64 + 0.5) * g.length_m / nx as f64;
+                let y = g.y_m - g.width_m / 2.0 + (j as f64 + 0.5) * g.width_m / ny as f64;
+                points.push([x.clamp(0.0, length_m), y.clamp(0.0, width_m)]);
+            }
+        }
+    }
+    points
+}
+
 fn add(id: &str, cells: Vec<BoundaryCell>, flow: f64, boundaries: &mut Vec<Boundary>) {
     if cells.is_empty() || flow.abs() < 1e-9 {
         return;
@@ -568,7 +589,8 @@ mod tests {
     use crate::domain::project::{InternalLoads, TurbineGroup};
     use crate::domain::settings::Locale;
     use crate::engine::network::tests::site;
-    use crate::engine::network::{simulate, InstalledTurbine, SimInput};
+    use crate::domain::building::Ceiling;
+    use crate::engine::network::{simulate, InstalledTurbine, SimInput, CEILING_PATH_ID};
 
     fn decode(c: &FlowField) -> (Vec<f32>, Vec<u8>) {
         let b64 = base64::engine::general_purpose::STANDARD;
@@ -666,6 +688,31 @@ mod tests {
         let c = compute(&m, &r, Some(&p), 8_000);
         assert_eq!(c.notice, Some(Message::new(keys::ENGINE_FLOW_FIELD_NO_CIRCULATION)));
         assert_eq!(c.max_speed_ms, 0.0);
+    }
+
+    #[test]
+    fn air_leaves_the_room_through_the_drawn_ceiling_grilles() {
+        let mut m = sample_warehouse();
+        let grille = |id: &str, x_m: f64, y_m: f64, length_m: f64, width_m: f64| CeilingGrille { id: id.into(), x_m, y_m, length_m, width_m };
+        m.roof.ceiling = Ceiling { exists: true, height_m: 5.0, connection: CeilingConnection::Grilles, grille_area_m2: 0.0, grilles: vec![grille("C1", 6.0, 5.0, 1.2, 0.6), grille("C2", 24.0, 15.0, 2.4, 1.2)] };
+        let cat = Catalog::initial(Locale::En);
+        let turbines = vec![InstalledTurbine { model: cat.turbine("turbine-31").unwrap().clone(), quantity: 6, neck_height_m: 0.3, positions: vec![] }];
+        let sc = test_scenario(15.0, 27.0, 750.0);
+        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &InternalLoads::default(), turbines: &turbines, extra_louvers: &[], roof_absorptance: None });
+        let c = compute(&m, &r, None, 12_000);
+        assert!(c.notice.is_none(), "{:?}", c.notice);
+        // The room ends at the ceiling, and the air that rises to the attic leaves through the grilles, where they are.
+        assert_eq!(c.domain_height_m, 5.0);
+        let rising: Vec<&FlowPoint> = c.sinks.iter().filter(|s| s.id == CEILING_PATH_ID).collect();
+        assert!(!rising.is_empty());
+        let within = |s: &FlowPoint, g: &CeilingGrille| (s.x - g.x_m).abs() <= g.length_m / 2.0 + 1e-9 && (s.y - g.y_m).abs() <= g.width_m / 2.0 + 1e-9;
+        let [small, large] = [&m.roof.ceiling.grilles[0], &m.roof.ceiling.grilles[1]];
+        assert!(rising.iter().all(|s| (within(s, small) || within(s, large)) && (s.z - 5.0).abs() <= c.cell_size_m));
+        // A grille four times larger takes more of the air.
+        let through = |g: &CeilingGrille| rising.iter().filter(|s| within(s, g)).map(|s| s.flow_m3s).sum::<f64>();
+        assert!(through(small) > 0.0 && through(large) > 2.0 * through(small), "{} vs {}", through(large), through(small));
+        // The turbines are above the ceiling: they are not outlets of the room.
+        assert!(!c.sinks.iter().any(|s| s.id == "turbine-31"));
     }
 
     #[test]

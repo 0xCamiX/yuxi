@@ -478,6 +478,8 @@ pub mod keys {
         FINDING_ROOF_CEILING_HEIGHT_OUT_OF_RANGE = "finding.roof.ceiling_height_out_of_range";
         FINDING_ROOF_CEILING_GRILLE_AREA_MISSING = "finding.roof.ceiling_grille_area_missing";
         FINDING_ROOF_CEILING_SEALED = "finding.roof.ceiling_sealed";
+        FINDING_CEILING_GRILLE_SIZE_NOT_POSITIVE = "finding.ceiling_grille.size_not_positive";
+        FINDING_CEILING_GRILLE_OUTSIDE_PLAN = "finding.ceiling_grille.outside_plan";
         FINDING_OPENING_DUPLICATE_ID = "finding.opening.duplicate_id";
         FINDING_OPENING_SIZE_NOT_POSITIVE = "finding.opening.size_not_positive";
         /// `wall`

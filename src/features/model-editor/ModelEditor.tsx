@@ -41,6 +41,9 @@ export function ModelEditor({ bundle, saved }: { bundle: ProjectBundle; saved: N
 
   const selectedOpening = model.openings.find((o) => o.id === selection) ?? null
   const selectedHeat = model.heatSources.find((h) => h.id === selection) ?? null
+  const selectedGrille = model.roof.ceiling.grilles.find((g) => g.id === selection) ?? null
+  /** What the arrow keys move over the plan: a heat source or a ceiling grille. */
+  const selectedMovable = selectedHeat ?? selectedGrille
   // The two readings of the roof, when the advisor measured them on site.
   const { measuredSurfaceTempC, measuredUndersideTempC } = model.roof
   const roofReadings = measuredSurfaceTempC !== null || measuredUndersideTempC !== null ? { aboveC: measuredSurfaceTempC, belowC: measuredUndersideTempC, heatFluxWm2: null, outdoorC: null, measured: true } : null
@@ -49,7 +52,7 @@ export function ModelEditor({ bundle, saved }: { bundle: ProjectBundle; saved: N
 
   // An undo or a removal can take the selected element away.
   useEffect(() => {
-    if (selection && ![...model.openings, ...model.heatSources, ...model.existingVentilation].some((item) => item.id === selection)) setSelection(null)
+    if (selection && ![...model.openings, ...model.heatSources, ...model.existingVentilation, ...model.roof.ceiling.grilles].some((item) => item.id === selection)) setSelection(null)
   }, [model, selection])
 
   const addOpening = (kind: OpeningKind = 'window') => {
@@ -84,22 +87,26 @@ export function ModelEditor({ bundle, saved }: { bundle: ProjectBundle; saved: N
       if (o) setMeasure(o, 'positionM', clampPosition(m, o, o.positionM + delta))
     })
   }
-  /** Moves a heat source over the floor: dragged in the 3D view, or nudged with the arrow keys. */
-  const moveHeat = (id: string, to: (x: number, y: number) => [number, number]) =>
+  /** Moves a heat source over the floor or a grille over the ceiling: dragged in the 3D view, or nudged with the arrow keys. */
+  const moveElement = (id: string, to: (x: number, y: number) => [number, number]) =>
     edit((m) => {
+      const { lengthM, widthM } = m.envelope
+      const place = (from: [number, number]): [number, number] => {
+        const [x, y] = to(...from)
+        return [Math.round(Math.min(Math.max(x, 0), lengthM) * 100) / 100, Math.round(Math.min(Math.max(y, 0), widthM) * 100) / 100]
+      }
       const h = m.heatSources.find((x) => x.id === id)
-      if (!h) return
-      const [x, y] = to(h.xM ?? m.envelope.lengthM / 2, h.yM ?? m.envelope.widthM / 2)
-      h.xM = Math.round(Math.min(Math.max(x, 0), m.envelope.lengthM) * 100) / 100
-      h.yM = Math.round(Math.min(Math.max(y, 0), m.envelope.widthM) * 100) / 100
+      if (h) return void ([h.xM, h.yM] = place([h.xM ?? lengthM / 2, h.yM ?? widthM / 2]))
+      const g = m.roof.ceiling.grilles.find((x) => x.id === id)
+      if (g) [g.xM, g.yM] = place([g.xM, g.yM])
     })
-  const nudgeHeat = (dx: number, dy: number) => {
-    if (!selectedHeat || pressedOnArrowControl()) return
-    moveHeat(selectedHeat.id, (x, y) => [x + dx, y + dy])
+  const nudgeMovable = (dx: number, dy: number) => {
+    if (!selectedMovable || pressedOnArrowControl()) return
+    moveElement(selectedMovable.id, (x, y) => [x + dx, y + dy])
   }
   const selectInView = (id: string | null) => {
     setSelection(id)
-    if (id) setTab(model.openings.some((o) => o.id === id) ? 'openings' : 'heat')
+    if (id) setTab(model.openings.some((o) => o.id === id) ? 'openings' : model.roof.ceiling.grilles.some((g) => g.id === id) ? 'envelope' : 'heat')
   }
   /** Opens the tab (and selects the element) a finding is about. */
   const locate = (element: string) => {
@@ -110,12 +117,12 @@ export function ModelEditor({ bundle, saved }: { bundle: ProjectBundle; saved: N
   const restore = (version: BuildingModel, number: number) => draft.replaceWith(version, t('restoredNote', { version: number }))
 
   // Shortcuts call through a ref, so they always act on the latest draft.
-  const actions = { undo: draft.undo, redo: draft.redo, addOpening, removeOpening, duplicateOpeningById, nudge, nudgeHeat, selectedOpening, openAssistant: () => setAssistant(true), deselect: () => setSelection(null) }
+  const actions = { undo: draft.undo, redo: draft.redo, addOpening, removeOpening, duplicateOpeningById, nudge, nudgeMovable, selectedOpening, openAssistant: () => setAssistant(true), deselect: () => setSelection(null) }
   const latest = useRef(actions)
   latest.current = actions
   const hasSelection = selection !== null
   const hasOpening = selectedOpening !== null
-  const hasHeat = selectedHeat !== null
+  const hasMovable = selectedMovable !== null
   const hasTasks = tasks.length > 0
   useShortcuts(
     [
@@ -124,7 +131,7 @@ export function ModelEditor({ bundle, saved }: { bundle: ProjectBundle; saved: N
       // While the assistant leads, the keys that edit the selection stay out of the way.
       ...(assistant ? [] : editingShortcuts()),
     ],
-    [t, f, assistant, hasSelection, hasOpening, hasHeat, hasTasks],
+    [t, f, assistant, hasSelection, hasOpening, hasMovable, hasTasks],
   )
   function editingShortcuts(): Shortcut[] {
     const onOpening = (run: (id: string) => void) => unlessInTransientUi(() => latest.current.selectedOpening && run(latest.current.selectedOpening.id))
@@ -144,10 +151,10 @@ export function ModelEditor({ bundle, saved }: { bundle: ProjectBundle; saved: N
             move('shift+arrowright', 'model.nudge-right-big', NUDGE_BIG_M, t('scNudgeRight', { step: f.length(NUDGE_BIG_M, 1) })),
           ]
         : []),
-      ...(hasHeat
+      ...(hasMovable
         ? ([['arrowleft', -1, 0], ['arrowright', 1, 0], ['arrowup', 0, 1], ['arrowdown', 0, -1]] as const).flatMap(([key, dx, dy]): Shortcut[] => [
-            { id: `model.heat-${key}`, keys: key, group: 'editor', label: t('scNudgeHeat', { step: f.length(NUDGE_M, 1) }), palette: false, run: unlessInTransientUi(() => latest.current.nudgeHeat(dx * NUDGE_M, dy * NUDGE_M)) },
-            { id: `model.heat-${key}-big`, keys: `shift+${key}`, group: 'editor', label: t('scNudgeHeat', { step: f.length(NUDGE_BIG_M, 1) }), palette: false, run: unlessInTransientUi(() => latest.current.nudgeHeat(dx * NUDGE_BIG_M, dy * NUDGE_BIG_M)) },
+            { id: `model.heat-${key}`, keys: key, group: 'editor', label: t('scNudgeHeat', { step: f.length(NUDGE_M, 1) }), palette: false, run: unlessInTransientUi(() => latest.current.nudgeMovable(dx * NUDGE_M, dy * NUDGE_M)) },
+            { id: `model.heat-${key}-big`, keys: `shift+${key}`, group: 'editor', label: t('scNudgeHeat', { step: f.length(NUDGE_BIG_M, 1) }), palette: false, run: unlessInTransientUi(() => latest.current.nudgeMovable(dx * NUDGE_BIG_M, dy * NUDGE_BIG_M)) },
           ])
         : []),
     ]
@@ -216,7 +223,7 @@ export function ModelEditor({ bundle, saved }: { bundle: ProjectBundle; saved: N
               confidenceThreshold={threshold}
               roof={roofReadings}
               onSelect={assistant ? undefined : selectInView}
-              onMoveHeatSource={assistant ? undefined : (id, x, y) => moveHeat(id, () => [x, y])}
+              onMoveElement={assistant ? undefined : (id, x, y) => moveElement(id, () => [x, y])}
             />
             {uncertain && (
               <ViewportOverlay corner="bottom-left">
