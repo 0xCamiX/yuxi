@@ -33,6 +33,14 @@ fn optional(kind: &str) -> Value {
     json!({"anyOf": [{"type": kind}, {"type": "null"}]})
 }
 
+/// A number the AI may not know, without a union: `-1` stands for "not known".
+/// Unions (`anyOf` with null) are the costliest part of the compiled grammar;
+/// with ten of them nested in arrays, the fusion schema exceeded the API's
+/// internal grammar size limit ("The compiled grammar is too large").
+fn unknown_number() -> Value {
+    json!({"type": "number", "description": "-1 when it is not known."})
+}
+
 fn object(properties: Value) -> Value {
     let required: Vec<String> = properties.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
     json!({"type": "object", "additionalProperties": false, "required": required, "properties": properties})
@@ -79,7 +87,7 @@ pub fn fusion_schema() -> Value {
     let photos = json!({"type": "array", "items": {"type": "string"}, "description": "Labels of the photos that support the value."});
     object(json!({
         "envelope": object(json!({
-            "ridgeHeightM": optional("number"),
+            "ridgeHeightM": unknown_number(),
             "confidence": {"type": "number"}
         })),
         "roof": object(json!({
@@ -90,7 +98,7 @@ pub fn fusion_schema() -> Value {
             "insulated": {"type": "boolean"},
             "ceiling": object(json!({
                 "exists": {"type": "boolean"},
-                "heightM": optional("number"),
+                "heightM": unknown_number(),
                 "hasGrilles": {"type": "boolean"}
             })),
             "confidence": {"type": "number"}
@@ -105,11 +113,11 @@ pub fn fusion_schema() -> Value {
             "id": {"type": "string"},
             "kind": {"type": "string", "enum": OPENING_KINDS},
             "wall": {"type": "string", "enum": ["A", "B", "C", "D"]},
-            "positionM": optional("number"),
-            "widthM": optional("number"),
-            "heightM": optional("number"),
-            "sillHeightM": optional("number"),
-            "openableFraction": optional("number"),
+            "positionM": unknown_number(),
+            "widthM": unknown_number(),
+            "heightM": unknown_number(),
+            "sillHeightM": unknown_number(),
+            "openableFraction": unknown_number(),
             "insectScreen": {"type": "boolean"},
             "securityBars": {"type": "boolean"},
             "confidence": {"type": "number"},
@@ -119,7 +127,7 @@ pub fn fusion_schema() -> Value {
         "heatSources": {"type": "array", "items": object(json!({
             "id": {"type": "string"},
             "description": {"type": "string"},
-            "powerKw": optional("number"),
+            "powerKw": unknown_number(),
             "confidence": {"type": "number"},
             "photos": photos
         }))},
@@ -128,8 +136,8 @@ pub fn fusion_schema() -> Value {
             "kind": {"type": "string", "enum": VENT_KINDS},
             "quantity": {"type": "integer"},
             "description": {"type": "string"},
-            "throatCm": optional("number"),
-            "areaM2": optional("number"),
+            "throatCm": unknown_number(),
+            "areaM2": unknown_number(),
             "confidence": {"type": "number"},
             "photos": photos
         }))},
@@ -145,7 +153,7 @@ const SYSTEM_COMMON: &str = "You work inside a natural ventilation simulator tha
 
 const SYSTEM_PHOTO: &str = "Task: analyse ONE photo of the building. Classify the view and list the elements that matter for ventilation: windows, doors, gates, louvers, lattices, turbines or openings on the roof, fans and heat sources. State which scale references are visible.";
 
-const SYSTEM_FUSION: &str = "Task: merge all the photos and their analyses into a single model of the building.\n\nWall convention: wall A is the main facade. Standing outside facing it, wall B is to the right, C at the back and D to the left. The length is the length of walls A and C; the width, that of B and D. Each photo arrives labelled with its capture-guide shot (for example \"facade_B\" or \"corner_CD\"): use it to know which wall it shows.\n\nFor each opening: `positionM` is the distance from the left end of its wall, seen from outside, to the centre of the opening; `sillHeightM` is the height of the lower edge above the floor; `openableFraction` is the share of the opening that lets air through when it is open (a two-leaf sliding window opens 0.5; a roll-up gate, 1). The same opening usually appears in several photos, from inside and from outside: report it only once and cite every photo that shows it.\n\n`ridgeAxis` says whether the ridge runs parallel to the length or to the width. `ridgeHeightM` is the height of the highest point of the roof above the floor.\n\nSet `partyWall: true` on a wall that is attached to the neighbouring building. Set `photographed: false` on the walls that no photo shows.\n\nQuestions: write one for each piece of data that changes the ventilation and that the photos do not settle (whether a window opens, whether a gate stays open during the working day, the power of an oven, whether the ceiling has grilles). Set `critical: true` only when the simulation would not be reliable without that answer.";
+const SYSTEM_FUSION: &str = "Task: merge all the photos and their analyses into a single model of the building.\n\nWall convention: wall A is the main facade. Standing outside facing it, wall B is to the right, C at the back and D to the left. The length is the length of walls A and C; the width, that of B and D. Each photo arrives labelled with its capture-guide shot (for example \"facade_B\" or \"corner_CD\"): use it to know which wall it shows.\n\nFor each opening: `positionM` is the distance from the left end of its wall, seen from outside, to the centre of the opening; `sillHeightM` is the height of the lower edge above the floor; `openableFraction` is the share of the opening that lets air through when it is open (a two-leaf sliding window opens 0.5; a roll-up gate, 1). The same opening usually appears in several photos, from inside and from outside: report it only once and cite every photo that shows it.\n\n`ridgeAxis` says whether the ridge runs parallel to the length or to the width. `ridgeHeightM` is the height of the highest point of the roof above the floor.\n\nSet `partyWall: true` on a wall that is attached to the neighbouring building. Set `photographed: false` on the walls that no photo shows.\n\nQuestions: write one for each piece of data that changes the ventilation and that the photos do not settle (whether a window opens, whether a gate stays open during the working day, the power of an oven, whether the ceiling has grilles). Set `critical: true` only when the simulation would not be reliable without that answer.\n\nIn this model a number that the photos do not settle is -1, never 0 or a guess.";
 
 /// The advisor reads the questions, notes and summaries: Claude writes them in
 /// the language of whoever started the analysis.
@@ -227,9 +235,15 @@ pub fn fusion_body(model: &str, project: &Project, photos: &[PhotoRecord], dir: 
 // Fusion answer and its conversion to the building model.
 // ---------------------------------------------------------------------------
 
+/// Reads a number of the fusion answer: `-1` (any negative) or null mean "not known".
+fn known<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.filter(|v| *v >= 0.0))
+}
+
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 struct AiEnvelope {
+    #[serde(deserialize_with = "known")]
     ridge_height_m: Option<f64>,
     confidence: f64,
 }
@@ -238,6 +252,7 @@ struct AiEnvelope {
 #[serde(rename_all = "camelCase")]
 struct AiCeiling {
     exists: bool,
+    #[serde(deserialize_with = "known")]
     height_m: Option<f64>,
     has_grilles: bool,
 }
@@ -269,10 +284,15 @@ struct AiOpening {
     id: String,
     kind: OpeningKind,
     wall: WallId,
+    #[serde(deserialize_with = "known")]
     position_m: Option<f64>,
+    #[serde(deserialize_with = "known")]
     width_m: Option<f64>,
+    #[serde(deserialize_with = "known")]
     height_m: Option<f64>,
+    #[serde(deserialize_with = "known")]
     sill_height_m: Option<f64>,
+    #[serde(deserialize_with = "known")]
     openable_fraction: Option<f64>,
     insect_screen: bool,
     security_bars: bool,
@@ -286,6 +306,7 @@ struct AiOpening {
 struct AiHeatSource {
     id: String,
     description: String,
+    #[serde(deserialize_with = "known")]
     power_kw: Option<f64>,
     confidence: f64,
     photos: Vec<String>,
@@ -298,7 +319,9 @@ struct AiVentilation {
     kind: ExistingVentKind,
     quantity: i64,
     description: String,
+    #[serde(deserialize_with = "known")]
     throat_cm: Option<f64>,
+    #[serde(deserialize_with = "known")]
     area_m2: Option<f64>,
     confidence: f64,
     photos: Vec<String>,
@@ -861,6 +884,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_fusion_schema_has_no_unions_and_minus_one_means_unknown() {
+        // The API rejected the fusion schema with nullable unions: "The
+        // compiled grammar is too large". The union-free one compiles.
+        fn unions(v: &Value) -> usize {
+            match v {
+                Value::Object(o) => usize::from(o.contains_key("anyOf")) + o.values().map(unions).sum::<usize>(),
+                Value::Array(a) => a.iter().map(unions).sum(),
+                _ => 0,
+            }
+        }
+        assert_eq!(unions(&fusion_schema()), 0);
+        assert!(SYSTEM_FUSION.contains("-1"));
+        let mut v: Value = serde_json::from_str(FUSION).unwrap();
+        let o = &mut v["openings"][0];
+        o["positionM"] = json!(-1);
+        o["widthM"] = json!(-1.0);
+        o["heightM"] = Value::Null;
+        o["sillHeightM"] = json!(0.0);
+        let ai: AiFusion = serde_json::from_value(v).unwrap();
+        let o = &ai.openings[0];
+        // -1 and an older null are unknown; 0 is a real value (a gate at floor level).
+        assert_eq!((o.position_m, o.width_m, o.height_m, o.sill_height_m), (None, None, None, Some(0.0)));
+    }
+
+    #[test]
     fn the_fusion_schema_mirrors_the_model_field_names() {
         let schema = fusion_schema();
         let props = |path: &[&str]| -> Vec<String> {
@@ -901,10 +949,10 @@ pub(crate) mod tests {
             assert!(model.get(top).is_some() && schema["properties"].get(top).is_some(), "{top}");
         }
         assert_eq!(props(&["questions"]), ["critical", "text"]);
-        // The pending fields are named after the schema fields the AI may leave null.
+        // The pending fields are named after the schema fields the AI may leave unknown (-1).
         for field in [PendingField::PositionM, PendingField::WidthM, PendingField::HeightM, PendingField::SillHeightM, PendingField::OpenableFraction] {
             let name = serde_json::to_value(field).unwrap();
-            assert_eq!(schema["properties"]["openings"]["items"]["properties"][name.as_str().unwrap()], optional("number"));
+            assert_eq!(schema["properties"]["openings"]["items"]["properties"][name.as_str().unwrap()], unknown_number());
         }
         // Enumerated values are the ones the domain deserializes.
         let values = |v: &Value| v["enum"].as_array().unwrap().clone();
