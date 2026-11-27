@@ -2,7 +2,7 @@
 
 The page a client opens when an advisor shares a project with a link, and the API the desktop app publishes to. Astro (server-rendered) with a Hono API under `/api`, Neon Postgres through Drizzle for the records and a private Vercel Blob store for the files. Deployed on Vercel.
 
-It is a workspace of the repository (`npm install` at the root installs it) and draws with the desktop UI's own components (`../src`, alias `@`).
+It is the `@yuxi/share` workspace of the repository (`npm install` at the root installs it) and draws with the same components as the desktop app: the UI package (`packages/ui`, imported as `@yuxi/ui/...`).
 
 ## How a link works
 
@@ -17,23 +17,23 @@ A link can be replaced (same address, new revision), expire, ask for a PIN (5 wr
 
 | To | Command (from the repository root) |
 | --- | --- |
-| Run it locally, everything in memory | `SHARE_STORE=memory SHARE_DEV_KEY=dev-key-0123456789-abcdefghij npm run web:dev` |
-| Tests: the API in memory, the Postgres store on PGlite | `npm run web:test` |
-| Type-check | `npm run typecheck -w web` |
-| End-to-end: the real core publishes, a phone-sized browser opens the link | `cargo build -p yuxi-dev && npm run e2e:web` |
-| New migration after changing `src/server/db/schema.ts` | `npm run db:generate -w web` |
+| Run it locally, everything in memory | `SHARE_STORE=memory SHARE_DEV_KEY=dev-key-0123456789-abcdefghij npm run share:dev` |
+| Tests: the API in memory, the Postgres store on PGlite | `npm run share:test` |
+| Type-check | `npm run typecheck -w @yuxi/share` |
+| End-to-end: the real core publishes, a phone-sized browser opens the link | `cargo build -p yuxi-dev && npm run e2e:share` |
+| New migration after changing `src/server/db/schema.ts` | `npm run db:generate -w @yuxi/share` |
 
-`astro dev` detaches; stop it with `npx astro dev stop` inside `web/`.
+`astro dev` detaches; stop it with `npx astro dev stop` inside `apps/share/`.
 
 ## Deploying on Vercel
 
-1. Create a Vercel project from this repository with **Root Directory** `web`. Vercel detects Astro and installs the workspace from the repository root.
+1. Create a Vercel project from this repository with **Root Directory** `apps/share`. Its `vercel.json` installs the workspace from the repository root, builds only this app with Turborepo (`turbo run build --filter=@yuxi/share`) and skips the deployment when a commit touches neither this app nor the UI package (`turbo-ignore`). The desktop app and the Rust crates are never deployed.
 2. Add storage from the Vercel Marketplace, connected to the project:
    - **Neon** (Postgres): sets `DATABASE_URL`.
    - **Blob**, a store with **private** access: sets `BLOB_STORE_ID` (or `BLOB_READ_WRITE_TOKEN`).
 3. Set `SHARE_COOKIE_SECRET` to a long random string (`openssl rand -base64 48`). Optionally `SHARE_PUBLIC_URL`, when links must use a custom domain rather than the deployment's own address.
-4. Create the tables: `DATABASE_URL=… npm run db:migrate -w web`.
-5. Create the organization and note its key: `DATABASE_URL=… npm run org:create -w web -- "Company name"`.
+4. Create the tables: `DATABASE_URL=… npm run db:migrate -w @yuxi/share`.
+5. Create the organization and note its key: `DATABASE_URL=… npm run org:create -w @yuxi/share -- "Company name"`.
 6. In Yuxi, as an administrator: Settings > Sharing. Enter the address of the deployment, save, then the key.
 
 A commercial product needs a Vercel plan that allows commercial use (the Hobby plan does not).

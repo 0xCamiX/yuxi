@@ -62,7 +62,7 @@ function png(path, width, height, seed) {
   return path
 }
 
-const bridge = spawn(join(root, 'target', 'debug', 'yuxi-dev'), ['--data', data, '--port', String(port), '--static', join(root, 'dist'), '--simulated-ai'], { stdio: 'inherit' })
+const bridge = spawn(join(root, 'target', 'debug', 'yuxi-dev'), ['--data', data, '--port', String(port), '--static', join(root, 'apps', 'desktop', 'dist'), '--simulated-ai'], { stdio: 'inherit' })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 for (let i = 0; i < 50; i++) {
   if (await fetch(base).then((r) => r.ok).catch(() => false)) break
