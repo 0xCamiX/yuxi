@@ -3,7 +3,7 @@
 // core for the signed-in user, the page of a shared link from the study it shows.
 
 import { create } from 'zustand'
-import type { Locale, Preferences } from '@/lib/types'
+import type { Locale, Preferences } from '@yuxi/ui/lib/types'
 
 function browserLocale(): Locale {
   try {

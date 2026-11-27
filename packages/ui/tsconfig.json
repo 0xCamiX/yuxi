@@ -20,7 +20,7 @@
     "jsx": "react-jsx",
     "jsxImportSource": "react",
     "paths": {
-      "@/*": [
+      "@yuxi/ui/*": [
         "./src/*"
       ]
     },

@@ -4,12 +4,12 @@
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, InfoIcon, Loader2Icon, TriangleAlertIcon, type LucideIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Kbd, KbdGroup } from '@/components/ui/kbd'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useMessage, useT } from '@/i18n'
-import { formatKeys } from '@/lib/keys'
+import { Button } from '@yuxi/ui/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@yuxi/ui/components/ui/collapsible'
+import { Kbd, KbdGroup } from '@yuxi/ui/components/ui/kbd'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@yuxi/ui/components/ui/tooltip'
+import { useMessage, useT } from '@yuxi/ui/i18n'
+import { formatKeys } from '@yuxi/ui/lib/keys'
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'accent'
 

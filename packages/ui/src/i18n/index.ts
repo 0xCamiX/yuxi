@@ -4,9 +4,9 @@
 // the user's language and units.
 
 import { useMemo } from 'react'
-import type { Locale, Message } from '@/lib/types'
-import { createFormatter, type Formatter } from '@/lib/units'
-import { usePreferences } from '@/stores/preferences'
+import type { Locale, Message } from '@yuxi/ui/lib/types'
+import { createFormatter, type Formatter } from '@yuxi/ui/lib/units'
+import { usePreferences } from '@yuxi/ui/stores/preferences'
 import en from './locales/en'
 import es from './locales/es'
 import enMessages from './messages/en.json'

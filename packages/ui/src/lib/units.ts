@@ -2,7 +2,7 @@
 // this module converts only when showing a value or reading what the user typed.
 
 import { useMemo } from 'react'
-import { usePreferences } from '@/stores/preferences'
+import { usePreferences } from '@yuxi/ui/stores/preferences'
 import { formatNumber } from './format'
 import type { Locale, UnitPrefs } from './types'
 

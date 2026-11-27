@@ -2,8 +2,8 @@
 // and the elements air flows through.
 
 import { useCallback } from 'react'
-import { useT } from '@/i18n'
-import type { PathResult, Scenario } from '@/lib/types'
+import { useT } from '@yuxi/ui/i18n'
+import type { PathResult, Scenario } from '@yuxi/ui/lib/types'
 
 /** The user's name for the scenario, or the label of its kind for generated ones. */
 export function useScenarioName(): (scenario: Pick<Scenario, 'name' | 'kind'>) => string {

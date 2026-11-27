@@ -1,7 +1,7 @@
 // Public surface of the 3D viewer. The model editor, the simulation, the
 // proposal and the report all render the building through this component.
 
-import type { BuildingModel, Catalog, FlowField, Proposal, Scenario } from '@/lib/types'
+import type { BuildingModel, Catalog, FlowField, Proposal, Scenario } from '@yuxi/ui/lib/types'
 
 /**
  * The roof as a heat source: the two readings that describe it (on top and

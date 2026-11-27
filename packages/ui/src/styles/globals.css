@@ -4,7 +4,8 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 
-/* Whoever imports this sheet draws with the package's components: their classes are read from its source. */
+/* Whoever imports this sheet draws with the package's components: their classes are read from its source.
+   An app adds a `@source` for its own. */
 @source "..";
 
 @custom-variant dark (&:is(.dark *));

@@ -3,8 +3,8 @@
 // existing ones from their throat diameter.
 
 import * as THREE from 'three'
-import { roofHeight, spreadAlongRidge } from '@/lib/geometry'
-import type { Catalog, Proposal } from '@/lib/types'
+import { roofHeight, spreadAlongRidge } from '@yuxi/ui/lib/geometry'
+import type { Catalog, Proposal } from '@yuxi/ui/lib/types'
 import type { SceneContext } from './building'
 import { existingSpinKey } from '../spin'
 import { COLOR } from './colors'

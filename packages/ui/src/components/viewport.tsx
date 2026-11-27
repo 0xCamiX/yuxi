@@ -6,7 +6,7 @@
 
 import { createContext, useContext, useEffect, type ReactNode } from 'react'
 import { cn } from 'cn'
-import { combo, isTyping, overlayOpen } from '@/lib/keys'
+import { combo, isTyping, overlayOpen } from '@yuxi/ui/lib/keys'
 
 /** The viewport shown over everything else, on the whole screen. */
 export interface ViewportExpansion {

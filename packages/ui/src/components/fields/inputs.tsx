@@ -5,16 +5,16 @@
 
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/components/ui/input-group'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Switch } from '@/components/ui/switch'
-import { Textarea } from '@/components/ui/textarea'
-import { useLocale } from '@/i18n'
-import type { Locale } from '@/lib/types'
-import { useUnits, type Quantity } from '@/lib/units'
+import { Checkbox } from '@yuxi/ui/components/ui/checkbox'
+import { Input } from '@yuxi/ui/components/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@yuxi/ui/components/ui/input-group'
+import { Label } from '@yuxi/ui/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@yuxi/ui/components/ui/select'
+import { Switch } from '@yuxi/ui/components/ui/switch'
+import { Textarea } from '@yuxi/ui/components/ui/textarea'
+import { useLocale } from '@yuxi/ui/i18n'
+import type { Locale } from '@yuxi/ui/lib/types'
+import { useUnits, type Quantity } from '@yuxi/ui/lib/units'
 
 // --- Field wrapper ---------------------------------------------------------
 
