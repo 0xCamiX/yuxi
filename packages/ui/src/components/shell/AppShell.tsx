@@ -21,6 +21,7 @@ import { notify } from '@/lib/notify'
 import { isLeaving, navigate, routes, setNavigationGuard, type Section } from '@/lib/routes'
 import { hasUnsavedForms, saveAll } from '@/lib/save-queue'
 import { useShortcuts } from '@/lib/shortcuts'
+import { usePreferences } from '@/stores/preferences'
 import { hasChosenLocale, useSession } from '@/stores/session'
 import { AppSidebar } from './AppSidebar'
 import { CommandPalette } from './CommandPalette'
@@ -58,8 +59,7 @@ export function AppShell({ section, children }: { section: Section; children: Re
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
     const onChange = () => {
-      const { preferences, setLocalPreferences } = useSession.getState()
-      if (preferences.theme === 'system') setLocalPreferences({})
+      if (usePreferences.getState().preferences.theme === 'system') useSession.getState().setLocalPreferences({})
     }
     media.addEventListener('change', onChange)
     return () => media.removeEventListener('change', onChange)

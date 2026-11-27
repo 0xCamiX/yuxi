@@ -1,16 +1,11 @@
-// Session, static lists and per-user preferences. Every page loads this first.
+// Session and static lists, and the signed-in user's preferences: loaded from
+// the core and saved to it here, kept in `stores/preferences` for everything
+// that draws. Every page loads this first.
 
 import { create } from 'zustand'
 import { call } from '@/lib/api'
-import type { AppInfo, Lists, Locale, Preferences } from '@/lib/types'
-
-function browserLocale(): Locale {
-  try {
-    const saved = localStorage.getItem('yuxi.locale')
-    if (saved === 'en' || saved === 'es') return saved
-  } catch {}
-  return typeof navigator !== 'undefined' && navigator.language.startsWith('es') ? 'es' : 'en'
-}
+import type { AppInfo, Lists, Preferences } from '@/lib/types'
+import { usePreferences } from '@/stores/preferences'
 
 /** False on the very first launch on this device: the shell then asks for the language before the core seeds its data. */
 export function hasChosenLocale(): boolean {
@@ -22,15 +17,9 @@ export function hasChosenLocale(): boolean {
   }
 }
 
-function savedTheme(): Preferences['theme'] {
-  try {
-    const t = localStorage.getItem('yuxi.theme')
-    if (t === 'light' || t === 'dark' || t === 'system') return t
-  } catch {}
-  return 'system'
-}
+const current = () => usePreferences.getState().preferences
 
-/** Mirrors preferences to the document and to localStorage (read by the layout before first paint). */
+/** Puts preferences in use, and mirrors them to the document and to localStorage (read by the layout before first paint). */
 function applyPreferences(p: Preferences) {
   const dark = p.theme === 'dark' || (p.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.classList.toggle('dark', dark)
@@ -39,6 +28,7 @@ function applyPreferences(p: Preferences) {
     localStorage.setItem('yuxi.theme', p.theme)
     localStorage.setItem('yuxi.locale', p.locale)
   } catch {}
+  usePreferences.setState({ preferences: p })
 }
 
 interface SessionState {
@@ -46,7 +36,6 @@ interface SessionState {
   error: unknown
   info: AppInfo | null
   lists: Lists | null
-  preferences: Preferences
   load: () => Promise<void>
   reloadInfo: () => Promise<void>
   login: (userId: string, pin?: string) => Promise<void>
@@ -56,60 +45,49 @@ interface SessionState {
   setLocalPreferences: (p: Partial<Preferences>) => void
 }
 
-export const useSession = create<SessionState>((set, get) => ({
+export const useSession = create<SessionState>((set) => ({
   status: 'loading',
   error: null,
   info: null,
   lists: null,
-  preferences: { locale: browserLocale(), units: { length: 'm', flow: 'm3h', temperature: 'c', wind: 'kmh' }, theme: savedTheme() },
 
   load: async () => {
     try {
-      const [info, lists] = await Promise.all([call('app_info', { locale: get().preferences.locale }), call('lists_get')])
+      const [info, lists] = await Promise.all([call('app_info', { locale: current().locale }), call('lists_get')])
       // Signed out, the device's own language and theme win over the core defaults.
-      const preferences = info.session ? info.preferences : { ...info.preferences, locale: get().preferences.locale, theme: get().preferences.theme }
-      applyPreferences(preferences)
-      set({ info, lists, preferences, status: 'ready', error: null })
+      applyPreferences(info.session ? info.preferences : { ...info.preferences, locale: current().locale, theme: current().theme })
+      set({ info, lists, status: 'ready', error: null })
     } catch (error) {
       set({ status: 'error', error })
     }
   },
   reloadInfo: async () => {
-    const info = await call('app_info', { locale: get().preferences.locale })
+    const info = await call('app_info', { locale: current().locale })
     set({ info })
   },
   login: async (userId, pin) => {
     await call('session_login', { userId, pin: pin ?? null })
-    const info = await call('app_info', { locale: get().preferences.locale })
+    const info = await call('app_info', { locale: current().locale })
     applyPreferences(info.preferences)
-    set({ info, preferences: info.preferences })
+    set({ info })
   },
   logout: async () => {
     await call('session_logout')
-    const info = await call('app_info', { locale: get().preferences.locale })
+    const info = await call('app_info', { locale: current().locale })
     set({ info })
   },
   savePreferences: async (p) => {
     // Applied at once: a second change made before the core answers must build on this one, not undo it.
-    const previous = get().preferences
+    const previous = current()
     applyPreferences(p)
-    set({ preferences: p })
     try {
       const saved = await call('preferences_save', { preferences: p })
-      if (get().preferences !== p) return
+      if (current() !== p) return
       applyPreferences(saved)
-      set({ preferences: saved })
     } catch (error) {
-      if (get().preferences === p) {
-        applyPreferences(previous)
-        set({ preferences: previous })
-      }
+      if (current() === p) applyPreferences(previous)
       throw error
     }
   },
-  setLocalPreferences: (p) => {
-    const preferences = { ...get().preferences, ...p }
-    applyPreferences(preferences)
-    set({ preferences })
-  },
+  setLocalPreferences: (p) => applyPreferences({ ...current(), ...p }),
 }))

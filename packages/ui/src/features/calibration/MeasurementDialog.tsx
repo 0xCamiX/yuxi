@@ -9,7 +9,7 @@ import { Field, FieldGrid, NumberField, SelectField, Spinner, TextField, Tip } f
 import { useT } from '@/i18n'
 import { call } from '@/lib/api'
 import { attempt } from '@/lib/notify'
-import { isMac } from '@/lib/shortcuts'
+import { isMac } from '@/lib/keys'
 import type { ModelCalibration } from '@/lib/types'
 import { missingFields, nextReading, toMeasurement, type MeasurementDraft, type RequiredField } from './measurement'
 

@@ -12,7 +12,7 @@ import { EmptyState, Field, FieldGrid, IconButton, NumberField, Pill, SelectFiel
 import { useT } from '@/i18n'
 import { call } from '@/lib/api'
 import { attempt } from '@/lib/notify'
-import { isMac } from '@/lib/shortcuts'
+import { isMac } from '@/lib/keys'
 import type { ColorTone, RoofCoating } from '@/lib/types'
 import { useUnits } from '@/lib/units'
 import { useCatalog } from '@/stores/catalog'

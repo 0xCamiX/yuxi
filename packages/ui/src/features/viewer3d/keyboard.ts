@@ -1,4 +1,4 @@
-// Guards for single-key shortcuts. The shared registry already ignores keys
+// Guards for single-key shortcuts. Whatever dispatches them already ignores keys
 // typed into text fields; these cover the widgets that give a plain key its own
 // meaning (a letter jumps to an item in an open list, arrows move between tabs
 // or drag a slider, Space presses the focused button).
@@ -15,7 +15,7 @@ const ACTIVATED_BY_SPACE = `${ARROW_DRIVEN}, input, textarea, select, button, su
 let pressedOn: EventTarget | null | undefined
 
 if (typeof window !== 'undefined') {
-  // Capture phase: this runs before the shortcut registry sees the key.
+  // Capture phase: this runs before the key is dispatched as a shortcut.
   window.addEventListener(
     'keydown',
     (event) => {

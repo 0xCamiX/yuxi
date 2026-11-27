@@ -8,13 +8,14 @@ import { LOCALE_NAMES, LOCALES, useT } from '@/i18n'
 import { attempt } from '@/lib/notify'
 import type { Preferences, UnitPrefs } from '@/lib/types'
 import { IMPERIAL, METRIC, sameUnits } from '@/lib/units'
+import { usePreferences } from '@/stores/preferences'
 import { useSession } from '@/stores/session'
 import { useShellUi } from './ui-store'
 
 /** The controls alone, reused by the Settings page. */
 export function PreferencesForm() {
   const t = useT('shell')
-  const preferences = useSession((s) => s.preferences)
+  const preferences = usePreferences((s) => s.preferences)
   const savePreferences = useSession((s) => s.savePreferences)
   const save = (patch: Partial<Preferences>) => attempt(() => savePreferences({ ...preferences, ...patch }))
   const units = (patch: Partial<UnitPrefs>) => save({ units: { ...preferences.units, ...patch } })

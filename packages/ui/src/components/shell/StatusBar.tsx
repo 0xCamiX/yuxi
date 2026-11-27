@@ -8,6 +8,7 @@ import { LOCALE_NAMES, useT } from '@/i18n'
 import { attempt } from '@/lib/notify'
 import { saveState, subscribeSaveState } from '@/lib/save-queue'
 import { useUnits } from '@/lib/units'
+import { usePreferences } from '@/stores/preferences'
 import { useSession } from '@/stores/session'
 import { nextLocale } from './AppShell'
 import { useShellUi } from './ui-store'
@@ -20,7 +21,7 @@ export function StatusBar() {
   const f = useUnits()
   const state = useSyncExternalStore(subscribeSaveState, saveState, saveState)
   const info = useSession((s) => s.info)
-  const preferences = useSession((s) => s.preferences)
+  const preferences = usePreferences((s) => s.preferences)
   const savePreferences = useSession((s) => s.savePreferences)
   const set = useShellUi((s) => s.set)
   const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark')

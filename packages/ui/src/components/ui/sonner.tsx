@@ -1,11 +1,11 @@
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
-import { useSession } from "@/stores/session"
+import { usePreferences } from "@/stores/preferences"
 
 // Follows the app's own theme preference (stored per user by the core).
 const Toaster = ({ ...props }: ToasterProps) => {
-  const theme = useSession((s) => s.preferences.theme)
+  const theme = usePreferences((s) => s.preferences.theme)
 
   return (
     <Sonner

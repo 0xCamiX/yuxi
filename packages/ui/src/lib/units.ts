@@ -2,7 +2,7 @@
 // this module converts only when showing a value or reading what the user typed.
 
 import { useMemo } from 'react'
-import { useSession } from '@/stores/session'
+import { usePreferences } from '@/stores/preferences'
 import { formatNumber } from './format'
 import type { Locale, UnitPrefs } from './types'
 
@@ -80,7 +80,7 @@ export function createFormatter(units: UnitPrefs, locale: Locale) {
 export type Formatter = ReturnType<typeof createFormatter>
 
 export function useUnits(): Formatter {
-  const units = useSession((s) => s.preferences.units)
-  const locale = useSession((s) => s.preferences.locale)
+  const units = usePreferences((s) => s.preferences.units)
+  const locale = usePreferences((s) => s.preferences.locale)
   return useMemo(() => createFormatter(units, locale), [units, locale])
 }

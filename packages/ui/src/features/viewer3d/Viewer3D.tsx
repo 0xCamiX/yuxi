@@ -4,10 +4,9 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { cn } from 'cn'
-import { useViewportExpansion } from '@/features/workspace/layout'
+import { useViewportExpansion, useViewportKeys } from '@/components/viewport'
 import { useT } from '@/i18n'
 import { maxHeight } from '@/lib/geometry'
-import { useShortcuts } from '@/lib/shortcuts'
 import { useUnits } from '@/lib/units'
 import { PERSON_HEIGHT_M, type Viewer3DHandle, type Viewer3DProps } from './contract'
 import { reactsToSpace, unlessInTransientUi } from './keyboard'
@@ -177,17 +176,17 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   const toggle = (key: 'roof' | 'dimensions' | 'person') => setView((current) => ({ ...current, [key]: !current[key] }))
   const togglePause = () => setPaused((current) => !current)
 
-  useShortcuts(
+  useViewportKeys(
     bare
       ? []
       : [
-          { id: 'viewer.fit', keys: 'f', group: 'viewer', label: t('fit'), run: unlessInTransientUi(fit) },
-          { id: 'viewer.roof', keys: 'r', group: 'viewer', label: t('roof'), run: unlessInTransientUi(() => toggle('roof')) },
-          { id: 'viewer.dimensions', keys: 'm', group: 'viewer', label: t('dimensions'), run: unlessInTransientUi(() => toggle('dimensions')) },
-          { id: 'viewer.person', keys: 'h', group: 'viewer', label: t('personShortcut'), run: unlessInTransientUi(() => toggle('person')) },
+          { id: 'viewer.fit', keys: 'f', label: t('fit'), run: unlessInTransientUi(fit) },
+          { id: 'viewer.roof', keys: 'r', label: t('roof'), run: unlessInTransientUi(() => toggle('roof')) },
+          { id: 'viewer.dimensions', keys: 'm', label: t('dimensions'), run: unlessInTransientUi(() => toggle('dimensions')) },
+          { id: 'viewer.person', keys: 'h', label: t('personShortcut'), run: unlessInTransientUi(() => toggle('person')) },
           // Space also presses the focused button, so the key is handled below and only listed here.
-          ...(hasParticles ? [{ id: 'viewer.pause', keys: 'space', group: 'viewer' as const, label: t('pauseResume'), passive: true, run: togglePause }] : []),
-          ...(expandable ? [{ id: 'viewer.fullscreen', keys: 'shift+f', group: 'viewer' as const, label: t('fullscreen'), run: unlessInTransientUi(() => toggleExpanded.current?.()) }] : []),
+          ...(hasParticles ? [{ id: 'viewer.pause', keys: 'space', label: t('pauseResume'), passive: true, run: togglePause }] : []),
+          ...(expandable ? [{ id: 'viewer.fullscreen', keys: 'shift+f', label: t('fullscreen'), run: unlessInTransientUi(() => toggleExpanded.current?.()) }] : []),
         ],
     [bare, hasParticles, expandable, t],
   )

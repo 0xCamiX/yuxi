@@ -3,9 +3,9 @@
 // drawn instead of the proposal in use and cannot be edited.
 
 import { Button } from '@/components/ui/button'
+import { Glass, ViewportOverlay } from '@/components/viewport'
 import { Segmented } from '@/features/simulation/Segmented'
 import { Viewer3D } from '@/features/viewer3d/Viewer3D'
-import { Glass, ViewportOverlay } from '@/features/workspace/layout'
 import { useT } from '@/i18n'
 import type { Alternative, BuildingModel, Catalog, Proposal } from '@/lib/types'
 import { useUnits } from '@/lib/units'

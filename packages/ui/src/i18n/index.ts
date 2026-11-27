@@ -4,10 +4,9 @@
 // the user's language and units.
 
 import { useMemo } from 'react'
-import { ApiError } from '@/lib/api'
 import type { Locale, Message } from '@/lib/types'
 import { createFormatter, type Formatter } from '@/lib/units'
-import { useSession } from '@/stores/session'
+import { usePreferences } from '@/stores/preferences'
 import en from './locales/en'
 import es from './locales/es'
 import enMessages from './messages/en.json'
@@ -43,7 +42,7 @@ export interface Translator<N extends Namespace> {
 }
 
 export function useLocale(): Locale {
-  return useSession((s) => s.preferences.locale)
+  return usePreferences((s) => s.preferences.locale)
 }
 
 /** `const t = useT('photos')` then `t('importButton')`. */
@@ -89,9 +88,9 @@ export function renderMessage(message: Message, locale: Locale, f: Formatter): s
 }
 
 /** `const say = useMessage()` then `say(finding.message)` or `say(error)`. */
-export function useMessage(): (message: Message | ApiError | Error | unknown) => string {
+export function useMessage(): (message: Message | Error | unknown) => string {
   const locale = useLocale()
-  const units = useSession((s) => s.preferences.units)
+  const units = usePreferences((s) => s.preferences.units)
   return useMemo(() => {
     const f = createFormatter(units, locale)
     return (message) => {
@@ -103,7 +102,7 @@ export function useMessage(): (message: Message | ApiError | Error | unknown) =>
 
 /** Renders a message outside React (toasts fired from stores). */
 export function sayNow(message: Message | unknown): string {
-  const { preferences } = useSession.getState()
+  const { preferences } = usePreferences.getState()
   if (message && typeof message === 'object' && 'key' in message) return renderMessage(message as Message, preferences.locale, createFormatter(preferences.units, preferences.locale))
   return message instanceof Error ? message.message : String(message)
 }

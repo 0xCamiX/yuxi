@@ -10,7 +10,7 @@ import { confirm } from '@/components/shell'
 import { useT } from '@/i18n'
 import { call } from '@/lib/api'
 import { attempt } from '@/lib/notify'
-import { isMac } from '@/lib/shortcuts'
+import { isMac } from '@/lib/keys'
 import type { Role, User } from '@/lib/types'
 
 const ROLES: Role[] = ['advisor', 'engineer', 'admin']

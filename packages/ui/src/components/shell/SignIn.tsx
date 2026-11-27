@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Field, Notice, SelectField, Spinner, TextField } from '@/components/fields'
 import { LOCALE_NAMES, LOCALES, useMessage, useT } from '@/i18n'
 import type { User } from '@/lib/types'
+import { usePreferences } from '@/stores/preferences'
 import { useSession } from '@/stores/session'
 import { Logo } from './Logo'
 
@@ -17,7 +18,7 @@ export function SignIn() {
   const users = useSession((s) => s.info?.users ?? [])
   const info = useSession((s) => s.info)
   const login = useSession((s) => s.login)
-  const locale = useSession((s) => s.preferences.locale)
+  const locale = usePreferences((s) => s.preferences.locale)
   const setLocalPreferences = useSession((s) => s.setLocalPreferences)
   const [picked, setPicked] = useState<User | null>(null)
   const [pin, setPin] = useState('')

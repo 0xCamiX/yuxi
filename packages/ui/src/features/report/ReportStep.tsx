@@ -19,7 +19,7 @@ import { useShortcuts } from '@/lib/shortcuts'
 import type { FlowField, Locale, ProjectBundle, ReportData } from '@/lib/types'
 import { useCatalog } from '@/stores/catalog'
 import { useBundle, useProject } from '@/stores/project'
-import { useSession } from '@/stores/session'
+import { usePreferences } from '@/stores/preferences'
 import { reportText } from './report-text'
 import { ReportContents, ReportHistory, ReportSummary } from './ReportSidebar'
 
@@ -44,7 +44,7 @@ export default function ReportStep() {
   const tc = useT('common')
   const say = useMessage()
   const locale = useLocale()
-  const units = useSession((s) => s.preferences.units)
+  const units = usePreferences((s) => s.preferences.units)
   const bundle = useBundle()
   const refresh = useProject((s) => s.refresh)
   const catalog = useCatalog((s) => s.catalog)

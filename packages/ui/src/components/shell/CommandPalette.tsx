@@ -12,6 +12,7 @@ import { attempt, notify } from '@/lib/notify'
 import { navigate, routes } from '@/lib/routes'
 import { useActiveShortcuts } from '@/lib/shortcuts'
 import { IMPERIAL, METRIC } from '@/lib/units'
+import { usePreferences } from '@/stores/preferences'
 import { useSession } from '@/stores/session'
 import { nextLocale } from './AppShell'
 import { useShellUi } from './ui-store'
@@ -23,7 +24,7 @@ export function CommandPalette() {
   const recent = useShellUi((s) => s.recent)
   const shortcuts = useActiveShortcuts()
   const role = useSession((s) => s.info?.session?.role)
-  const preferences = useSession((s) => s.preferences)
+  const preferences = usePreferences((s) => s.preferences)
   const savePreferences = useSession((s) => s.savePreferences)
   const logout = useSession((s) => s.logout)
 
@@ -43,7 +44,7 @@ export function CommandPalette() {
     run(async () => {
       const saved = await attempt(() => savePreferences({ ...preferences, ...patch }).then(() => true))
       // Confirm in the language that is now active, which may be the one just chosen.
-      if (saved) notify.success(translate(useSession.getState().preferences.locale, 'shell', 'preferencesSaved'))
+      if (saved) notify.success(translate(usePreferences.getState().preferences.locale, 'shell', 'preferencesSaved'))
     })
 
   // Screen actions: the newest registration of each id wins, as in the dispatcher.

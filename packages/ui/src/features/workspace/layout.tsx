@@ -6,13 +6,14 @@
 //   sessions, so the user arranges the workspace once. The viewport can be
 //   expanded to fill the whole screen.
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { useDefaultLayout } from 'react-resizable-panels'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
+import { ViewportHostProvider, type ViewportHost, type ViewportKey } from '@/components/viewport'
 import { useT } from '@/i18n'
 import { enterFullscreen } from '@/lib/fullscreen'
-import { useShortcuts } from '@/lib/shortcuts'
+import { registerShortcuts, useShortcuts } from '@/lib/shortcuts'
 
 const WIDTH = { narrow: 'max-w-3xl', default: 'max-w-5xl', wide: 'max-w-7xl' }
 
@@ -24,19 +25,11 @@ export function StepScroll({ width = 'default', className, children }: { width?:
   )
 }
 
-/** The viewport of a `StepSplit` shown over everything else, on the whole screen. */
-export interface ViewportExpansion {
-  expanded: boolean
-  toggle: () => void
-}
-
-const ExpansionContext = createContext<ViewportExpansion | null>(null)
-
-/** For what is drawn inside the viewport of a `StepSplit`: whether it fills the screen, and how to switch. Null anywhere else. */
-export const useViewportExpansion = () => useContext(ExpansionContext)
+/** The keys of what the viewport shows join the app's shortcuts: the palette and the help dialog list them with the rest. */
+const bindKeys = (keys: ViewportKey[]) => registerShortcuts(keys.map((key) => ({ ...key, group: 'viewer' as const })))
 
 export function StepSplit({ viewport, inspector, inspectorLabel }: {
-  /** Fills the left panel; position overlays inside it with `ViewportOverlay`. */
+  /** Fills the left panel; position overlays inside it with `ViewportOverlay`. It can fill the whole screen: see `useViewportExpansion`. */
   viewport: ReactNode
   /** Right panel; give it its own header/tabs and let the body scroll with `InspectorBody`. */
   inspector: ReactNode
@@ -45,7 +38,7 @@ export function StepSplit({ viewport, inspector, inspectorLabel }: {
   const t = useT('viewer')
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({ id: 'yuxi.workspace.split', storage: localStorage })
   const [expanded, setExpanded] = useState(false)
-  const expansion = useMemo<ViewportExpansion>(() => ({ expanded, toggle: () => setExpanded((current) => !current) }), [expanded])
+  const host = useMemo<ViewportHost>(() => ({ expansion: { expanded, toggle: () => setExpanded((current) => !current) }, bindKeys }), [expanded])
 
   // The window follows: full screen while the viewport is expanded, back to what it was afterwards.
   useEffect(() => {
@@ -72,12 +65,12 @@ export function StepSplit({ viewport, inspector, inspectorLabel }: {
   return (
     <ResizablePanelGroup orientation="horizontal" defaultLayout={defaultLayout} onLayoutChanged={onLayoutChanged} className="h-full">
       <ResizablePanel id="viewport" defaultSize="62" minSize="35" className="relative bg-viewport">
-        <ExpansionContext.Provider value={expansion}>
+        <ViewportHostProvider value={host}>
           {/* The same element in both states, so expanding never restarts the 3D view. */}
           <div className={cn('bg-viewport', expanded ? 'fixed inset-0 z-50' : 'absolute inset-0')} data-testid="step-viewport" data-expanded={expanded || undefined}>
             {viewport}
           </div>
-        </ExpansionContext.Provider>
+        </ViewportHostProvider>
       </ResizablePanel>
       <ResizableHandle withHandle />
       <ResizablePanel id="inspector" defaultSize="38" minSize={340} maxSize="60">
@@ -92,16 +85,4 @@ export function StepSplit({ viewport, inspector, inspectorLabel }: {
 /** Scrolling body of an inspector, under its fixed header or tab list. */
 export function InspectorBody({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cn('flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4', className)}>{children}</div>
-}
-
-const CORNER = { 'top-left': 'top-3 left-3', 'top-right': 'top-3 right-3 justify-end', 'bottom-left': 'bottom-3 left-3 items-end', 'bottom-right': 'bottom-3 right-3 items-end justify-end', 'top-center': 'top-3 left-1/2 -translate-x-1/2 justify-center', 'bottom-center': 'bottom-3 left-1/2 -translate-x-1/2 items-end justify-center' }
-
-/** Floating group of controls or a legend over the viewport. */
-export function ViewportOverlay({ corner, className, children }: { corner: keyof typeof CORNER; className?: string; children: ReactNode }) {
-  return <div className={cn('pointer-events-none absolute z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-2 *:pointer-events-auto', CORNER[corner], className)}>{children}</div>
-}
-
-/** Translucent surface for controls drawn over the viewport. */
-export function Glass({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn('flex items-center gap-1 rounded-lg border bg-background/85 p-1 text-xs shadow-sm backdrop-blur', className)}>{children}</div>
 }
