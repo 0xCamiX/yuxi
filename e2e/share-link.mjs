@@ -1,8 +1,8 @@
 // End-to-end test of a shared link: the real core (through the dev bridge)
-// publishes to the web app (`web/`, in dev mode with storage in memory) over
+// publishes to the share app (`apps/share`, in dev mode with storage in memory) over
 // HTTP, and a phone-sized browser opens the link as a client would.
 //
-//   cargo build -p yuxi-dev && npm run e2e:web
+//   cargo build -p yuxi-dev && npm run e2e:share
 //
 // Screenshots go to e2e/output-share/. The run fails on any failed check or
 // any error logged by the page.
@@ -33,11 +33,11 @@ async function waitFor(url, what) {
 }
 
 // `astro dev` detaches by itself; it is stopped at the end with `astro dev stop`.
-const astro = (...args) => execFileSync('npx', ['astro', 'dev', ...args], { cwd: join(root, 'web'), env: { ...process.env, SHARE_STORE: 'memory', SHARE_DEV_KEY: key }, stdio: 'ignore' })
+const astro = (...args) => execFileSync('npx', ['astro', 'dev', ...args], { cwd: join(root, 'apps', 'share'), env: { ...process.env, SHARE_STORE: 'memory', SHARE_DEV_KEY: key }, stdio: 'ignore' })
 try {
   astro('stop')
 } catch {}
-const starting = spawn('npx', ['astro', 'dev', '--port', String(webPort)], { cwd: join(root, 'web'), env: { ...process.env, SHARE_STORE: 'memory', SHARE_DEV_KEY: key }, stdio: 'ignore' })
+const starting = spawn('npx', ['astro', 'dev', '--port', String(webPort)], { cwd: join(root, 'apps', 'share'), env: { ...process.env, SHARE_STORE: 'memory', SHARE_DEV_KEY: key }, stdio: 'ignore' })
 const bridge = spawn(join(root, 'target', 'debug', 'yuxi-dev'), ['--data', data, '--port', String(bridgePort), '--simulated-ai'], { stdio: 'inherit' })
 
 /** A command of the core, as the desktop UI sends it. */

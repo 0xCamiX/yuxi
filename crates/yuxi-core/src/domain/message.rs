@@ -1,7 +1,7 @@
 //! Structured messages and the core's single error type.
 //!
 //! No display text crosses the boundary: the core emits a key from the catalogs
-//! in `src/i18n/messages/*.json` plus raw parameters in metric units, and the UI
+//! in `packages/ui/src/i18n/messages/*.json` plus raw parameters in metric units, and the UI
 //! renders it in the user's language and units. Every key the core can emit is
 //! declared in [`keys`]; a test keeps the declarations and both catalogs in sync.
 
@@ -165,7 +165,7 @@ pub type AppResult<T> = Result<T, AppError>;
 // of an error can never drift from what the UI shows.
 // ---------------------------------------------------------------------------
 
-const EN_CATALOG: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/i18n/messages/en.json"));
+const EN_CATALOG: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/ui/src/i18n/messages/en.json"));
 
 /// Placeholder formats the UI renderer understands.
 pub const FORMATS: [&str; 13] =
@@ -598,7 +598,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     fn catalog(locale: &str) -> BTreeMap<String, String> {
-        let path = format!("{}/../../src/i18n/messages/{locale}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/../../packages/ui/src/i18n/messages/{locale}.json", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
         serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path} must be a flat object of strings: {e}"))
     }

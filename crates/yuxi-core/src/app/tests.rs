@@ -80,10 +80,10 @@ fn err(core: &Core, cmd: &str, args: Value) -> AppError {
 // Contract
 // ---------------------------------------------------------------------------
 
-/// Keys of `interface Commands` in `src/lib/commands.ts`: the lines indented
+/// Keys of `interface Commands` in `packages/ui/src/lib/commands.ts`: the lines indented
 /// exactly two spaces that start with a command name.
 fn commands_in_contract() -> BTreeSet<String> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/lib/commands.ts");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/ui/src/lib/commands.ts");
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let body = text.split("export interface Commands {").nth(1).expect("interface Commands").split("\n}").next().unwrap();
     body.lines()

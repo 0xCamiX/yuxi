@@ -1,0 +1,3 @@
+/* The page of a shared link wears the same design tokens as the desktop app. */
+@import "../../../packages/ui/src/styles/globals.css";
+@source ".";

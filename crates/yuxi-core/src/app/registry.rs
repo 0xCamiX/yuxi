@@ -61,7 +61,7 @@ pub struct Registry {
 
 impl Registry {
     /// Registers a typed handler: the arguments are deserialized into `A` and
-    /// the result serialized from `R`, both in the shapes of `src/lib/commands.ts`.
+    /// the result serialized from `R`, both in the shapes of `packages/ui/src/lib/commands.ts`.
     pub fn register<A, R, F>(&mut self, name: &'static str, min_role: MinRole, handler: F)
     where
         A: DeserializeOwned,

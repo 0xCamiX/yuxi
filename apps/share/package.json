@@ -1,5 +1,5 @@
 {
-  "name": "yuxi-share",
+  "name": "@yuxi/share",
   "private": true,
   "version": "0.1.0",
   "description": "Yuxi shared links: the page a client opens and the API the desktop app publishes to",
@@ -29,6 +29,7 @@
     "@neondatabase/serverless": "^1.2.1",
     "@tailwindcss/vite": "^4.3.5",
     "@vercel/blob": "^2.9.0",
+    "@yuxi/ui": "*",
     "astro": "^7.4.13",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",

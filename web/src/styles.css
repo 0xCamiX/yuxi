@@ -1,4 +1,0 @@
-/* The page of a shared link wears the same design tokens as the desktop UI. */
-@import "../../src/styles/globals.css";
-@source "../../src";
-@source ".";

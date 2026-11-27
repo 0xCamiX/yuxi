@@ -11,7 +11,7 @@ Desktop app (Windows and macOS) for ventilation advisors: from the photos and me
 | Layer | Technology |
 | --- | --- |
 | Core | Rust (`crates/yuxi-core`): domain, engine, ports and adapters, command registry |
-| Desktop shell | Tauri 2 (`src-tauri`): a thin wrapper that forwards UI commands to the core |
+| Desktop shell | Tauri 2 (`apps/desktop/src-tauri`): a thin wrapper that forwards UI commands to the core |
 | UI | Astro (static pages) + React 19 + shadcn/ui (Radix, Tailwind CSS v4) + three.js |
 | AI | Claude Messages API, with the customer's own key or through a managed proxy |
 | Weather | Open-Meteo or NASA POWER, selectable in Settings |
@@ -33,7 +33,9 @@ npm install
 | Run the desktop app in development | `npm run app` |
 | Build the installer for this OS | `npm run app:build` (output in `target/release/bundle/`) |
 | Core tests: engine, reconstruction, storage, command contract | `npm run core:test` |
-| Type-check the UI against the contract | `npm run typecheck` |
+| Type-check every workspace against the contract | `npm run typecheck` |
+| Build the desktop UI and the share service | `npm run build` (Turborepo; `apps/desktop/dist` and `apps/share/.vercel/output`) |
+| Share service: tests, and its end-to-end run | `npm run share:test`, `cargo build -p yuxi-dev && npm run e2e:share` |
 | End-to-end test | `npm run build && cargo build -p yuxi-dev && npm run e2e` |
 
 The end-to-end test opens the built UI in an automated browser against the real core with the simulated AI (it spends no credits). It leaves screenshots in `e2e/output/`. The first run needs `npx playwright install chromium`.
@@ -83,17 +85,19 @@ crates/yuxi-core/   Core: all calculation, storage and network calls. No UI.
   services/           Reconstruction, photo import, simulation, first-run seeding
   app/                Core, command registry, one command module per feature
 crates/yuxi-dev/    HTTP bridge for development and tests. Not shipped.
-src-tauri/          Desktop app
-src/                UI
-  pages/ layouts/     Astro pages; each mounts one React screen
+apps/desktop/       Desktop app
+  src/pages/ layouts/ Astro pages; each mounts one React screen of the UI package
+  src-tauri/          Tauri shell
+apps/share/         Shared links: the page a client opens and the API the app publishes to (Vercel)
+packages/ui/src/    UI, in source form; both apps import it as `@yuxi/ui/...`
   components/         ui (shadcn), shell (sidebar, palette, status bar), fields
   features/           One folder per feature
   lib/                Contract (types.ts, commands.ts), api, units, shortcuts, save queue
   i18n/               UI dictionaries (en, es) and core message catalogs
-e2e/                End-to-end test
+e2e/                End-to-end tests
 ```
 
-The UI talks to the core only through `Core::dispatch(command, args)`; `src/lib/commands.ts` is the typed map of every command.
+The JavaScript side is an npm workspace (`apps/*`, `packages/*`) whose tasks run through Turborepo; the Rust side is a Cargo workspace. The UI talks to the core only through `Core::dispatch(command, args)`; `packages/ui/src/lib/commands.ts` is the typed map of every command.
 
 ## Installers
 

@@ -3,8 +3,8 @@
 // and the air paths arrive after it.
 
 import { useEffect, useMemo, useState } from 'react'
-import { Viewer3D } from '@/features/viewer3d/Viewer3D'
-import { SHARE_FILES, type Catalog, type FlowField, type ShareSnapshot } from '@/lib/types'
+import { Viewer3D } from '@yuxi/ui/features/viewer3d/Viewer3D'
+import { SHARE_FILES, type Catalog, type FlowField, type ShareSnapshot } from '@yuxi/ui/lib/types'
 
 export type Variant = 'current' | 'proposed'
 

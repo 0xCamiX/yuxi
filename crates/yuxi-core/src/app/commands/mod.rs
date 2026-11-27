@@ -1,7 +1,7 @@
 //! Commands of the UI, one module per feature. Each module exposes
 //! `register(&mut Registry)`; adding a feature means adding a module here, not
 //! editing a dispatcher. Names, arguments and results follow
-//! `src/lib/commands.ts`.
+//! `packages/ui/src/lib/commands.ts`.
 
 pub mod admin;
 pub mod catalog;

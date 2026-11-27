@@ -8,9 +8,30 @@ Code, identifiers, comments and developer docs are in English. The UI ships in E
 
 1. **The core owns the truth.** All calculation, storage and network calls live in the Rust core. The UI holds no domain logic it cannot re-request.
 2. **The core is locale- and unit-agnostic.** It computes in metric units and returns message *keys* with raw parameters. Translation and unit conversion happen only in the UI.
-3. **One typed boundary.** `src/lib/types.ts` (payloads) and `src/lib/commands.ts` (command map) are the contract. The core serializes exactly those shapes: camelCase fields, snake_case enum values.
+3. **One typed boundary.** `packages/ui/src/lib/types.ts` (payloads) and `packages/ui/src/lib/commands.ts` (command map) are the contract. The core serializes exactly those shapes: camelCase fields, snake_case enum values.
 4. **Depend on ports, not vendors.** Claude, the weather service, the keychain and SQLite sit behind traits, so each can be swapped, mocked or offered in more than one flavour.
 5. **Features are vertical slices.** A feature can be added by registering commands in the core and adding a folder in the UI, without editing a central file that knows about everything.
+
+## Repository layout
+
+Two workspaces share the repository: an npm one (`apps/*`, `packages/*`) whose tasks run through Turborepo, and a Cargo one for the Rust side.
+
+```
+apps/
+  desktop/           The desktop app: Astro pages that mount the screens of the UI package, and the Tauri shell (src-tauri/)
+  share/             Shared links: the page a client opens and the API the desktop app publishes to. Deployed on Vercel
+packages/
+  ui/                The UI in source form: screens, 3D viewer, dictionaries and the contract with the core
+crates/
+  yuxi-core/         All calculation, storage and network calls
+  yuxi-dev/          HTTP bridge for development and tests. Not shipped
+e2e/                 End-to-end tests of the desktop app and of a shared link
+```
+
+- **A source package.** `packages/ui` is not built on its own: each app compiles it with its own bundler. The apps name it `@yuxi/ui/...`; inside the package the files name each other `@/...`. Both aliases point at `packages/ui/src` in the Astro and TypeScript configuration of each app.
+- **What it holds today.** The whole UI, desktop screens included, moved as it was. What only the desktop app uses (the shell, the stores, the Tauri bridge) is meant to move to `apps/desktop`, so that the share page stops carrying it.
+- **Tasks.** `npm run build`, `typecheck` and `test` at the root run every workspace through Turborepo, in dependency order and cached. Rust is outside that cache: Cargo has its own.
+- **Deployment.** Only `apps/share` runs on a server. Its `vercel.json` installs from the root, builds with `turbo run build --filter=@yuxi/share` and skips deployments that touch neither it nor `packages/ui`.
 
 ## Core (`crates/yuxi-core`)
 
@@ -46,7 +67,7 @@ src/
     open_meteo.rs    WeatherProvider + ElevationProvider
     nasa_power.rs    WeatherProvider (free for commercial use, coarser grid)
     http_links.rs    LinkResolver over HTTP (Google Maps short links)
-    share_http.rs    ShareService over HTTP (the `web/` app); share_memory.rs for tests and the dev bridge
+    share_http.rs    ShareService over HTTP (the `apps/share` app); share_memory.rs for tests and the dev bridge
     keychain.rs      SecretStore over the OS keychain; in-memory variant for tests
     sqlite/          Repositories over rusqlite, schema migrations, project archive (.yuxi)
   services/        Use cases that orchestrate domain, engine and ports.
@@ -79,7 +100,7 @@ src/
 - A `Message` is `{ key, params }`. Keys are dot-separated and namespaced by origin: `error.*`, `finding.*`, `engine.*`, `recommend.*`, `report.*`, `recon.*`.
 - `AppError` has a `code` (`validation`, `not_found`, `forbidden`, `budget_exceeded`, `network`, `ai`, `storage`, `io`, `internal`), a message key, parameters and an English fallback string.
 - Parameters are raw values in metric units. Templates name the unit so the UI can convert: `{wind:speed_ms}`, `{area:area_m2}`, `{height:length_m}`, `{flow:flow_m3h}`, `{temp:temp_c}`, `{cost:usd}`, `{n}`.
-- The catalogs live in `src/i18n/messages/en.json` and `es.json` (flat `key -> template`). A core test fails if the core can emit a key missing from either file.
+- The catalogs live in `packages/ui/src/i18n/messages/en.json` and `es.json` (flat `key -> template`). A core test fails if the core can emit a key missing from either file.
 - Text written by Claude (questions, summaries, photo descriptions) is requested in the signed-in user's language.
 
 ### Monetization hooks already in the design
@@ -88,14 +109,15 @@ src/
 - **White label**: `Settings.branding` (company identity, logo, accent colour, footer) is applied to every report.
 - A licence/entitlement check would be one more port (`LicenseProvider`) consulted by the command registry before feature-gated commands.
 
-## UI (`src/`)
+## UI (`packages/ui`, `apps/desktop`)
 
 Astro builds a static multi-page site that Tauri serves. Each page is a thin `.astro` file that mounts one React screen with `client:only="react"`; the screen renders inside the shared `AppShell`. shadcn/ui (Radix + Tailwind CSS v4) provides the primitives.
 
 ```
-src/
+apps/desktop/src/
   pages/             index (projects), project, catalog, calibration, usage, settings
   layouts/           AppLayout.astro: document shell, theme bootstrap, fonts
+packages/ui/src/
   styles/            globals.css: Tailwind + design tokens
   components/
     ui/              shadcn/ui primitives (owned source)
@@ -125,23 +147,23 @@ src/
 - **First launch**: the shell asks for the language before the first `app_info`, because that call seeds the installation in that language.
 - **Layouts**: project steps use `StepScroll` (forms) or `StepSplit` (viewport plus a resizable inspector) from `features/workspace/layout.tsx`.
 
-## Shared links (`web/`)
+## Shared links (`apps/share`)
 
-An advisor can publish a read-only page of a project for the client. It needs a service, the only part of Yuxi that is not on the user's computer: `web/`, an npm workspace deployed on Vercel (Astro rendered on the server, a Hono API under `/api`, Neon Postgres through Drizzle, a private Vercel Blob store). See `web/README.md`.
+An advisor can publish a read-only page of a project for the client. It needs a service, the only part of Yuxi that is not on the user's computer: `apps/share`, an npm workspace deployed on Vercel (Astro rendered on the server, a Hono API under `/api`, Neon Postgres through Drizzle, a private Vercel Blob store). See `web/README.md`.
 
 - **The core still owns the truth.** `services/share.rs` builds a `ShareSnapshot`: the results already computed by the engine plus what the page needs to draw them. The page computes nothing, so a link published by an older app keeps opening after the service is updated (`schemaVersion`).
 - **Nothing private travels.** The snapshot is assembled field by field from the report data; the whole `Project` is never sent. A core test fails if a contact detail, a note, a photo label or a question shows up in it. Prices and the other proposals travel only when the advisor includes them.
 - **The link is the secret.** The service stores a hash of the token, so the address exists only in the client's hands and in the installation's SQLite (`shares` table). A link can carry a PIN, expires, can be replaced under the same address (revisions that switch in one step) and can be revoked. A project with links still open cannot be deleted.
-- **One UI.** The page draws with the desktop UI's own components (`Viewer3D`, `RoofPlan`, the dictionaries and the unit formatting), imported from `src/` through the `@` alias.
+- **One UI.** The page draws with the desktop UI's own components (`Viewer3D`, `RoofPlan`, the dictionaries and the unit formatting), imported from the UI package (`@yuxi/ui/...`).
 - The key that authorizes publishing belongs to the organization and lives in the OS keychain (`ports/secrets.rs`, `SHARE_KEY`); the address of the service is `Settings.share.base_url`.
 
 ## Testing
 
 - `cargo test -p yuxi-core`: engine checks against the hand calculations of the design document, reconstruction against recorded AI responses, storage round trips, the command contract.
-- `npm run typecheck`: the UI against the contract.
+- `npm run typecheck`: every workspace (the UI package and both apps) against the contract.
 - `npm run e2e`: Playwright drives the built UI against the real core through the dev bridge (`crates/yuxi-dev`) with the simulated AI.
-- `npm run web:test`: the sharing service through its HTTP face with storage in memory, and its Postgres store on PGlite with the real migration.
-- `npm run e2e:web`: the real core publishes over HTTP to the web app and a phone-sized browser opens the link.
+- `npm run share:test`: the sharing service through its HTTP face with storage in memory, and its Postgres store on PGlite with the real migration.
+- `npm run e2e:share`: the real core publishes over HTTP to the web app and a phone-sized browser opens the link.
 
 ## Glossary (legacy Spanish -> English)
 
@@ -188,5 +210,5 @@ Where the core ended up different from the layout above, and why:
 - **Ceiling grilles.** `Ceiling.grilles` lists the grilles drawn one by one (centre and size on the plan). `Ceiling::grille_area()` is their sum, or the total typed by hand while none is drawn; the network joins the room and the attic through that area, and the flow field takes the air out of the room at each grille in proportion to its size.
 - **Turbine spin and full screen (UI).** The 3D view turns each head at `spinRadPerS` (`features/viewer3d/spin.ts`): a tip-speed ratio times the wind at turbine height of the scenario, times the engine's `spin_fraction` (zero below the start-up wind). The stage eases between speeds, so changing scenario speeds the heads up or lets them coast down. `StepSplit` can expand its viewport over the whole window (`useViewportExpansion`) and asks the window for full screen (`lib/fullscreen.ts`; in the desktop app through the `core:window:allow-set-fullscreen` permission).
 - A stored simulation of another `ENGINE_VERSION` is not returned in the bundle: the UI simulates again.
-- The English message catalog is compiled into the core (`include_str!` of `src/i18n/messages/en.json`) to render the fallback text of errors, so it cannot drift from what the UI shows.
+- The English message catalog is compiled into the core (`include_str!` of `packages/ui/src/i18n/messages/en.json`) to render the fallback text of errors, so it cannot drift from what the UI shows.
 - First run: the first `app_info { locale }` seeds an empty installation (admin, catalog) in that language. No other command seeds, so until then there is no user to sign in as.

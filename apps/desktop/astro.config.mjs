@@ -2,9 +2,12 @@
 import react from '@astrojs/react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'astro/config'
+import { fileURLToPath } from 'node:url'
 
 // In a plain browser (no Tauri) the UI talks to the dev bridge: `npm run bridge`.
 const bridge = 'http://127.0.0.1:4517'
+// The screens, the viewer and the dictionaries are the UI package, used in source form.
+const ui = fileURLToPath(new URL('../../packages/ui/src', import.meta.url))
 
 export default defineConfig({
   integrations: [react()],
@@ -18,8 +21,15 @@ export default defineConfig({
   vite: {
     plugins: [tailwindcss()],
     clearScreen: false,
+    resolve: {
+      // `@yuxi/ui/...` is how the pages name the package; `@/...` is how its own files name each other.
+      alias: { '@yuxi/ui': ui, '@': ui },
+      dedupe: ['react', 'react-dom', 'three', 'zustand'],
+    },
     server: {
       strictPort: true,
+      // The package lives outside this folder.
+      fs: { allow: ['../..'] },
       proxy: { '/api': bridge, '/upload': bridge, '/file': bridge },
       watch: { ignored: ['**/src-tauri/**', '**/target/**', '**/crates/**'] },
     },

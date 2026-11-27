@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/yuxi-core", "crates/yuxi-dev", "src-tauri"]
+members = ["crates/yuxi-core", "crates/yuxi-dev", "apps/desktop/src-tauri"]
 resolver = "2"
 
 [workspace.package]

@@ -3,22 +3,32 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "jsxImportSource": "react",
+    "allowImportingTsExtensions": true,
     "paths": {
+      "@yuxi/ui/*": [
+        "../../packages/ui/src/*"
+      ],
       "@/*": [
-        "./src/*"
+        "../../packages/ui/src/*"
       ]
     },
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+    "types": [
+      "node"
+    ]
   },
   "include": [
     ".astro/types.d.ts",
-    "src/**/*"
+    "src/**/*",
+    "test/**/*",
+    "scripts/**/*",
+    "*.ts"
   ],
   "exclude": [
     "dist",
-    "target",
+    ".vercel",
     "node_modules"
   ]
 }
