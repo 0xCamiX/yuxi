@@ -1,0 +1,8 @@
+/* The desktop app is a fixed shell: its panels scroll, the document never does.
+   This lives here and not in the UI package's sheet, which other pages import
+   for the design tokens: a page that is a document has to scroll. */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}

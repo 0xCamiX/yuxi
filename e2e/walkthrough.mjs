@@ -129,6 +129,7 @@ try {
   await page.waitForURL('**/project.html**')
   await id('stepper').waitFor()
   await shot('workspace')
+  check(await page.evaluate(() => getComputedStyle(document.body).overflow === 'hidden' && document.documentElement.scrollHeight <= window.innerHeight), 'the app is a fixed shell: the document itself does not scroll')
   const projectId = new URL(page.url()).searchParams.get('id')
   const heatSources = async () => (await api('project_get', { id: projectId })).data.model.model.heatSources
 

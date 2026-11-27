@@ -12,6 +12,7 @@ const viewer = {
   pause: "Pause the particles",
   resume: "Resume the particles",
   pauseResume: "Pause or resume the particles",
+  zoomHint: "Hold {key} and scroll to zoom",
   partyWallLabel: "{wall} · party wall",
   windLabel: "Wind {speed}",
   legendTemperature: "Air temperature",

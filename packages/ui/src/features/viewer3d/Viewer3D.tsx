@@ -7,7 +7,7 @@ import { cn } from 'cn'
 import { useViewportExpansion } from '@/features/workspace/layout'
 import { useT } from '@/i18n'
 import { maxHeight } from '@/lib/geometry'
-import { useShortcuts } from '@/lib/shortcuts'
+import { isMac, useShortcuts } from '@/lib/shortcuts'
 import { useUnits } from '@/lib/units'
 import { PERSON_HEIGHT_M, type Viewer3DHandle, type Viewer3DProps } from './contract'
 import { reactsToSpace, unlessInTransientUi } from './keyboard'
@@ -27,8 +27,11 @@ export { temperatureRange } from './scene/particles'
 /** Larger than any building: the cut plane hides nothing. */
 const NO_CUT = 1e6
 
+/** How long the note on how to zoom stays after a wheel turn left to the page (ms). */
+const ZOOM_HINT_MS = 2200
+
 export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewer3D(props, ref) {
-  const { model, proposal, catalog, field, scenario, selection, spin, roof, heatPowerKw, bare = false, colorBy = 'temperature', confidenceThreshold = 0.6 } = props
+  const { model, proposal, catalog, field, scenario, selection, spin, roof, heatPowerKw, bare = false, scrollsWithPage = false, colorBy = 'temperature', confidenceThreshold = 0.6 } = props
   const host = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
@@ -60,20 +63,31 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   const fit = () => stage.current?.frame(latestModel.current)
   useImperativeHandle(ref, () => ({ capture: () => stage.current?.capture() ?? '', fit }), [])
 
+  // In a page that scrolls the wheel is the page's: whoever turns it on the view is told how to zoom.
+  const [zoomHint, setZoomHint] = useState(false)
+  const zoomHintTimer = useRef(0)
+  const showZoomHint = () => {
+    setZoomHint(true)
+    window.clearTimeout(zoomHintTimer.current)
+    zoomHintTimer.current = window.setTimeout(() => setZoomHint(false), ZOOM_HINT_MS)
+  }
+
   // The stage is created once and lives as long as the component.
   useEffect(() => {
     let created: Stage
     try {
-      created = createStage(host.current!, (id) => onSelect.current?.(id))
+      created = createStage(host.current!, (id) => onSelect.current?.(id), { scrollsWithPage, onWheelLeftToPage: showZoomHint })
     } catch {
       setUnavailable(true)
       return
     }
     stage.current = created
     return () => {
+      window.clearTimeout(zoomHintTimer.current)
       created.dispose()
       stage.current = null
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
@@ -212,6 +226,13 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
           <ViewerControls view={view} onChange={patchView} onFit={fit} particles={hasParticles} paused={paused} onTogglePause={togglePause} expansion={expansion} />
           {field && <ViewerLegend field={field} colorBy={colorBy} />}
         </>
+      )}
+      {zoomHint && !bare && (
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-center px-4" role="status">
+          <span className="rounded-md bg-foreground/85 px-3 py-1.5 text-center text-xs font-medium text-background shadow-sm" data-testid="viewer-zoom-hint">
+            {t('zoomHint', { key: isMac ? '⌘' : 'Ctrl' })}
+          </span>
+        </div>
       )}
     </div>
   )
