@@ -1,7 +1,7 @@
 // Creates an organization and prints its key. The key is shown this once:
 // the service keeps only its hash.
 //
-//   DATABASE_URL=postgres://... npm run org:create -w web -- "Name of the organization"
+//   DATABASE_URL=postgres://... npm run org:create -w @yuxi/share -- "Name of the organization"
 
 import { neon } from '@neondatabase/serverless'
 import { drizzle } from 'drizzle-orm/neon-http'
@@ -11,7 +11,7 @@ import { newOrganizationKey, sha256 } from '../src/server/security.ts'
 const name = process.argv.slice(2).join(' ').trim()
 const url = process.env.DATABASE_URL
 if (!name || !url) {
-  console.error('Usage: DATABASE_URL=postgres://... npm run org:create -w web -- "Name of the organization"')
+  console.error('Usage: DATABASE_URL=postgres://... npm run org:create -w @yuxi/share -- "Name of the organization"')
   process.exit(1)
 }
 

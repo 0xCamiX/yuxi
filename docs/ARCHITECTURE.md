@@ -149,12 +149,13 @@ packages/ui/src/
 
 ## Shared links (`apps/share`)
 
-An advisor can publish a read-only page of a project for the client. It needs a service, the only part of Yuxi that is not on the user's computer: `apps/share`, an npm workspace deployed on Vercel (Astro rendered on the server, a Hono API under `/api`, Neon Postgres through Drizzle, a private Vercel Blob store). See `web/README.md`.
+An advisor can publish a read-only page of a project for the client. It needs a service, the only part of Yuxi that is not on the user's computer: `apps/share`, an npm workspace deployed on Vercel (Astro rendered on the server, a Hono API under `/api`, Neon Postgres through Drizzle, a private Vercel Blob store). See `apps/share/README.md`.
 
 - **The core still owns the truth.** `services/share.rs` builds a `ShareSnapshot`: the results already computed by the engine plus what the page needs to draw them. The page computes nothing, so a link published by an older app keeps opening after the service is updated (`schemaVersion`).
 - **Nothing private travels.** The snapshot is assembled field by field from the report data; the whole `Project` is never sent. A core test fails if a contact detail, a note, a photo label or a question shows up in it. Prices and the other proposals travel only when the advisor includes them.
 - **The link is the secret.** The service stores a hash of the token, so the address exists only in the client's hands and in the installation's SQLite (`shares` table). A link can carry a PIN, expires, can be replaced under the same address (revisions that switch in one step) and can be revoked. A project with links still open cannot be deleted.
 - **One UI.** The page draws with the desktop UI's own components (`Viewer3D`, `RoofPlan`, the dictionaries and the unit formatting), imported from the UI package (`@yuxi/ui/...`).
+- **A document, not a shell.** The desktop app is a fixed shell whose panels scroll; that rule (`html, body { overflow: hidden }`) lives in `apps/desktop/src/styles/shell.css`, not in the UI package's `globals.css`, which this page imports for the design tokens. The 3D view is mounted with `scrollsWithPage`: a wheel turn or a vertical swipe that starts on it keeps moving the page, and zoom is a pinch or the wheel with Ctrl/Cmd held. `e2e/share-link.mjs` scrolls with a real wheel and a real touch gesture, because `scrollIntoView` moves a document that a person cannot.
 - The key that authorizes publishing belongs to the organization and lives in the OS keychain (`ports/secrets.rs`, `SHARE_KEY`); the address of the service is `Settings.share.base_url`.
 
 ## Testing

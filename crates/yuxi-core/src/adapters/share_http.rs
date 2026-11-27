@@ -1,4 +1,4 @@
-//! The sharing service over HTTP (the `web/` app of this repository).
+//! The sharing service over HTTP (the `apps/share` app of this repository).
 
 use crate::domain::message::{keys, AppError, AppResult};
 use crate::ports::share::{Published, RemoteShare, ShareService, ShareUpload};
