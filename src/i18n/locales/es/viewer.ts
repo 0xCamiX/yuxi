@@ -29,6 +29,8 @@ const viewer: typeof en = {
   heatPower: "{power} kW",
   legendRoof: "El techo toma su color de su temperatura; las flechas son el calor que emite hacia abajo.",
   dragHeatHint: "Arrastre un cubo rojo para mover esa fuente de calor.",
+  fullscreen: "Pantalla completa",
+  exitFullscreen: "Salir de pantalla completa",
 }
 
 export default viewer

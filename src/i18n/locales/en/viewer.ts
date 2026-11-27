@@ -27,6 +27,8 @@ const viewer = {
   heatPower: "{power} kW",
   legendRoof: "The roof takes its colour from its temperature; the arrows are the heat it sends down.",
   dragHeatHint: "Drag a red box to move that heat source.",
+  fullscreen: "Full screen",
+  exitFullscreen: "Exit full screen",
 }
 
 export default viewer

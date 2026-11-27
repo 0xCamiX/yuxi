@@ -20,6 +20,18 @@ export interface RoofReadings {
   measured: boolean
 }
 
+/** How the wind of one simulated scenario turns the turbines. */
+export interface TurbineSpin {
+  /** Wind at turbine height, in m/s. */
+  windMs: number
+  /**
+   * Share of that wind each turbine takes: 0 stopped (below its start-up wind)
+   * to 1 turning freely. By turbine model id; the engine names the existing
+   * ones `existing-<throat in cm>`.
+   */
+  fraction: Record<string, number>
+}
+
 export interface Viewer3DHandle {
   /** JPEG data URL of the current frame, for the report. */
   capture: () => string
@@ -52,8 +64,11 @@ export interface Viewer3DProps {
   roof?: RoofReadings | null
   /** Heat each source releases, in kW by source id (from the simulation); shown on its label. */
   heatPowerKw?: Record<string, number> | null
-  /** Turbine heads rotate (wind above start-up speed). */
-  spinning?: boolean
+  /**
+   * Turbine heads turn as fast as this wind drives them: fast in a strong wind,
+   * slower as it drops, still below the start-up speed. Without it they stand still.
+   */
+  spin?: TurbineSpin | null
   /** AI-detected elements below this confidence are highlighted in amber. */
   confidenceThreshold?: number
   colorBy?: ColorBy

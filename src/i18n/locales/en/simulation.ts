@@ -144,6 +144,8 @@ const simulation = {
   heatFromTemperature: "{power} kW, from its {temp}",
   heatFromPower: "{power} kW",
   heatInternal: "People, lighting and equipment in total",
+  hudWind: "Wind {wind}",
+  hudLabel: "Scenario and key figures",
 }
 
 export default simulation

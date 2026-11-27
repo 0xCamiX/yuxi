@@ -6,6 +6,7 @@ import * as THREE from 'three'
 import { roofHeight, spreadAlongRidge } from '@/lib/geometry'
 import type { Catalog, Proposal } from '@/lib/types'
 import type { SceneContext } from './building'
+import { existingSpinKey } from '../spin'
 import { COLOR } from './colors'
 import { cylinder } from './primitives'
 
@@ -42,8 +43,16 @@ export interface TurbineSpec {
   /** Head diameter in inches; when unknown the head is one and a half throats wide. */
   nominalIn: number | null
   neckM: number
+  /** Whose spin the head follows: the turbine model id, or the engine's key of an existing one. */
+  spinKey: string
   /** Already installed: duller aluminium, and it answers to a click with this id. */
   existingId?: string
+}
+
+/** What a head carries in `userData.spin`, for the stage to turn it. */
+export interface RotorSpin {
+  key: string
+  headDiameterM: number
 }
 
 /** Geometry and material of one turbine model, shared by all its units. */
@@ -54,6 +63,7 @@ function turbineParts({ throatCm, nominalIn, neckM, existingId }: TurbineSpec) {
   const height = 1.45 * head
   return {
     height,
+    headDiameterM: 2 * head,
     aluminium: new THREE.MeshStandardMaterial({ color: existing ? COLOR.agedAluminium : COLOR.aluminium, metalness: 0.92, roughness: existing ? 0.5 : 0.26, side: THREE.DoubleSide }),
     skirt: cylinder(throat * 1.03, throat * 1.65, 0.14, 24),
     tube: cylinder(throat, throat, neckM + 0.04, 24),
@@ -91,6 +101,7 @@ function installTurbines(ctx: SceneContext, positions: [number, number][], spec:
     shaft.position.z = parts.height / 2
     rotor.add(ring, vanes, cap, shaft)
     rotor.position.set(x, y, z + spec.neckM)
+    rotor.userData.spin = { key: spec.spinKey, headDiameterM: parts.headDiameterM } satisfies RotorSpin
     ctx.group.add(base, rotor)
     rotors.push(rotor)
 
@@ -116,12 +127,12 @@ export function addTurbines(ctx: SceneContext, proposal: Proposal | null | undef
   const rotors: THREE.Object3D[] = []
   for (const group of proposal?.groups ?? []) {
     const model = catalog?.turbines.find((t) => t.id === group.modelId)
-    rotors.push(...installTurbines(ctx, group.positions, { throatCm: model?.throatCm ?? 50, nominalIn: model?.nominalDiameterIn ?? null, neckM: group.neckHeightM }))
+    rotors.push(...installTurbines(ctx, group.positions, { throatCm: model?.throatCm ?? 50, nominalIn: model?.nominalDiameterIn ?? null, neckM: group.neckHeightM, spinKey: group.modelId }))
   }
   for (const item of ctx.model.existingVentilation) {
     if (item.kind !== 'wind_turbine' || !item.throatCm) continue
     // Their real position is unknown: they are shown spread along the ridge.
-    rotors.push(...installTurbines(ctx, spreadAlongRidge(ctx.model, Math.min(item.quantity, MAX_EXISTING_UNITS)), { throatCm: item.throatCm, nominalIn: null, neckM: 0.3, existingId: item.id }))
+    rotors.push(...installTurbines(ctx, spreadAlongRidge(ctx.model, Math.min(item.quantity, MAX_EXISTING_UNITS)), { throatCm: item.throatCm, nominalIn: null, neckM: 0.3, spinKey: existingSpinKey(item.throatCm), existingId: item.id }))
   }
   return rotors
 }

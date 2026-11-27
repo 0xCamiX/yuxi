@@ -209,6 +209,42 @@ try {
     sources = moved
   }
   await shot('model-heat', 900)
+  // A typical machine comes as a box of its usual size, height included.
+  await id('heat-add').click()
+  await id('heat-add-small_industrial_oven').click()
+  await id('heat-H3').waitFor()
+  await saved()
+  const oven = (await heatSources())[2]
+  check(!!oven && oven.powerKw === 5 && oven.lengthM === 1.2 && oven.widthM === 1 && oven.heightM === 1.8, 'a typical machine is added with its usual length, width and height')
+  await id('heat-H3').getByRole('button', { name: 'Remove the heat source' }).click()
+  await id('heat-H3').waitFor({ state: 'detached' })
+  await saved()
+
+  // Ceiling grilles, each with its size and its place: together they are the area the air crosses.
+  const ceiling = async () => (await api('project_get', { id: projectId })).data.model.model.roof.ceiling
+  await id('model-tab-envelope').click()
+  await id('model-step').getByRole('button', { name: /^Ceiling/ }).click()
+  await page.getByLabel('The building has a ceiling').click()
+  await id('grille-add').click()
+  await id('grille-C1').waitFor()
+  const grilleLength = field(id('grille-C1'), 'Length')
+  await grilleLength.fill('1.2')
+  await grilleLength.blur()
+  await id('grille-C1').getByRole('button', { name: 'Duplicate grille' }).click()
+  await id('grille-C2').waitFor()
+  await saved()
+  const withGrilles = await ceiling()
+  check(withGrilles.exists && withGrilles.connection === 'grilles' && withGrilles.grilles.length === 2 && Math.abs(withGrilles.grilleAreaM2 - 1.44) < 1e-9, 'ceiling grilles are added one by one and their sizes give the grille area')
+  // The copy is the selected one: the arrow keys move it over the ceiling.
+  await page.keyboard.press('Shift+ArrowLeft')
+  await saved()
+  const nudged = (await ceiling()).grilles[1]
+  check(Math.abs(nudged.xM - (withGrilles.grilles[1].xM - 0.5)) < 1e-9, 'the arrow keys move the selected grille')
+  await shot('model-ceiling-grilles', 900)
+  // Back to a building without a ceiling for the rest of the run.
+  await page.getByLabel('The building has a ceiling').click()
+  await saved()
+  check(!(await ceiling()).exists, 'the ceiling can be taken away again')
 
   console.log('3. Climate and scenarios')
   await step('climate')
@@ -271,6 +307,30 @@ try {
   check(await id('simulation-roof').getByText('With the thermal paint').isVisible(), 'the simulation shows the roof with the thermal paint')
   await page.keyboard.press('v')
   await shot('simulation-proposed', 2500)
+  // Full screen: the view fills the window and keeps the scenario and its key figures at hand.
+  await id('simulation-variant-proposed').click()
+  const viewportBox = async () => id('step-viewport').boundingBox()
+  const windowed = await viewportBox()
+  await id('viewer-fullscreen').click()
+  await page.locator('[data-testid="step-viewport"][data-expanded]').waitFor()
+  const expanded = await viewportBox()
+  const windowSize = await page.evaluate(() => [window.innerWidth, window.innerHeight])
+  check(expanded.width >= windowSize[0] - 1 && expanded.height >= windowSize[1] - 1 && expanded.width > windowed.width, 'the simulation expands to fill the whole window')
+  check(await id('simulation-hud').isVisible(), 'in full screen the scenario and its key figures stay in view')
+  // The turbines turn with the wind of each scenario: still in the calm, faster as the wind rises.
+  const turning = []
+  for (let i = 0; i < 3; i++) {
+    await page.waitForTimeout(600)
+    turning.push({ wind: Number(await id('simulation-hud-scenario').getAttribute('data-wind-kmh')), rpm: Number(await id('viewer3d').getAttribute('data-turbine-rpm')) })
+    if (i === 1) await shot('simulation-fullscreen', 1500)
+    await id('simulation-hud-next').click()
+  }
+  turning.sort((a, b) => a.wind - b.wind)
+  console.log('      turbine heads:', turning.map((s) => `${s.wind} km/h -> ${s.rpm} rpm`).join(', '))
+  check(turning.length === 3 && turning[0].rpm === 0 && turning[2].rpm > 0 && turning[2].rpm > turning[1].rpm && turning[1].rpm >= turning[0].rpm, 'the turbine heads turn faster the stronger the wind of the scenario, and stand still in the calm')
+  await page.keyboard.press('Escape')
+  await page.locator('[data-testid="step-viewport"]:not([data-expanded])').waitFor()
+  check((await viewportBox()).width < windowSize[0], 'Escape leaves full screen')
 
   console.log('7. PDF report')
   await step('report')
