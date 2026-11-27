@@ -6,10 +6,12 @@ use crate::clock;
 use crate::domain::climate::{city_climate, generate_scenarios, summarize};
 use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::project::{Project, Scenario};
+use crate::services::map_link::{self, Located};
 use serde::{Deserialize, Serialize};
 
 pub fn register(r: &mut Registry) {
     r.register("location_elevation", MinRole::Advisor, location_elevation);
+    r.register("location_from_link", MinRole::Advisor, location_from_link);
     r.register("climate_download", MinRole::Advisor, climate_download);
     r.register("climate_use_city", MinRole::Advisor, climate_use_city);
     r.register("scenarios_generate", MinRole::Advisor, scenarios_generate);
@@ -39,6 +41,18 @@ fn location_elevation(ctx: &Ctx, args: ElevationArgs) -> AppResult<Elevation> {
     check_coordinates(args.lat, args.lon)?;
     let weather = ctx.repos().settings.settings()?.weather;
     Ok(Elevation { elevation_m: ctx.core.providers().elevation(&weather).elevation_m(args.lat, args.lon)? })
+}
+
+#[derive(Deserialize)]
+struct LinkArgs {
+    url: String,
+}
+
+/// Reads the point out of the map link the client shared. Short links need network.
+fn location_from_link(ctx: &Ctx, args: LinkArgs) -> AppResult<Located> {
+    let located = map_link::locate(&args.url, ctx.core.providers().links().as_ref())?;
+    check_coordinates(located.lat, located.lon)?;
+    Ok(located)
 }
 
 /// Rebuilds the three default scenarios from the stored climate. Custom

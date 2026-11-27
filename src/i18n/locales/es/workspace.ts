@@ -53,6 +53,7 @@ const workspace: typeof en = {
   hintReportEmpty: "Aún no se ha generado un reporte.",
   hintReportComplete_one: "{count} reporte generado.",
   hintReportComplete_other: "{count} reportes generados.",
+  hintProposalCoating: "Se propone pintura térmica en la cubierta.",
 }
 
 export default workspace

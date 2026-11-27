@@ -71,6 +71,10 @@ export interface Roof {
   tone: ColorTone
   insulated: boolean
   ceiling: Ceiling
+  /** Temperature measured on top of the roof under the sun; the core calibrates the roof's solar absorption to it. */
+  measuredSurfaceTempC: number | null
+  /** Temperature measured right under the roof at its highest part; only shown next to the simulated one. */
+  measuredUndersideTempC: number | null
   confidence: number
 }
 export interface Wall { partyWall: boolean; material: WallMaterial }
@@ -94,12 +98,22 @@ export interface Opening {
   note: string
   pendingFields: PendingField[]
 }
+/** A source of heat drawn as a movable box. Its heat is the nameplate power or, without one, what the core derives from the temperature measured on its surface. */
 export interface HeatSource {
   id: string
   description: string
   powerKw: number | null
+  /** Mean temperature measured on the surface of the source; used when `powerKw` is null. */
+  surfaceTempC: number | null
+  /** Plan position of the centre of the box. */
   xM: number | null
   yM: number | null
+  /** Height of the base of the box above the floor. */
+  zM: number
+  /** Size of the box along the building's length (x), its width (y) and upwards. */
+  lengthM: number
+  widthM: number
+  heightM: number
   confidence: number
   photos: string[]
   origin: DataOrigin
@@ -154,7 +168,8 @@ export type Shelter = 'exposed' | 'semi_sheltered' | 'sheltered'
 export type ScenarioKind = 'calm' | 'mean_wind' | 'high_wind' | 'night' | 'custom'
 export type LayoutStrategy = 'ridge' | 'uniform' | 'heat_sources' | 'away_from_inlets' | 'manual'
 export type ProjectStatus = 'capture' | 'model' | 'simulated' | 'reported'
-export type LocationSource = 'manual' | 'city' | 'photo_gps' | 'map'
+export type LocationSource = 'manual' | 'city' | 'photo_gps' | 'map' | 'map_link'
+export type ProposalStatus = 'draft' | 'final'
 
 export interface Client { name: string; contact: string; phone: string; email: string }
 export interface Location {
@@ -166,6 +181,8 @@ export interface Location {
   terrain: Terrain
   shelter: Shelter
   source: LocationSource
+  /** Link to the site on a map (the one the client shares from Google Maps), as given. */
+  mapsUrl: string
 }
 export interface SiteMeasurements {
   lengthM: number | null
@@ -205,12 +222,23 @@ export interface TurbineGroup {
   positions: [number, number][]
   baseId: string | null
 }
+/** Thermal paint the proposal applies on the roof. */
+export interface RoofCoatingUse {
+  coatingId: string
+  /** Share of the roof that is coated (0 to 1). */
+  coverage: number
+}
 export interface Proposal {
+  /** Unique within the project. The core names it (`P1`, `P2`...) when it is saved empty. */
+  id: string
   /** User-given title; empty means the UI composes one from the groups. */
   title: string
+  /** One of several drafts, or the one chosen for the client (one at most). */
+  status: ProposalStatus
   groups: TurbineGroup[]
   /** Low inlet louvers the proposal adds. */
   inletLouvers: Opening[]
+  roofCoating: RoofCoatingUse | null
   note: string
 }
 export interface Parameters { targetAch: number; maxIndoorTempC: number | null; loads: InternalLoads; designMonth: number | null }
@@ -264,7 +292,10 @@ export interface Project {
   parameters: Parameters
   climate: Climate | null
   scenarios: Scenario[]
-  proposal: Proposal | null
+  /** Every proposal worked on for this project: drafts and, at most, one final. */
+  proposals: Proposal[]
+  /** Proposal open in the editor: the one the simulation and the report use. */
+  activeProposalId: string | null
   /** Capture-guide shots marked "not applicable" (party wall, unreachable roof). */
   skippedShots: string[]
   aiBudgetUsd: number
@@ -375,6 +406,35 @@ export interface Assumptions {
   turbineSuctionPa: Record<string, number>
   spinFraction: Record<string, number>
 }
+/** The roof as a heat source in one scenario. */
+export interface RoofThermal {
+  /** Share of the solar radiation the roof absorbs in this run. */
+  absorptance: number
+  /** Outer face: what a thermometer reads on top of the roof. */
+  outerSurfaceTempC: number
+  /** Inner face: what it reads from below, at the highest part. */
+  innerSurfaceTempC: number
+  /** Air right under the roof: the attic, or the room without a ceiling. */
+  airBelowTempC: number
+  /** Heat the roof gives to the air below, per square metre of roof. */
+  heatFluxWm2: number
+  heatKw: number
+}
+export interface HeatSourceResult {
+  id: string
+  /** With everything running; the balance scales it by the occupancy. */
+  powerKw: number
+  /** Derived from the temperature measured on its surface. */
+  fromTemperature: boolean
+}
+export interface RoofCalibration {
+  measuredTempC: number
+  /** Absorptance every run uses instead of the one of the roof's tone. */
+  absorptance: number
+  reachedTempC: number
+  /** Set when the measurement could not be used or reproduced. */
+  notice: Message | null
+}
 export interface SimResult {
   scenarioId: string
   outdoorTempC: number
@@ -388,6 +448,9 @@ export interface SimResult {
   indoorPressurePa: number
   solarGainKw: number
   internalGainKw: number
+  roof: RoofThermal
+  /** Heat of each source of the model that counts in the balance. */
+  heatSources: HeatSourceResult[]
   volumeM3: number
   inletAreaM2: number
   turbineAreaM2: number
@@ -405,6 +468,10 @@ export interface Simulation {
   targetAch: number
   current: SimResult[]
   proposed: SimResult[] | null
+  /** Proposal `proposed` was simulated with: the one open in the editor. */
+  proposalId: string | null
+  /** Set when the roof was fitted to a temperature measured on site. */
+  roofCalibration: RoofCalibration | null
   findings: Finding[]
 }
 export interface FlowPoint { id: string; x: number; y: number; z: number; flowM3s: number }
@@ -443,6 +510,28 @@ export interface ScenarioSummary {
   indoorTempC: number
   outdoorTempC: number
   meetsTarget: boolean
+}
+export interface ProposalComparison {
+  id: string
+  /** Empty when the proposal cannot be simulated. */
+  results: ScenarioSummary[]
+  meetsDesign: boolean
+  /** Outer face of the roof in the design scenario. */
+  roofSurfaceTempC: number | null
+  turbines: number
+  coatingAreaM2: number
+  /** Equipment and coating at catalog prices; null while a price is missing. */
+  cost: number | null
+  /** Why it could not be simulated (an item left the catalog). */
+  error: Message | null
+}
+/** Every proposal of the project simulated side by side. */
+export interface ProposalsComparison {
+  targetAch: number
+  designScenarioId: string | null
+  current: ScenarioSummary[]
+  currentRoofSurfaceTempC: number | null
+  proposals: ProposalComparison[]
 }
 export interface InletCheck {
   /** Effective area (Cd x A) of the inlets open in the design scenario. */
@@ -520,12 +609,33 @@ export interface TurbineBase {
   note: string
   active: boolean
 }
-export interface Catalog { turbines: TurbineModel[]; bases: TurbineBase[] }
+/**
+ * Thermal paint for the roof, entered as it is sold: by the drop of the roof's
+ * surface temperature measured in a field test. The core turns it into the
+ * share of the sun the painted roof absorbs.
+ */
+export interface RoofCoating {
+  id: string
+  name: string
+  /** Drop of the outer surface temperature measured in the field test (deg C). */
+  surfaceReductionC: number
+  /** Roofing the test was made on, and its tone before painting. */
+  testMaterial: RoofMaterial
+  testTone: ColorTone
+  /** Solar radiation at the time of the test (W/m2, horizontal). */
+  testSolarWm2: number
+  testSite: string
+  /** Per square metre of roof, in the organization's currency. */
+  pricePerM2: number | null
+  note: string
+  active: boolean
+}
+export interface Catalog { turbines: TurbineModel[]; bases: TurbineBase[]; coatings: RoofCoating[] }
 export interface CatalogChange {
   id: number
   date: string
   user: string
-  entity: 'turbine' | 'base'
+  entity: 'turbine' | 'base' | 'coating'
   entityId: string
   action: 'created' | 'updated'
   before: Record<string, unknown> | null
@@ -692,6 +802,8 @@ export interface ReportData {
   simulation: Simulation
   designScenarioId: string | null
   proposal: {
+    id: string
+    status: ProposalStatus
     title: string
     note: string
     groups: {
@@ -708,7 +820,22 @@ export interface ReportData {
       base: { name: string; note: string; price: number | null } | null
     }[]
     inletLouvers: Opening[]
+    coating: {
+      coatingId: string
+      /** Catalog data; null if the coating is no longer in the catalog. */
+      name: string | null
+      surfaceReductionC: number | null
+      testSite: string | null
+      /** Share of the sun the coated roof absorbs. */
+      absorptance: number | null
+      pricePerM2: number | null
+      coverage: number
+      areaM2: number
+    } | null
+    /** Null without turbines. */
     inlets: InletCheck | null
+    /** At catalog prices; null while a price is missing. */
+    cost: number | null
   } | null
   warnings: Message[]
   versions: { app: string; engine: string }

@@ -2,6 +2,7 @@
 // core holds the facts, this only reads them.
 
 import type { Translator } from '@/i18n'
+import { activeProposal, hasMeasures, turbineCount } from '@/lib/proposals'
 import { PROJECT_STEPS, type ProjectStep } from '@/lib/routes'
 import type { ProjectBundle } from '@/lib/types'
 
@@ -67,8 +68,9 @@ export function stepStatuses(bundle: ProjectBundle, t: Translator<'workspace'>):
       ? status('attention', t('hintSimulationStale'))
       : status('complete', t('hintSimulationComplete'))
 
-  const turbines = project.proposal?.groups.reduce((n, g) => n + g.quantity, 0) ?? 0
-  const proposal = turbines > 0 ? status('complete', t.n('hintProposalComplete', turbines)) : status('empty', t('hintProposalEmpty'))
+  const open = activeProposal(project)
+  const turbines = turbineCount(open)
+  const proposal = turbines > 0 ? status('complete', t.n('hintProposalComplete', turbines)) : hasMeasures(open) ? status('complete', t('hintProposalCoating')) : status('empty', t('hintProposalEmpty'))
 
   const report = reports.length > 0 ? status('complete', t.n('hintReportComplete', reports.length)) : status('empty', t('hintReportEmpty'))
 

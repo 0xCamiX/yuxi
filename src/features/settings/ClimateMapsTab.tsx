@@ -10,7 +10,7 @@ import { useSession } from '@/stores/session'
 import { ChoiceCards } from './ChoiceCards'
 import { OSM_ATTRIBUTION, OSM_TILE_URL, TILE_PARTS, isTileTemplate } from './state'
 
-const FALLBACK_PROVIDERS: WeatherProviderId[] = ['open_meteo', 'nasa_power']
+const FALLBACK_PROVIDERS: WeatherProviderId[] = ['nasa_power', 'open_meteo']
 
 export function ClimateMapsTab({ settings, change }: { settings: Settings; change: (mutate: (draft: Settings) => void) => void }) {
   const t = useT('settings')
@@ -19,6 +19,10 @@ export function ClimateMapsTab({ settings, change }: { settings: Settings; chang
   const { weather, map } = settings
   const isOsm = map.tileUrlTemplate.trim() === OSM_TILE_URL && map.attribution.trim() === OSM_ATTRIBUTION
   const usesOsm = map.tileUrlTemplate.includes('tile.openstreetmap.org')
+  // What may be used in a paid study: NASA POWER is open data; Open-Meteo needs the key of a commercial plan, also for the altitude lookup.
+  const hasKey = weather.openMeteoApiKey.trim() !== ''
+  const licensedWeather = weather.provider === 'nasa_power' || hasKey
+  const licensedElevation = hasKey
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-climate">
@@ -53,6 +57,12 @@ export function ClimateMapsTab({ settings, change }: { settings: Settings; chang
               </div>
             </div>
           )}
+          <Notice tone={licensedWeather && licensedElevation ? 'success' : 'warning'} title={t('commercialTitle')}>
+            <span className="flex flex-col gap-1" data-testid="settings-commercial">
+              <span>{licensedWeather ? t('commercialWeatherOk', { provider: te.dyn(`provider.${weather.provider}`) }) : t('commercialWeatherNo')}</span>
+              <span>{licensedElevation ? t('commercialElevationOk') : t('commercialElevationNo')}</span>
+            </span>
+          </Notice>
         </div>
       </Section>
 

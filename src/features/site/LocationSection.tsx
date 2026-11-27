@@ -1,16 +1,17 @@
 // Where the building is. Exact coordinates drive the climate download and the
-// air density, so there are four ways to give them: paste, map, city centre
-// or the photos' GPS; the altitude can then be looked up for that point.
+// air density, so there are four ways to give them: the Google Maps link the
+// client shares (or pasted coordinates), the map, a city centre or the photos'
+// GPS; the altitude can then be looked up for that point.
 
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { BuildingIcon, CameraIcon, ChevronDownIcon, MapIcon, MountainIcon } from 'lucide-react'
+import { BuildingIcon, CameraIcon, ChevronDownIcon, ExternalLinkIcon, MapIcon, MountainIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { Field, FieldGrid, Notice, NumberField, Pill, QuantityField, Section, SelectField, Spinner, TextField, Tip } from '@/components/fields'
-import { useT } from '@/i18n'
-import { call } from '@/lib/api'
-import { parseCoordinates } from '@/lib/format'
+import { Field, FieldGrid, IconButton, Notice, NumberField, Pill, QuantityField, Section, SelectField, Spinner, TextField, Tip } from '@/components/fields'
+import { useMessage, useT } from '@/i18n'
+import { call, openMapLink } from '@/lib/api'
+import { isWebLink, parseCoordinates } from '@/lib/format'
 import { attempt, notify } from '@/lib/notify'
 import type { LocationSource, Photo, Shelter, Terrain } from '@/lib/types'
 import { useUnits } from '@/lib/units'
@@ -29,53 +30,76 @@ function median(values: number[]): number {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
 }
 
-/** Accepts "lat, lon" or a Google Maps link; a pasted value that reads as coordinates applies at once. */
-function CoordinatesBox({ onApply }: { onApply: (lat: number, lon: number) => void }) {
+/**
+ * Accepts a Google Maps link or "lat, lon". A pasted value applies at once.
+ * Links that carry their coordinates are read here; the short links of the
+ * Share button carry none, so the core follows them.
+ */
+function CoordinatesBox({ onApply }: { onApply: (lat: number, lon: number, link: string | null) => void }) {
   const t = useT('site')
   const tc = useT('common')
   const f = useUnits()
+  const say = useMessage()
   const [text, setText] = useState('')
-  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [applied, setApplied] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const parsed = useMemo(() => parseCoordinates(text), [text])
+  const link = isWebLink(text)
   const describe = (p: { lat: number; lon: number }) => t('pointText', { lat: f.num(p.lat, 5), lon: f.num(p.lon, 5) })
 
-  const apply = (value: string) => {
-    const point = parseCoordinates(value)
-    if (!point) return setFailed(value.trim() !== '')
-    onApply(point.lat, point.lon)
+  const done = (point: { lat: number; lon: number }, from: string | null) => {
+    onApply(point.lat, point.lon, from)
     setApplied(describe(point))
     setText('')
-    setFailed(false)
+    setError(null)
+  }
+  const apply = async (value: string) => {
+    if (busy) return
+    const from = isWebLink(value) ? value.trim() : null
+    const point = parseCoordinates(value)
+    if (point) return done(point, from)
+    if (!from) return setError(value.trim() === '' ? null : t('pasteError'))
+    setBusy(true)
+    try {
+      done(await call('location_from_link', { url: from }), from)
+    } catch (e) {
+      setError(say(e))
+    } finally {
+      setBusy(false)
+    }
   }
 
-  const hint = parsed ? t('pastePreview', { point: describe(parsed) }) : applied && !text ? t('pasteApplied', { point: applied }) : t('pasteHint')
+  const hint = busy ? t('pasteResolving') : parsed ? t('pastePreview', { point: describe(parsed) }) : link ? t('pasteLinkPreview') : applied && !text ? t('pasteApplied', { point: applied }) : t('pasteHint')
   return (
-    <Field label={t('pasteLabel')} hint={hint} error={failed ? t('pasteError') : undefined}>
+    <Field label={t('pasteLabel')} hint={hint} error={error ?? undefined}>
       <span className="flex gap-2">
         <Input
           value={text}
           placeholder={t('pastePlaceholder')}
           autoComplete="off"
-          aria-invalid={failed || undefined}
+          aria-invalid={!!error || undefined}
+          disabled={busy}
           data-testid="site-coordinates-box"
           onChange={(e) => {
             setText(e.target.value)
-            setFailed(false)
+            setError(null)
           }}
           onPaste={(e) => {
             const pasted = e.clipboardData.getData('text')
-            if (!parseCoordinates(pasted)) return
+            if (!parseCoordinates(pasted) && !isWebLink(pasted)) return
             e.preventDefault()
-            apply(pasted)
+            setText(pasted.trim())
+            void apply(pasted)
           }}
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return
             e.preventDefault()
-            apply(text)
+            void apply(text)
           }}
         />
-        <Button type="button" variant="outline" disabled={!parsed} onClick={() => apply(text)}>
+        <Button type="button" variant="outline" disabled={busy || (!parsed && !link)} onClick={() => void apply(text)} data-testid="site-coordinates-apply">
+          {busy && <Spinner />}
           {tc('apply')}
         </Button>
       </span>
@@ -135,7 +159,23 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
       <div className="flex flex-col gap-4" data-testid="site-location">
         <Notice title={t('whyCoordinatesTitle')}>{t('whyCoordinates')}</Notice>
 
-        <CoordinatesBox onApply={(lat, lon) => setPoint(lat, lon, 'manual')} />
+        <CoordinatesBox
+          onApply={(lat, lon, link) => {
+            setPoint(lat, lon, link ? 'map_link' : 'manual')
+            if (link) change((p) => void (p.location.mapsUrl = link))
+          }}
+        />
+        {location.mapsUrl && (
+          <Field label={t('mapLinkLabel')} hint={t('mapLinkHint')}>
+            <span className="flex items-center gap-1" data-testid="site-map-link">
+              <span className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-2.5 py-1.5 font-mono text-xs text-muted-foreground" title={location.mapsUrl}>
+                {location.mapsUrl}
+              </span>
+              <IconButton icon={ExternalLinkIcon} label={t('mapLinkOpen')} onClick={() => void attempt(() => openMapLink(location.mapsUrl))} />
+              <IconButton icon={XIcon} label={t('mapLinkRemove')} onClick={() => change((p) => void (p.location.mapsUrl = ''))} />
+            </span>
+          </Field>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <Button

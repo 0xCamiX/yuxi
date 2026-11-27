@@ -19,6 +19,14 @@ const viewer = {
   legendFresh: "{value} · fresh",
   legendOrMore: "{value} or more",
   illustrative: "Illustrative animation: slow air is shown sped up so that its path can be seen. Flows and the mean temperature come from the flow-network calculation.",
+  roofAbove: "Above the roof {temp}",
+  roofBelow: "Under the roof {temp}",
+  roofBelowFlux: "Under the roof {temp} · {flux} W/m²",
+  roofAboveMeasured: "Measured above {temp}",
+  roofBelowMeasured: "Measured below {temp}",
+  heatPower: "{power} kW",
+  legendRoof: "The roof takes its colour from its temperature; the arrows are the heat it sends down.",
+  dragHeatHint: "Drag a red box to move that heat source.",
 }
 
 export default viewer

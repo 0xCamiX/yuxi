@@ -61,7 +61,8 @@ fn project_create(ctx: &Ctx, args: CreateArgs) -> AppResult<ProjectBundle> {
         },
         climate: None,
         scenarios: vec![],
-        proposal: None,
+        proposals: vec![],
+        active_proposal_id: None,
         skipped_shots: vec![],
         ai_budget_usd: ctx.repos().settings.settings()?.ai.default_budget_usd,
         created_by: ctx.user()?.name.clone(),
@@ -110,6 +111,7 @@ fn project_save(ctx: &Ctx, args: SaveArgs) -> AppResult<ProjectBundle> {
     project.climate = previous.climate;
     project.created_at = previous.created_at;
     project.created_by = previous.created_by;
+    project.normalize_proposals();
     ctx.core.touch(&mut project)?;
     ctx.core.bundle(&project.id)
 }

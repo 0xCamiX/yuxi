@@ -117,10 +117,10 @@ const settings = {
   weatherTitle: "Weather data",
   weatherHint: "Wind, temperature and solar radiation of each project are downloaded from this source.",
   weatherProvider: "Weather provider",
-  "providerText.open_meteo": "Finer grid. Free only for evaluation: commercial use needs the key of its paid plan.",
-  "providerText.nasa_power": "Free for commercial use, with no key. Coarser grid, so local terrain effects are smoothed out.",
+  "providerText.open_meteo": "Finer grid. Free for evaluation only: commercial use needs the key of a paid plan that includes historical weather.",
+  "providerText.nasa_power": "Open NASA data, free and with no key: it can be used commercially. Coarser grid (about 50 km), so it smooths local terrain; in mountain cities correct the temperature with what is measured on site.",
   openMeteoKey: "Key of Open-Meteo's commercial plan",
-  openMeteoKeyHint: "Optional. Without a key the free endpoint is used, which is allowed for evaluation only.",
+  openMeteoKeyHint: "Optional. Without a key the free endpoint is used, which is only allowed for evaluation. The key must belong to a plan that includes the Historical Weather API (Professional or higher).",
   openMeteoKeyPlaceholder: "No key: free endpoint",
   openMeteoLicensed: "Commercial plan configured",
   openMeteoFree: "Free endpoint, evaluation only",
@@ -164,6 +164,11 @@ const settings = {
   dataFolder: "Data folder",
   dataFolderHint: "Projects, photos, reports and the database live here. Back up this folder to keep a copy of everything.",
   openFolder: "Open folder",
+  commercialTitle: "Commercial use of the data",
+  commercialWeatherOk: "Climate downloads: allowed for commercial use ({provider}).",
+  commercialWeatherNo: "Climate downloads: evaluation only. Add an Open-Meteo key or switch to NASA POWER before using them in a paid study.",
+  commercialElevationOk: "Altitude lookup: covered by the Open-Meteo key.",
+  commercialElevationNo: "Altitude lookup: it always uses Open-Meteo's elevation service and, without a key, its free endpoint (evaluation only). For a paid study without a key, type the altitude of the site by hand.",
 }
 
 export default settings

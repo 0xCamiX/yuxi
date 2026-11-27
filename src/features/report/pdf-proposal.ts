@@ -1,5 +1,6 @@
 // Proposal pages of the client report: the turbines, where they go on the roof,
-// the inlet check, the louvers it adds and the quote in the organization's currency.
+// the inlet check, the louvers it adds, the thermal paint and the quote in the
+// organization's currency.
 
 import { spanAndRidge } from '@/lib/geometry'
 import { CONTENT_WIDTH, INK, MARGIN, MUTED, type Cell } from './pdf-kit'
@@ -44,21 +45,42 @@ export function proposalSection(ctx: ReportContext) {
   const { t, f } = ctx.text
   const w = wording(ctx)
   const proposal = d.proposal
-  if (!proposal || ctx.units === 0) return
+  if (!proposal || (ctx.units === 0 && !proposal.coating)) return
 
   sheet.heading(t('pdfProposalTitle'), 42)
-  sheet.table(
-    [t('pdfColTurbine'), t('pdfColQuantity'), t('pdfColThroat'), t('pdfColNeck'), t('pdfColBase')],
-    proposal.groups.map((g) => [
-      g.curveProvisional ? t('pdfProvisionalCurve', { name: g.name ?? g.modelId }) : (g.name ?? g.modelId),
-      f.num(g.quantity, 0),
-      g.throatCm ? t('pdfCm', { value: f.num(g.throatCm, 0) }) : '-',
-      f.length(g.neckHeightM),
-      g.base ? [g.base.name, g.base.note].filter(Boolean).join('. ') : t('pdfNoBase'),
-    ]),
-    { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
-  )
-  roofPlan(ctx)
+  if (ctx.units > 0) {
+    sheet.table(
+      [t('pdfColTurbine'), t('pdfColQuantity'), t('pdfColThroat'), t('pdfColNeck'), t('pdfColBase')],
+      proposal.groups
+        .filter((g) => g.quantity > 0)
+        .map((g) => [
+          g.curveProvisional ? t('pdfProvisionalCurve', { name: g.name ?? g.modelId }) : (g.name ?? g.modelId),
+          f.num(g.quantity, 0),
+          g.throatCm ? t('pdfCm', { value: f.num(g.throatCm, 0) }) : '-',
+          f.length(g.neckHeightM),
+          g.base ? [g.base.name, g.base.note].filter(Boolean).join('. ') : t('pdfNoBase'),
+        ]),
+      { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
+    )
+    roofPlan(ctx)
+  }
+
+  const coating = proposal.coating
+  if (coating) {
+    sheet.paragraph(t('pdfCoatingTitle'), { size: 9.5, bold: true })
+    const test =
+      coating.surfaceReductionC === null
+        ? '-'
+        : coating.testSite
+          ? t('pdfFieldTestSite', { reduction: f.tempDelta(coating.surfaceReductionC, 0), site: coating.testSite })
+          : t('pdfFieldTest', { reduction: f.tempDelta(coating.surfaceReductionC, 0) })
+    sheet.table(
+      [t('pdfColCoating'), t('pdfColCoatedArea'), t('pdfColCoverage'), t('pdfColFieldTest')],
+      [[coating.name ?? coating.coatingId, f.area(coating.areaM2, 0), w.percent(coating.coverage), test]],
+      { 1: { halign: 'right' }, 2: { halign: 'right' } },
+    )
+    sheet.paragraph(t('pdfCoatingNote'), { size: 8.5, color: MUTED })
+  }
 
   const inlets = proposal.inlets
   if (inlets) {
@@ -81,13 +103,13 @@ export function quoteSection(ctx: ReportContext) {
   const { d, sheet } = ctx
   const { t, f } = ctx.text
   const proposal = d.proposal
-  if (!proposal || ctx.units === 0) return
+  if (!proposal || (ctx.units === 0 && !proposal.coating)) return
   const money = (v: number | null) => (v === null ? t('pdfToBeDefined') : f.money(v, d.currency))
 
   sheet.heading(t('pdfQuoteTitle'))
   const rows: Cell[][] = []
   let total: number | null = 0
-  for (const group of proposal.groups) {
+  for (const group of proposal.groups.filter((g) => g.quantity > 0)) {
     const items: [string, number | null][] = [
       [group.name ?? group.modelId, group.price],
       [group.base?.name ?? t('pdfBase'), group.base?.price ?? null],
@@ -96,6 +118,11 @@ export function quoteSection(ctx: ReportContext) {
       rows.push([name, f.num(group.quantity, 0), money(price), money(price === null ? null : price * group.quantity)])
       total = total === null || price === null ? null : total + price * group.quantity
     }
+  }
+  if (proposal.coating) {
+    const { name, coatingId, areaM2, pricePerM2 } = proposal.coating
+    rows.push([t('pdfQuoteCoating', { name: name ?? coatingId }), f.area(areaM2, 0), money(pricePerM2), money(pricePerM2 === null ? null : pricePerM2 * areaM2)])
+    total = total === null || pricePerM2 === null ? null : total + pricePerM2 * areaM2
   }
   rows.push([
     { content: t('pdfQuoteTotal', { currency: d.currency }), colSpan: 3, styles: { fontStyle: 'bold' } },

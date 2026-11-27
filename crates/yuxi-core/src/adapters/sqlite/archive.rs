@@ -2,7 +2,7 @@
 //! model versions and its last simulation, to move a project between
 //! installations or keep a copy.
 
-use super::{from_json, to_json, SqliteStore};
+use super::{from_json, project_from_json, to_json, SqliteStore};
 use crate::clock::now;
 use crate::domain::building::{BuildingModel, ModelVersion};
 use crate::domain::message::{keys, AppError, AppResult};
@@ -114,7 +114,7 @@ impl ProjectArchive for SqliteStore {
     fn import(&self, src: &Path, replace: bool) -> AppResult<(Project, Manifest)> {
         let mut zip = open_archive(src)?;
         let manifest = read_manifest(&mut zip)?;
-        let project: Project = from_json(&read_text(&mut zip, PROJECT_ENTRY)?)?;
+        let project: Project = project_from_json(&read_text(&mut zip, PROJECT_ENTRY)?)?;
         if !project.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || project.id.is_empty() {
             return Err(AppError::validation(keys::ERROR_ARCHIVE_INVALID_PROJECT_ID));
         }

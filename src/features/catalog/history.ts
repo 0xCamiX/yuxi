@@ -42,10 +42,13 @@ export function useChangeDescriber(): (change: CatalogChange) => ChangeSummary {
       return t('historyCurve', { count: value.length, flow: f.num(Math.max(0, ...flows)) })
     }
     const valueText = (field: string, value: unknown): string => {
-      if (value === null || value === undefined || value === '') return field === 'price' ? tc('toBeDefined') : t('historyEmpty')
+      const price = field === 'price' || field === 'pricePerM2'
+      if (value === null || value === undefined || value === '') return price ? tc('toBeDefined') : t('historyEmpty')
       if (field === 'curve') return curveText(value)
       if (typeof value === 'boolean') return value ? tc('yes') : tc('no')
-      if (typeof value === 'number') return field === 'price' ? f.money(value, currency) : flexNum(f, value)
+      if (typeof value === 'number') return price ? f.money(value, currency) : field === 'surfaceReductionC' ? f.tempDelta(value) : flexNum(f, value)
+      if (field === 'testMaterial' && typeof value === 'string') return te.dyn(`roofMaterial.${value}`)
+      if (field === 'testTone' && typeof value === 'string') return te.dyn(`tone.${value}`)
       if (typeof value === 'string') return t('historyQuoted', { text: value.length > MAX_TEXT ? `${value.slice(0, MAX_TEXT - 2)}…` : value })
       if (Array.isArray(value)) {
         if (value.length === 0) return tc('none')

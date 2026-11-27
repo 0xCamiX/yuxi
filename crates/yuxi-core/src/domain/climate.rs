@@ -12,13 +12,15 @@ use std::collections::BTreeMap;
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum WeatherProviderId {
-    #[default]
     OpenMeteo,
+    /// The default: open data that a paid study may use without a key.
+    #[default]
     NasaPower,
 }
 
 impl WeatherProviderId {
-    pub const ALL: [WeatherProviderId; 2] = [WeatherProviderId::OpenMeteo, WeatherProviderId::NasaPower];
+    /// In the order they are offered, the default first.
+    pub const ALL: [WeatherProviderId; 2] = [WeatherProviderId::NasaPower, WeatherProviderId::OpenMeteo];
 }
 
 /// Where a project's climate came from.

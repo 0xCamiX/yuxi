@@ -13,6 +13,7 @@ use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::photo::{review_guide, Photo, ShotStatus};
 use crate::domain::project::{Project, ReportRecord};
 use crate::domain::settings::{Locale, Preferences, Settings, User};
+use crate::engine::network::ENGINE_VERSION;
 use crate::ports::repository::Repositories;
 use crate::ports::secrets::{credential_name, SecretStore};
 use crate::ports::ProviderFactory;
@@ -200,7 +201,8 @@ impl Core {
             guide: review_guide(&photos, &project.skipped_shots),
             photos: photos.iter().map(|p| p.view()).collect(),
             model,
-            simulation: repos.projects.simulation(id)?,
+            // Results of another engine version lack what this one reports: the UI simulates again.
+            simulation: repos.projects.simulation(id)?.filter(|s| s.get("engineVersion").and_then(Value::as_str) == Some(ENGINE_VERSION)),
             spent_usd: repos.usage.project_spend(id)?,
             reports: repos.projects.reports(id)?,
             job: self.jobs().get(id).cloned(),

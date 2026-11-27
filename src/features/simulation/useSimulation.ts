@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { call } from '@/lib/api'
+import { activeProposal } from '@/lib/proposals'
 import type { Finding, ProjectBundle, SimResult, Simulation } from '@/lib/types'
 import { useBundle, useProject } from '@/stores/project'
 
@@ -12,8 +13,9 @@ export type Variant = 'current' | 'proposed'
 
 /** Changes only when a saved input of the engine changes (not on every `updatedAt` bump). */
 export function simulationSignature(bundle: ProjectBundle): string {
-  const { scenarios, parameters, proposal, location } = bundle.project
-  return `${bundle.model?.version.version ?? 0}|${JSON.stringify([scenarios, parameters, proposal, location.altitudeM, location.terrain, location.shelter])}`
+  const { scenarios, parameters, location } = bundle.project
+  // Only the proposal that is open reaches the engine: editing another one does not simulate again.
+  return `${bundle.model?.version.version ?? 0}|${JSON.stringify([scenarios, parameters, activeProposal(bundle.project), location.altitudeM, location.terrain, location.shelter])}`
 }
 
 /** Findings that make the core refuse to simulate. */

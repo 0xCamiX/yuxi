@@ -2,6 +2,7 @@
 
 pub mod ai;
 pub mod elevation;
+pub mod links;
 pub mod repository;
 pub mod secrets;
 pub mod weather;
@@ -16,4 +17,6 @@ pub trait ProviderFactory: Send + Sync {
     fn ai(&self, settings: &AiSettings, credential: &str) -> AppResult<Box<dyn ai::AiGateway>>;
     fn weather(&self, settings: &WeatherSettings) -> Box<dyn weather::WeatherProvider>;
     fn elevation(&self, settings: &WeatherSettings) -> Box<dyn elevation::ElevationProvider>;
+    /// Opens the map links clients share to locate the site.
+    fn links(&self) -> Box<dyn links::LinkResolver>;
 }

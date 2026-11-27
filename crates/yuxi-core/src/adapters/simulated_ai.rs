@@ -99,6 +99,10 @@ impl ProviderFactory for SimulatedProviders {
     fn elevation(&self, settings: &WeatherSettings) -> Box<dyn ElevationProvider> {
         crate::adapters::elevation_provider(settings)
     }
+
+    fn links(&self) -> Box<dyn crate::ports::links::LinkResolver> {
+        Box::new(crate::adapters::http_links::HttpLinks)
+    }
 }
 
 #[cfg(test)]

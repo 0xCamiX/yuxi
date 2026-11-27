@@ -1,12 +1,14 @@
-// Heat sources and the ventilation the building already has. Both change the
-// result as much as the geometry does: heat drives the stack effect, and what
-// is installed counts before anything new is proposed.
+// Heat and the ventilation the building already has. Both change the result
+// as much as the geometry does: heat drives the stack effect, and what is
+// installed counts before anything new is proposed. Heat comes from the roof
+// under the sun and from the sources inside, each a red box that can be moved.
 
+import { useState } from 'react'
 import { cn } from 'cn'
 import { ChevronDownIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Field, FieldGrid, IconButton, NumberField, QuantityField, Section, SelectField, TextField } from '@/components/fields'
+import { Field, FieldGrid, IconButton, NumberField, QuantityField, Section, SelectField, TextField, type Option } from '@/components/fields'
 import { useT } from '@/i18n'
 import type { ExistingVentilation, HeatSource } from '@/lib/types'
 import { useUnits } from '@/lib/units'
@@ -17,27 +19,53 @@ import { ElementFindings, ITEM_CARD, type TabProps } from './shared'
 
 const SELECTED = 'border-primary ring-2 ring-primary/20'
 
+/** How the heat of a source is known: by its nameplate power, or by the temperature measured on it. */
+type HeatMode = 'power' | 'temperature'
+const DEFAULT_BOX_M = 1
+
 export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps & { selection: string | null; onSelect: (id: string) => void }) {
   const t = useT('model')
   const te = useT('enums')
   const f = useUnits()
   const options = useEnumOptions()
   const typicalLoads = useSession((s) => s.lists?.typicalLoads) ?? []
+  // A source with neither value yet keeps the mode the advisor picked for it.
+  const [modes, setModes] = useState<Record<string, HeatMode>>({})
+  const modeOf = (source: HeatSource): HeatMode => (source.powerKw !== null ? 'power' : source.surfaceTempC !== null ? 'temperature' : (modes[source.id] ?? 'power'))
+  const modeOptions: Option<HeatMode>[] = [
+    { value: 'power', label: t('heatModePower') },
+    { value: 'temperature', label: t('heatModeTemperature') },
+  ]
+  const setMode = (id: string, mode: HeatMode) => {
+    setModes((current) => ({ ...current, [id]: mode }))
+    // Only one of the two is kept: the core prefers the power when both are set.
+    updateSource(id, (h) => (mode === 'power' ? (h.surfaceTempC = null) : (h.powerKw = null)), true)
+  }
 
-  const updateSource = (id: string, mutate: (h: HeatSource) => void) =>
+  const updateSource = (id: string, mutate: (h: HeatSource) => void, atomic = false) =>
     edit((m) => {
       const h = m.heatSources.find((x) => x.id === id)
       if (h) mutate(h)
-    })
+    }, { atomic })
   const updateVent = (id: string, mutate: (v: ExistingVentilation) => void, atomic = false) =>
     edit((m) => {
       const v = m.existingVentilation.find((x) => x.id === id)
       if (v) mutate(v)
     }, { atomic })
 
-  const addSource = (description: string, powerKw: number | null) => {
+  const addSource = (description: string, powerKw: number | null, mode: HeatMode = 'power') => {
     const id = nextId(model.heatSources, 'H')
-    edit((m) => void m.heatSources.push({ id, description, powerKw, xM: m.envelope.lengthM / 2, yM: m.envelope.widthM / 2, confidence: 1, photos: [], origin: 'advisor' }), { atomic: true })
+    setModes((current) => ({ ...current, [id]: mode }))
+    edit(
+      (m) =>
+        void m.heatSources.push({
+          id, description, powerKw, surfaceTempC: null,
+          xM: m.envelope.lengthM / 2, yM: m.envelope.widthM / 2, zM: 0,
+          lengthM: DEFAULT_BOX_M, widthM: DEFAULT_BOX_M, heightM: DEFAULT_BOX_M,
+          confidence: 1, photos: [], origin: 'advisor',
+        }),
+      { atomic: true },
+    )
     onSelect(id)
   }
   const addVent = () => {
@@ -48,6 +76,21 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
 
   return (
     <>
+      <Section title={t('roofHeat')} description={t('roofHeatText')}>
+        <div className="flex flex-col gap-3" data-testid="heat-roof">
+          <ElementFindings findings={findings} elements={['roof']} />
+          <FieldGrid>
+            <Field label={t('roofMeasuredAbove')} hint={t('roofMeasuredAboveHint')}>
+              <QuantityField quantity="temp" optional value={model.roof.measuredSurfaceTempC} min={-20} max={120} decimals={1} placeholder={t('missingPlaceholder')} onChange={(v) => edit((m) => (m.roof.measuredSurfaceTempC = v))} />
+            </Field>
+            <Field label={t('roofMeasuredBelow')} hint={t('roofMeasuredBelowHint')}>
+              <QuantityField quantity="temp" optional value={model.roof.measuredUndersideTempC} min={-20} max={120} decimals={1} placeholder={t('missingPlaceholder')} onChange={(v) => edit((m) => (m.roof.measuredUndersideTempC = v))} />
+            </Field>
+          </FieldGrid>
+          <p className="text-xs leading-snug text-muted-foreground">{t('roofHeatNote')}</p>
+        </div>
+      </Section>
+
       <Section
         title={t('heatSources')}
         description={t('heatSourcesText')}
@@ -61,6 +104,7 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-72">
+              <DropdownMenuItem onSelect={() => addSource('', null, 'temperature')} data-testid="heat-add-temperature">{t('heatByTemperature')}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => addSource('', null)}>{t('heatBlank')}</DropdownMenuItem>
               {typicalLoads.length > 0 && <DropdownMenuSeparator />}
               {typicalLoads.map((load) => (
@@ -82,19 +126,52 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
                 <IconButton icon={Trash2Icon} label={t('removeHeat')} className="text-destructive hover:text-destructive" onClick={() => edit((m) => void (m.heatSources = m.heatSources.filter((h) => h.id !== source.id)), { atomic: true })} />
               </div>
               <ElementFindings findings={findings} elements={[source.id]} />
-              <FieldGrid columns={3}>
-                <Field label={t('heatToAir')}>
-                  <NumberField optional value={source.powerKw} min={0} max={5000} unit={UNIT.power} placeholder={t('missingPlaceholder')} onChange={(v) => updateSource(source.id, (h) => (h.powerKw = v))} />
+              <FieldGrid>
+                <Field label={t('heatKnownBy')}>
+                  <SelectField value={modeOf(source)} options={modeOptions} onChange={(mode) => setMode(source.id, mode)} />
                 </Field>
-                <Field label={t('positionX')}>
-                  <QuantityField quantity="length" optional value={source.xM} min={0} max={model.envelope.lengthM} onChange={(v) => updateSource(source.id, (h) => (h.xM = v))} />
-                </Field>
-                <Field label={t('positionY')}>
-                  <QuantityField quantity="length" optional value={source.yM} min={0} max={model.envelope.widthM} onChange={(v) => updateSource(source.id, (h) => (h.yM = v))} />
-                </Field>
+                {modeOf(source) === 'power' ? (
+                  <Field label={t('heatToAir')}>
+                    <NumberField optional value={source.powerKw} min={0} max={5000} unit={UNIT.power} placeholder={t('missingPlaceholder')} onChange={(v) => updateSource(source.id, (h) => (h.powerKw = v))} />
+                  </Field>
+                ) : (
+                  <Field label={t('heatSurfaceTemp')}>
+                    <QuantityField quantity="temp" optional value={source.surfaceTempC} min={-30} max={1200} decimals={1} placeholder={t('missingPlaceholder')} onChange={(v) => updateSource(source.id, (h) => (h.surfaceTempC = v))} />
+                  </Field>
+                )}
               </FieldGrid>
+              {modeOf(source) === 'temperature' && <p className="text-xs leading-snug text-muted-foreground">{t('heatSurfaceTempHint')}</p>}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">{t('heatSize')}</span>
+                <FieldGrid columns={3}>
+                  <Field label={t('heatLength')}>
+                    <QuantityField quantity="length" value={source.lengthM} min={0.1} max={model.envelope.lengthM} onChange={(v) => v !== null && updateSource(source.id, (h) => (h.lengthM = v))} />
+                  </Field>
+                  <Field label={t('heatWidth')}>
+                    <QuantityField quantity="length" value={source.widthM} min={0.1} max={model.envelope.widthM} onChange={(v) => v !== null && updateSource(source.id, (h) => (h.widthM = v))} />
+                  </Field>
+                  <Field label={t('heatHeight')}>
+                    <QuantityField quantity="length" value={source.heightM} min={0.1} max={60} onChange={(v) => v !== null && updateSource(source.id, (h) => (h.heightM = v))} />
+                  </Field>
+                </FieldGrid>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">{t('heatPosition')}</span>
+                <FieldGrid columns={3}>
+                  <Field label={t('positionX')}>
+                    <QuantityField quantity="length" optional value={source.xM} min={0} max={model.envelope.lengthM} onChange={(v) => updateSource(source.id, (h) => (h.xM = v))} />
+                  </Field>
+                  <Field label={t('positionY')}>
+                    <QuantityField quantity="length" optional value={source.yM} min={0} max={model.envelope.widthM} onChange={(v) => updateSource(source.id, (h) => (h.yM = v))} />
+                  </Field>
+                  <Field label={t('heatBase')}>
+                    <QuantityField quantity="length" value={source.zM} min={0} max={60} onChange={(v) => updateSource(source.id, (h) => (h.zM = v ?? 0))} />
+                  </Field>
+                </FieldGrid>
+              </div>
             </div>
           ))}
+          {model.heatSources.length > 0 && <p className="text-xs leading-snug text-muted-foreground">{t('heatDragHint')}</p>}
           {typicalLoads.length > 0 && <p className="text-xs leading-snug text-muted-foreground">{t('typicalLoadsHint')}</p>}
         </div>
       </Section>

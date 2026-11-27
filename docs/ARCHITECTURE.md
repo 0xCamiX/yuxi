@@ -1,6 +1,6 @@
 # Yuxi architecture
 
-Yuxi is a desktop app (Tauri 2) that models a building from site photos and measurements, simulates its natural ventilation with and without wind turbine ventilators, recommends a turbine layout and produces a client report.
+Yuxi is a desktop app (Tauri 2) that models a building from site photos and measurements, simulates its natural ventilation and its heat with and without what the company sells (wind turbine ventilators and thermal roof paint), recommends a turbine layout, keeps several proposals per project and produces a client report.
 
 Code, identifiers, comments and developer docs are in English. The UI ships in English and Spanish. Business documents for the Colombian customer (`docs/REVISION_DISENO.md`, the original design document) stay in Spanish.
 
@@ -17,16 +17,17 @@ Code, identifiers, comments and developer docs are in English. The UI ships in E
 ```
 src/
   domain/          Pure types and rules. No I/O, no clock, no globals.
-    building.rs      BuildingModel, geometry, validation -> Vec<Finding>
-    project.rs       Project, Scenario, Proposal, Parameters
-    catalog.rs       TurbineModel (curve, suction), TurbineBase, ACH ranges, material properties
+    building.rs      BuildingModel, geometry, heat sources (movable boxes), validation -> Vec<Finding>
+    project.rs       Project, Scenario, Proposal (several per project: drafts and one final), Parameters
+    catalog.rs       TurbineModel (curve, suction), TurbineBase, RoofCoating (thermal paint), ACH ranges, material properties
     climate.rs       Climate, monthly summaries, scenario generation
     photo.rs         Photo, quality, capture guide
     message.rs       Message { key, params }, AppError
     settings.rs      Settings, Branding, Preferences, User, Role
   engine/          Numerical code. Depends only on domain.
-    physics.rs       Air density, wind profile, pressure coefficients
+    physics.rs       Air density, wind profile, pressure coefficients, heat of a hot surface
     network.rs       Level 1: flow network, mass and energy balance
+    roof.rs          The roof as a heat source: its two faces, coatings, calibration to a measured temperature
     flow_field.rs    Level 2 (simplified): potential flow + temperature transport on voxels
     recommend.rs     Quantity search, inlet check, louver placement
     layout/          Strategy pattern: one LayoutStrategy impl per file (ridge, uniform, heat_sources, away_from_inlets)
@@ -35,6 +36,7 @@ src/
     ai.rs            AiGateway: send a vision request, test a credential
     weather.rs       WeatherProvider: hourly series for a coordinate and year
     elevation.rs     ElevationProvider
+    links.rs         LinkResolver: follows a shared map link
     secrets.rs       SecretStore
     repository.rs    ProjectRepository, PhotoRepository, ModelRepository, CatalogRepository, UsageRepository, UserRepository, SettingsRepository
   adapters/        Implementations of the ports.
@@ -42,12 +44,14 @@ src/
     simulated_ai.rs  Recorded responses (feature `simulated-ai`), for tests and the dev bridge
     open_meteo.rs    WeatherProvider + ElevationProvider
     nasa_power.rs    WeatherProvider (free for commercial use, coarser grid)
+    http_links.rs    LinkResolver over HTTP (Google Maps short links)
     keychain.rs      SecretStore over the OS keychain; in-memory variant for tests
     sqlite/          Repositories over rusqlite, schema migrations, project archive (.yuxi)
   services/        Use cases that orchestrate domain, engine and ports.
     reconstruction.rs  Photo analysis + fusion, cost estimate, job progress
     photo_import.rs    Decode, orient, resize, quality check
-    simulation.rs      Run scenarios, build report data
+    simulation.rs      Run scenarios with a proposal's measures, compare proposals, build report data
+    map_link.rs        Read the site's coordinates out of a Google Maps link
     seeding.rs         First-run catalog, admin user, sample project (localized)
   app/
     core.rs          Core: holds repositories, providers, session, jobs. `Core::dispatch(name, args)`
@@ -146,6 +150,9 @@ src/
 | escenario de diseño | design scenario | |
 | propuesta | proposal | |
 | fibrocemento, zinc, termoacústica, barro, losa | fiber_cement, metal, insulated_panel, clay_tile, concrete_slab | |
+| pintura térmica | roof coating (thermal paint) | `RoofCoating` in the catalog, `Proposal.roof_coating` |
+| propuesta final, borrador | final proposal, draft | `ProposalStatus`; one final per project at most |
+| fuente / sección de calor (cubo rojo) | heat source | a movable box with a power or a measured temperature |
 
 ## Core notes
 
@@ -159,5 +166,9 @@ Where the core ended up different from the layout above, and why:
 - `ports/repository.rs` also declares `ProjectArchive` (the `.yuxi` export/import) and the `Repositories` bundle `adapters::sqlite::open` returns. Simulations and reports are part of `ProjectRepository`; measurements, of `CatalogRepository`.
 - `adapters/sqlite/` is one `SqliteStore` implementing every repository trait, one file per trait. Database `yuxi-v2.db`, project files under `projects/<id>/`. Schema changes are a list of migrations applied by `PRAGMA user_version`.
 - `services/reconstruction.rs` owns the prompts and JSON schemas (`PROMPT_VERSION`); `adapters/anthropic.rs` only transports the request (BYOK or managed).
+- **Several proposals.** `Project.proposals` holds every option; `active_proposal_id` names the one open in the editor, which is the one `simulate`, `flow_field` and `report_data` use. `Project::from_stored` reads the documents written when a project had a single `proposal`. `services::simulation::compare` simulates all of them side by side (`proposals_compare`).
+- **Heat from measurements.** A heat source without a power but with a measured surface temperature releases what `physics::surface_heat_w` gives for its box (convection plus radiation), found together with the indoor temperature. A temperature measured on top of the roof makes `engine::roof::calibrate` look for the solar absorptance that reproduces it in the design scenario; every run of the project then uses that absorptance instead of the one of the roof's tone.
+- **Thermal paint.** A `RoofCoating` is entered by the surface-temperature drop of its field test (roofing, tone and sun of the test). `engine::roof::coating_absorptance` turns that into the absorptance of the painted roof, so its effect on another roof follows that roof's own tone, sun and wind. Every `SimResult` reports the roof as a heat source (`roof`: outer face, inner face, heat sent down).
+- A stored simulation of another `ENGINE_VERSION` is not returned in the bundle: the UI simulates again.
 - The English message catalog is compiled into the core (`include_str!` of `src/i18n/messages/en.json`) to render the fallback text of errors, so it cannot drift from what the UI shows.
 - First run: the first `app_info { locale }` seeds an empty installation (admin, catalog) in that language. No other command seeds, so until then there is no user to sign in as.

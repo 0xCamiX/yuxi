@@ -227,7 +227,7 @@ pub struct WeatherSettings {
 
 impl Default for WeatherSettings {
     fn default() -> Self {
-        WeatherSettings { provider: WeatherProviderId::OpenMeteo, open_meteo_api_key: String::new() }
+        WeatherSettings { provider: WeatherProviderId::default(), open_meteo_api_key: String::new() }
     }
 }
 
@@ -311,7 +311,7 @@ mod tests {
         assert_eq!(v["ai"]["photoResolution"], "high");
         assert_eq!(v["ai"]["defaultBudgetUsd"], 5.0);
         assert_eq!(v["ai"]["managedBaseUrl"], "");
-        assert_eq!(v["weather"]["provider"], "open_meteo");
+        assert_eq!(v["weather"]["provider"], "nasa_power");
         assert_eq!(v["weather"]["openMeteoApiKey"], "");
         assert!(v["map"]["tileUrlTemplate"].as_str().unwrap().contains("{z}"));
         assert!(v["branding"]["logo"].is_null());

@@ -3,16 +3,17 @@
 use super::{IdArgs, NoArgs};
 use crate::app::core::{new_id, Ctx};
 use crate::app::registry::{MinRole, Registry};
-use crate::domain::catalog::{Catalog, CatalogChange, Measurement, ModelCalibration, TurbineBase, TurbineModel};
+use crate::domain::catalog::{Catalog, CatalogChange, Measurement, ModelCalibration, RoofCoating, TurbineBase, TurbineModel};
 use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::settings::Role;
-use crate::engine::calibration;
+use crate::engine::{calibration, roof};
 use serde::{Deserialize, Serialize};
 
 pub fn register(r: &mut Registry) {
     r.register("catalog_get", MinRole::Advisor, catalog_get);
     r.register("turbine_save", MinRole::Engineer, turbine_save);
     r.register("base_save", MinRole::Admin, base_save);
+    r.register("coating_save", MinRole::Admin, coating_save);
     r.register("measurements_list", MinRole::Advisor, measurements_list);
     r.register("measurement_save", MinRole::Engineer, measurement_save);
     r.register("measurement_delete", MinRole::Engineer, measurement_delete);
@@ -23,14 +24,54 @@ pub fn register(r: &mut Registry) {
 /// clamps to the same range so both stay equal.
 const FACTOR_RANGE: (f64, f64) = (0.2, 3.0);
 
+/// Ranges a coating's field test must stay in.
+const COATING_REDUCTION_RANGE: (f64, f64) = (1.0, 60.0);
+const COATING_TEST_SOLAR_RANGE: (f64, f64) = (300.0, 1200.0);
+
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct CatalogWithHistory {
     catalog: Catalog,
     history: Vec<CatalogChange>,
+    /// Share of the sun each coating leaves the roof absorbing, by coating id:
+    /// what the engine makes of its field test.
+    coating_absorptance: std::collections::BTreeMap<String, f64>,
 }
 
 fn catalog_get(ctx: &Ctx, _args: NoArgs) -> AppResult<CatalogWithHistory> {
-    Ok(CatalogWithHistory { catalog: ctx.repos().catalog.catalog()?, history: ctx.repos().catalog.history(60)? })
+    let catalog = ctx.repos().catalog.catalog()?;
+    let coating_absorptance = catalog.coatings.iter().map(|c| (c.id.clone(), roof::coating_absorptance(c))).collect();
+    Ok(CatalogWithHistory { catalog, history: ctx.repos().catalog.history(60)?, coating_absorptance })
+}
+
+#[derive(Deserialize)]
+struct CoatingArgs {
+    coating: RoofCoating,
+}
+
+#[derive(Serialize)]
+struct SavedCoating {
+    coating: RoofCoating,
+    absorptance: f64,
+}
+
+fn coating_save(ctx: &Ctx, args: CoatingArgs) -> AppResult<SavedCoating> {
+    let mut c = args.coating;
+    if c.id.is_empty() {
+        c.id = format!("coating-{}", &new_id()[..8]);
+    }
+    c.name = c.name.trim().to_string();
+    if c.name.is_empty() {
+        return Err(AppError::validation(keys::ERROR_COATING_NAME_MISSING));
+    }
+    if !(COATING_REDUCTION_RANGE.0..=COATING_REDUCTION_RANGE.1).contains(&c.surface_reduction_c) {
+        return Err(AppError::validation(keys::ERROR_COATING_REDUCTION_OUT_OF_RANGE).with("min", COATING_REDUCTION_RANGE.0).with("max", COATING_REDUCTION_RANGE.1));
+    }
+    if !(COATING_TEST_SOLAR_RANGE.0..=COATING_TEST_SOLAR_RANGE.1).contains(&c.test_solar_wm2) {
+        return Err(AppError::validation(keys::ERROR_COATING_TEST_SOLAR_OUT_OF_RANGE).with("min", COATING_TEST_SOLAR_RANGE.0).with("max", COATING_TEST_SOLAR_RANGE.1));
+    }
+    ctx.repos().catalog.save_coating(&c, &ctx.user()?.name)?;
+    Ok(SavedCoating { absorptance: roof::coating_absorptance(&c), coating: c })
 }
 
 #[derive(Deserialize)]

@@ -209,6 +209,15 @@ pub struct Roof {
     pub insulated: bool,
     #[serde(default)]
     pub ceiling: Ceiling,
+    /// Temperature measured on the outer face of the roof under the sun (°C).
+    /// With it the engine no longer guesses how much sun the roof takes from
+    /// its tone: it calibrates the absorption to reproduce the measurement.
+    #[serde(default)]
+    pub measured_surface_temp_c: Option<f64>,
+    /// Temperature measured right under the roof at its highest part (°C).
+    /// It is not an input of the engine: it is shown next to the simulated one.
+    #[serde(default)]
+    pub measured_underside_temp_c: Option<f64>,
     #[serde(default = "one")]
     pub confidence: f64,
 }
@@ -289,6 +298,9 @@ pub struct Opening {
     pub pending_fields: Vec<PendingField>,
 }
 
+/// A source of heat inside the building, drawn as a box that can be moved:
+/// a machine, an oven, a hot zone. Its heat comes from the nameplate power or,
+/// when that is unknown, from the temperature measured on its surface.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HeatSource {
@@ -296,16 +308,66 @@ pub struct HeatSource {
     pub description: String,
     /// Heat the source releases to the air, in kW. `None` until confirmed.
     pub power_kw: Option<f64>,
+    /// Mean temperature measured on the surface of the source (°C). Used when
+    /// there is no power: the engine derives the heat from it and from the
+    /// size of the box.
+    #[serde(default)]
+    pub surface_temp_c: Option<f64>,
+    /// Plan position of the centre of the box.
     #[serde(default)]
     pub x_m: Option<f64>,
     #[serde(default)]
     pub y_m: Option<f64>,
+    /// Height of the base of the box above the floor.
+    #[serde(default)]
+    pub z_m: f64,
+    /// Size of the box along the building's length (x), its width (y) and upwards.
+    #[serde(default = "one")]
+    pub length_m: f64,
+    #[serde(default = "one")]
+    pub width_m: f64,
+    #[serde(default = "one")]
+    pub height_m: f64,
     #[serde(default = "one")]
     pub confidence: f64,
     #[serde(default)]
     pub photos: Vec<String>,
     #[serde(default = "origin_advisor")]
     pub origin: DataOrigin,
+}
+
+impl HeatSource {
+    /// A 1 m box with no position, as the AI or a quick entry leaves it.
+    pub fn new(id: &str, description: &str, power_kw: Option<f64>) -> Self {
+        HeatSource {
+            id: id.into(),
+            description: description.into(),
+            power_kw,
+            surface_temp_c: None,
+            x_m: None,
+            y_m: None,
+            z_m: 0.0,
+            length_m: 1.0,
+            width_m: 1.0,
+            height_m: 1.0,
+            confidence: 1.0,
+            photos: vec![],
+            origin: DataOrigin::Advisor,
+        }
+    }
+
+    /// Surface that gives heat to the air: the top and the four sides, plus
+    /// the bottom when the box does not rest on the floor.
+    pub fn exposed_area_m2(&self) -> f64 {
+        let (l, w, h) = (self.length_m.max(0.0), self.width_m.max(0.0), self.height_m.max(0.0));
+        let faces = if self.z_m > 0.05 { 2.0 } else { 1.0 };
+        faces * l * w + 2.0 * h * (l + w)
+    }
+
+    /// Whether the heat is derived from the measured surface temperature.
+    pub fn by_temperature(&self) -> bool {
+        self.power_kw.is_none() && self.surface_temp_c.is_some()
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -454,6 +516,8 @@ impl BuildingModel {
                 tone: ColorTone::Medium,
                 insulated: false,
                 ceiling: Ceiling::default(),
+                measured_surface_temp_c: None,
+                measured_underside_temp_c: None,
                 confidence: 1.0,
             },
             walls: Walls::default(),
@@ -697,14 +761,22 @@ impl BuildingModel {
 
         for h in &self.heat_sources {
             match h.power_kw {
-                None => f.push(Finding::warning(&h.id, Message::new(keys::FINDING_HEAT_SOURCE_POWER_MISSING).with("description", h.description.as_str()))),
+                None if h.surface_temp_c.is_none() => f.push(Finding::warning(&h.id, Message::new(keys::FINDING_HEAT_SOURCE_POWER_MISSING).with("description", h.description.as_str()))),
                 Some(p) if p < 0.0 => f.push(Finding::error(&h.id, Message::new(keys::FINDING_HEAT_SOURCE_POWER_NEGATIVE))),
                 _ => {}
+            }
+            if !(h.length_m > 0.0 && h.width_m > 0.0 && h.height_m > 0.0) || h.z_m < 0.0 {
+                f.push(Finding::error(&h.id, Message::new(keys::FINDING_HEAT_SOURCE_SIZE_NOT_POSITIVE)));
             }
             if let (Some(x), Some(y)) = (h.x_m, h.y_m) {
                 if x < 0.0 || x > e.length_m || y < 0.0 || y > e.width_m {
                     f.push(Finding::warning(&h.id, Message::new(keys::FINDING_HEAT_SOURCE_OUTSIDE_PLAN)));
                 }
+            }
+        }
+        if let Some(t) = self.roof.measured_surface_temp_c {
+            if !(-20.0..=120.0).contains(&t) {
+                f.push(Finding::error("roof", Message::new(keys::FINDING_ROOF_MEASURED_TEMP_OUT_OF_RANGE).with("min", -20.0).with("max", 120.0)));
             }
         }
         for v in &self.existing_ventilation {
@@ -808,6 +880,34 @@ pub(crate) mod tests {
         m.openings[1].height_m = 1.0;
         m.walls.c.party_wall = true;
         assert!(m.validate().iter().any(|f| f.message.key == keys::FINDING_OPENING_ON_PARTY_WALL && f.message.params["wall"] == "C"));
+    }
+
+    #[test]
+    fn heat_sources_are_boxes_with_power_or_a_measured_temperature() {
+        let mut m = sample_warehouse();
+        let mut oven = HeatSource::new("H1", "Oven", None);
+        // On the floor: the top and the four sides. Raised, the bottom too.
+        assert!((oven.exposed_area_m2() - 5.0).abs() < 1e-12);
+        oven.z_m = 1.0;
+        assert!((oven.exposed_area_m2() - 6.0).abs() < 1e-12);
+        m.heat_sources = vec![oven];
+        assert!(m.validate().iter().any(|f| f.message.key == keys::FINDING_HEAT_SOURCE_POWER_MISSING));
+        // A measured temperature is enough: the engine derives the heat.
+        m.heat_sources[0].surface_temp_c = Some(90.0);
+        assert!(m.heat_sources[0].by_temperature());
+        assert!(!m.validate().iter().any(|f| f.message.key == keys::FINDING_HEAT_SOURCE_POWER_MISSING));
+        m.heat_sources[0].height_m = 0.0;
+        assert!(m.validate().iter().any(|f| f.message.key == keys::FINDING_HEAT_SOURCE_SIZE_NOT_POSITIVE && f.is_error()));
+        m.heat_sources[0].height_m = 1.0;
+        m.roof.measured_surface_temp_c = Some(400.0);
+        assert!(m.validate().iter().any(|f| f.message.key == keys::FINDING_ROOF_MEASURED_TEMP_OUT_OF_RANGE));
+        // Models saved before the boxes existed read with a 1 m cube on the floor.
+        let old: HeatSource = serde_json::from_value(serde_json::json!({ "id": "H1", "description": "Oven", "powerKw": 5.0 })).unwrap();
+        assert_eq!((old.length_m, old.width_m, old.height_m, old.z_m, old.surface_temp_c), (1.0, 1.0, 1.0, 0.0, None));
+        let v = serde_json::to_value(&m).unwrap();
+        assert_eq!(v["heatSources"][0]["surfaceTempC"], 90.0);
+        assert_eq!(v["heatSources"][0]["zM"], 1.0);
+        assert!(v["roof"]["measuredUndersideTempC"].is_null());
     }
 
     #[test]

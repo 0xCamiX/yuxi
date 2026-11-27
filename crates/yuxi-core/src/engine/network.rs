@@ -16,6 +16,7 @@
 //!   at the bottom and out at the top when there is only stack effect.
 
 use super::physics::{self, AIR_CP, AIR_R, GRAVITY};
+use super::roof::RoofThermal;
 use crate::domain::building::{BuildingModel, CeilingConnection, ExistingVentKind, Opening, OpeningKind, RidgeAxis, WallId};
 use crate::domain::catalog::{self, Catalog, CurvePoint, TurbineModel};
 use crate::domain::message::{self, keys, Message};
@@ -24,7 +25,7 @@ use crate::domain::settings::Locale;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const ENGINE_VERSION: &str = "1.0.0";
+pub const ENGINE_VERSION: &str = "1.1.0";
 
 /// Discharge coefficient of windows, doors and gates.
 pub const OPENING_CD: f64 = 0.65;
@@ -75,6 +76,9 @@ pub struct SimInput<'a> {
     pub turbines: &'a [InstalledTurbine],
     /// Air inlets the proposal adds.
     pub extra_louvers: &'a [Opening],
+    /// Share of the sun the roof absorbs: calibrated to a measurement or
+    /// lowered by a coating. `None` takes it from the tone of the roofing.
+    pub roof_absorptance: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,6 +137,17 @@ pub struct Assumptions {
     pub spin_fraction: BTreeMap<String, f64>,
 }
 
+/// Heat one source of the model releases in a scenario.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatSourceResult {
+    pub id: String,
+    /// With everything running; the balance scales it by the occupancy.
+    pub power_kw: f64,
+    /// Derived from the temperature measured on its surface, not from a nameplate.
+    pub from_temperature: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SimResult {
@@ -149,6 +164,12 @@ pub struct SimResult {
     pub indoor_pressure_pa: f64,
     pub solar_gain_kw: f64,
     pub internal_gain_kw: f64,
+    /// The roof as a heat source: its two faces and what it gives to the air.
+    #[serde(default)]
+    pub roof: RoofThermal,
+    /// Heat of each source of the model that counts in the balance.
+    #[serde(default)]
+    pub heat_sources: Vec<HeatSourceResult>,
     pub volume_m3: f64,
     /// Sum of effective areas (Cd·A) of the open wall inlets.
     pub inlet_area_m2: f64,
@@ -547,7 +568,8 @@ pub fn simulate(input: &SimInput) -> SimResult {
     let u_roof = 1.0 / (1.0 / INTERIOR_H + r_roof + 1.0 / h_o);
     let roof_area = m.roof_area();
     let solar = sc.solar_radiation_wm2.max(0.0);
-    let t_sol_air = t_o + catalog::absorptance(m.roof.tone) * solar / h_o;
+    let absorptance = input.roof_absorptance.unwrap_or_else(|| catalog::absorptance(m.roof.tone)).max(0.0);
+    let t_sol_air = t_o + absorptance * solar / h_o;
     let direct_solar = catalog::solar_transmittance(m.roof.material) * solar * m.floor_area();
     assumptions.roof_u_value = u_roof;
     assumptions.exterior_film_coefficient = h_o;
@@ -570,7 +592,12 @@ pub fn simulate(input: &SimInput) -> SimResult {
 
     let occupancy = sc.occupancy.clamp(0.0, 1.0);
     let equipment: f64 = m.heat_sources.iter().filter_map(|f| f.power_kw).map(|p| p.max(0.0) * 1000.0).sum();
-    let internal = occupancy * (input.loads.people as f64 * input.loads.heat_per_person_w.max(0.0) + input.loads.lighting_w_m2.max(0.0) * m.floor_area() + equipment);
+    let known = occupancy * (input.loads.people as f64 * input.loads.heat_per_person_w.max(0.0) + input.loads.lighting_w_m2.max(0.0) * m.floor_area() + equipment);
+    // Sources known by the temperature measured on their surface: their heat
+    // depends on the air around them, so it is found with the indoor temperature.
+    let by_temperature = |air_c: f64| -> Vec<(&str, f64)> {
+        m.heat_sources.iter().filter(|f| f.by_temperature()).map(|f| (f.id.as_str(), physics::surface_heat_w(f.exposed_area_m2(), f.surface_temp_c.unwrap_or(air_c), air_c))).collect()
+    };
 
     // Coupled iteration of pressures and temperatures.
     // It starts from equilibrium with the outside: without heat or wind the result is exactly zero flow.
@@ -584,6 +611,7 @@ pub fn simulate(input: &SimInput) -> SimResult {
 
     for it in 1..=80 {
         iterations = it;
+        let internal = known + occupancy * by_temperature(t[0]).iter().map(|(_, w)| w).sum::<f64>();
         let rho = [rho_of(t[0]), rho_of(t[1])];
         p = solve_pressures(&net, &rho, rho_o, q_dyn, half_width);
         for (i, path) in net.paths.iter().enumerate() {
@@ -715,6 +743,28 @@ pub fn simulate(input: &SimInput) -> SimResult {
         })
         .collect();
     assumptions.indoor_density = rho[0];
+
+    // The roof, seen as the heat source it is.
+    let t_below = t[if net.two_zones { 1 } else { 0 }];
+    let flux = u_roof * (t_sol_air - t_below);
+    let roof = RoofThermal {
+        absorptance,
+        outer_surface_temp_c: t_sol_air - flux / h_o,
+        inner_surface_temp_c: t_below + flux / INTERIOR_H,
+        air_below_temp_c: t_below,
+        heat_flux_wm2: flux,
+        heat_kw: flux * roof_area / 1000.0,
+    };
+    let measured = by_temperature(t[0]);
+    let internal = known + occupancy * measured.iter().map(|(_, w)| w).sum::<f64>();
+    let heat_sources = m
+        .heat_sources
+        .iter()
+        .filter_map(|f| match f.power_kw {
+            Some(p) => Some(HeatSourceResult { id: f.id.clone(), power_kw: p.max(0.0), from_temperature: false }),
+            None => measured.iter().find(|(id, _)| *id == f.id).map(|(_, w)| HeatSourceResult { id: f.id.clone(), power_kw: w / 1000.0, from_temperature: true }),
+        })
+        .collect();
     if !converged {
         notices.push(Message::new(keys::ENGINE_NOT_CONVERGED));
     }
@@ -732,6 +782,8 @@ pub fn simulate(input: &SimInput) -> SimResult {
         indoor_pressure_pa: p[0],
         solar_gain_kw: (ua_roof * (t_sol_air - t_o) + direct_solar) / 1000.0,
         internal_gain_kw: internal / 1000.0,
+        roof,
+        heat_sources,
         volume_m3: volume,
         inlet_area_m2: inlet_area,
         turbine_area_m2: turbine_area,
@@ -762,7 +814,7 @@ pub(crate) mod tests {
 
     fn run(m: &BuildingModel, sc: &Scenario, turbines: &[InstalledTurbine]) -> SimResult {
         let loads = InternalLoads { people: 0, heat_per_person_w: 100.0, lighting_w_m2: 0.0 };
-        simulate(&SimInput { model: m, site: site(), scenario: sc, loads: &loads, turbines, extra_louvers: &[] })
+        simulate(&SimInput { model: m, site: site(), scenario: sc, loads: &loads, turbines, extra_louvers: &[], roof_absorptance: None })
     }
 
     /// A building with a huge inlet at floor level and nothing else.
@@ -775,7 +827,7 @@ pub(crate) mod tests {
     }
 
     fn oven(power_kw: f64) -> HeatSource {
-        HeatSource { id: "H".into(), description: "oven".into(), power_kw: Some(power_kw), x_m: None, y_m: None, confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor }
+        HeatSource::new("H", "oven", Some(power_kw))
     }
 
     fn has(r: &SimResult, key: &str) -> bool {
@@ -884,15 +936,63 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_source_known_by_its_temperature_heats_like_its_power() {
+        // A 1 m box at 90 °C releases about 4 kW; the building warms as with that power.
+        let mut m = box_with_free_inlet();
+        let mut hot = HeatSource::new("H", "oven", None);
+        hot.surface_temp_c = Some(90.0);
+        m.heat_sources = vec![hot];
+        let turbines = install("turbine-31", 2);
+        let sc = test_scenario(0.0, 25.0, 0.0);
+        let by_temperature = run(&m, &sc, &turbines);
+        let source = &by_temperature.heat_sources[0];
+        assert!(source.from_temperature && source.power_kw > 3.0 && source.power_kw < 4.6, "{source:?}");
+        assert!((by_temperature.internal_gain_kw - source.power_kw).abs() < 1e-9);
+        m.heat_sources = vec![oven(source.power_kw)];
+        let by_power = run(&m, &sc, &turbines);
+        assert!((by_power.indoor_temp_c - by_temperature.indoor_temp_c).abs() < 0.02, "{} vs {}", by_power.indoor_temp_c, by_temperature.indoor_temp_c);
+        assert!(!by_power.heat_sources[0].from_temperature);
+        // A source with neither power nor temperature does not count, and one colder than the air gives nothing.
+        m.heat_sources = vec![HeatSource::new("H", "unknown", None)];
+        assert!(run(&m, &sc, &turbines).heat_sources.is_empty());
+        let mut cold = HeatSource::new("C", "cold room", None);
+        cold.surface_temp_c = Some(5.0);
+        m.heat_sources = vec![cold];
+        let r = run(&m, &sc, &turbines);
+        assert_eq!((r.heat_sources[0].power_kw, r.internal_gain_kw), (0.0, 0.0));
+    }
+
+    #[test]
+    fn the_roof_reports_its_two_faces() {
+        let mut m = sample_warehouse();
+        let sc = test_scenario(0.0, 30.0, 800.0);
+        let r = run(&m, &sc, &[]);
+        // A medium-tone sheet in calm: some 25 °C above the air on top, a little less below.
+        assert_eq!(r.roof.absorptance, 0.60);
+        assert!(r.roof.outer_surface_temp_c > 50.0 && r.roof.outer_surface_temp_c < 65.0, "{:?}", r.roof);
+        assert!(r.roof.inner_surface_temp_c < r.roof.outer_surface_temp_c && r.roof.inner_surface_temp_c > r.indoor_temp_c);
+        assert_eq!((r.roof.air_below_temp_c, r.attic_temp_c), (r.indoor_temp_c, None));
+        // With a ceiling the air under the roof is the attic's.
+        m.roof.ceiling = Ceiling { exists: true, height_m: 5.0, connection: CeilingConnection::None, grille_area_m2: 0.0 };
+        let r = run(&m, &sc, &[]);
+        assert_eq!(Some(r.roof.air_below_temp_c), r.attic_temp_c);
+        // Without sun the roof gives nothing by itself.
+        let night = run(&sample_warehouse(), &test_scenario(0.0, 22.0, 0.0), &[]);
+        assert!(night.roof.heat_flux_wm2.abs() < 1.0 && (night.roof.outer_surface_temp_c - 22.0).abs() < 0.5, "{:?}", night.roof);
+        let json = serde_json::to_value(&r).unwrap();
+        assert!(json["roof"]["outerSurfaceTempC"].is_number() && json["roof"]["heatFluxWm2"].is_number() && json["heatSources"].is_array());
+    }
+
+    #[test]
     fn altitude_reduces_mass_but_not_volume() {
         let m = box_with_free_inlet();
         let turbines = install("turbine-31", 4);
         let sc = test_scenario(20.0, 20.0, 0.0);
         let loads = InternalLoads::default();
         let mut s = site();
-        let sea = simulate(&SimInput { model: &m, site: s, scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: &[] });
+        let sea = simulate(&SimInput { model: &m, site: s, scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: &[], roof_absorptance: None });
         s.altitude_m = 2600.0;
-        let bogota = simulate(&SimInput { model: &m, site: s, scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: &[] });
+        let bogota = simulate(&SimInput { model: &m, site: s, scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: &[], roof_absorptance: None });
         assert!(bogota.assumptions.outdoor_density < 0.78 * sea.assumptions.outdoor_density);
         assert!((bogota.turbine_flow_m3h - sea.turbine_flow_m3h).abs() < 0.08 * sea.turbine_flow_m3h);
     }
@@ -972,7 +1072,7 @@ pub(crate) mod tests {
         let turbines = install("turbine-24", 3);
         let loads = InternalLoads::default();
         let sc = test_scenario(3.0, 26.0, 700.0);
-        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: std::slice::from_ref(&louver) });
+        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: std::slice::from_ref(&louver), roof_absorptance: None });
         let path = |id: &str| r.paths.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("no path {id}"));
 
         let gate = path("P1");

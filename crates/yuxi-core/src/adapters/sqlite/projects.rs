@@ -1,6 +1,6 @@
 //! Projects, with the last simulation and the reports of each one.
 
-use super::{from_json, to_json, SqliteStore, PROJECTS_DIR};
+use super::{from_json, project_from_json, to_json, SqliteStore, PROJECTS_DIR};
 use crate::clock::now;
 use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::project::{Project, ProjectSummary, ReportRecord};
@@ -25,7 +25,7 @@ impl ProjectRepository for SqliteStore {
 
     fn get(&self, id: &str) -> AppResult<Project> {
         let doc: Option<String> = self.conn().query_row("SELECT doc FROM projects WHERE id = ?1", [id], |r| r.get(0)).optional()?;
-        from_json(&doc.ok_or_else(|| AppError::not_found(keys::ERROR_NOT_FOUND_PROJECT))?)
+        project_from_json(&doc.ok_or_else(|| AppError::not_found(keys::ERROR_NOT_FOUND_PROJECT))?)
     }
 
     fn exists(&self, id: &str) -> AppResult<bool> {
@@ -42,7 +42,7 @@ impl ProjectRepository for SqliteStore {
         };
         let mut v = vec![];
         for d in docs {
-            let p: Project = from_json(&d)?;
+            let p: Project = project_from_json(&d)?;
             let c = self.conn();
             let photos: u32 = c.query_row("SELECT COUNT(*) FROM photos WHERE project_id = ?1", [&p.id], |r| r.get(0))?;
             let spent: f64 = c.query_row("SELECT COALESCE(SUM(cost_usd), 0) FROM api_usage WHERE project_id = ?1", [&p.id], |r| r.get(0))?;

@@ -13,6 +13,7 @@ import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { useT } from '@/i18n'
 import { call } from '@/lib/api'
 import { notify } from '@/lib/notify'
+import { activeProposal } from '@/lib/proposals'
 import { useDraft } from '@/lib/save-queue'
 import { useShortcuts } from '@/lib/shortcuts'
 import type { FlowField, Scenario } from '@/lib/types'
@@ -124,10 +125,25 @@ export default function SimulationStep() {
   )
   const shownResult = resultFor(shownVariant === 'proposed' ? simulation?.proposed : simulation?.current, scenario?.id)
   const spinning = shownVariant === 'proposed' && Object.values(shownResult?.assumptions.spinFraction ?? {}).some((x) => x > SPINNING_FRACTION)
+  // The roof as the heat source it is, and what each source inside releases, as the engine computed them.
+  const roofReadings = shownResult?.roof
+    ? { aboveC: shownResult.roof.outerSurfaceTempC, belowC: shownResult.roof.innerSurfaceTempC, heatFluxWm2: shownResult.roof.heatFluxWm2, outdoorC: shownResult.outdoorTempC, measured: false }
+    : null
+  const heatPowerKw = shownResult ? Object.fromEntries(shownResult.heatSources.map((h) => [h.id, h.powerKw])) : null
 
   const viewport = model ? (
     <>
-      <Viewer3D model={model} proposal={shownVariant === 'proposed' ? project.proposal : null} catalog={catalog} field={field} scenario={scenario} spinning={spinning} colorBy={colorBy} />
+      <Viewer3D
+        model={model}
+        proposal={shownVariant === 'proposed' ? activeProposal(project) : null}
+        catalog={catalog}
+        field={field}
+        scenario={scenario}
+        spinning={spinning}
+        colorBy={colorBy}
+        roof={roofReadings}
+        heatPowerKw={heatPowerKw}
+      />
       <ViewportOverlay corner="top-right">
         <Glass>
           <Segmented
@@ -212,6 +228,7 @@ export default function SimulationStep() {
             maxIndoorTempC={project.parameters.maxIndoorTempC}
             field={field}
             catalog={catalog}
+            model={model}
             onSelectScenario={setScenarioId}
           />
         </InspectorBody>

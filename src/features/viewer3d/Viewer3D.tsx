@@ -26,11 +26,17 @@ export { temperatureRange } from './scene/particles'
 const NO_CUT = 1e6
 
 export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewer3D(props, ref) {
-  const { model, proposal, catalog, field, scenario, selection, spinning, bare = false, colorBy = 'temperature', confidenceThreshold = 0.6 } = props
+  const { model, proposal, catalog, field, scenario, selection, spinning, roof, heatPowerKw, bare = false, colorBy = 'temperature', confidenceThreshold = 0.6 } = props
   const host = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
   const onSelect = useRef(props.onSelect)
   onSelect.current = props.onSelect
+  const onMoveHeatSource = useRef(props.onMoveHeatSource)
+  onMoveHeatSource.current = props.onMoveHeatSource
+  const movableHeat = !!props.onMoveHeatSource
+  // Compared by value: hosts build these objects on every render.
+  const roofKey = roof ? JSON.stringify(roof) : ''
+  const heatKey = heatPowerKw ? JSON.stringify(heatPowerKw) : ''
   const latestModel = useRef(model)
   latestModel.current = model
   const t = useT('viewer')
@@ -65,6 +71,10 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
     stage.current?.setBackground(theme.background)
   }, [theme.background])
 
+  useEffect(() => {
+    if (stage.current) stage.current.onDrag = movableHeat ? (id, x, y) => onMoveHeatSource.current?.(id, x, y) : null
+  }, [movableHeat])
+
   // The building is rebuilt whenever the model, the proposal or what is shown changes.
   useEffect(() => {
     const s = stage.current
@@ -75,7 +85,27 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       group: s.building, model, size: sceneSize(model), clipping: [s.cutPlane], selectables: s.selectables,
       selection: selection ?? null, confidenceThreshold, ink: theme.ink,
     }
-    addBuilding(ctx, { proposal, scenario, roofVisible: view.roof, wallLabel: (wall, partyWall) => (partyWall ? t('partyWallLabel', { wall }) : wall) })
+    const temp = (value: number | null) => (value === null ? null : f.temp(value))
+    const [above, below] = [temp(roof?.aboveC ?? null), temp(roof?.belowC ?? null)]
+    addBuilding(ctx, {
+      proposal,
+      scenario,
+      roofVisible: view.roof,
+      wallLabel: (wall, partyWall) => (partyWall ? t('partyWallLabel', { wall }) : wall),
+      roof: roof && {
+        ...roof,
+        aboveLabel: above && t(roof.measured ? 'roofAboveMeasured' : 'roofAbove', { temp: above }),
+        belowLabel: below && (roof.measured ? t('roofBelowMeasured', { temp: below }) : roof.heatFluxWm2 !== null ? t('roofBelowFlux', { temp: below, flux: f.num(roof.heatFluxWm2, 0) }) : t('roofBelow', { temp: below })),
+      },
+      // What each source releases: the simulated power when there is one, else what the advisor entered.
+      heatLabel: (id) => {
+        const source = model.heatSources.find((h) => h.id === id)
+        const kw = heatPowerKw?.[id] ?? source?.powerKw ?? null
+        if (kw !== null) return t('heatPower', { power: f.num(kw, 1) })
+        return source?.surfaceTempC != null ? f.temp(source.surfaceTempC) : null
+      },
+      movableHeat,
+    })
     s.rotors = addTurbines(ctx, proposal, catalog)
     if (view.person) addPerson(ctx, f.length(PERSON_HEIGHT_M, 2))
     if (view.dimensions) addDimensions(ctx, f.length)
@@ -87,7 +117,8 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       s.framedFor = size
       s.frame(model)
     }
-  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, theme.ink, f, t, te])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, theme.ink, f, t, te, roofKey, heatKey, movableHeat])
 
   useEffect(() => {
     if (stage.current) stage.current.cutPlane.constant = view.cut > 0 ? -view.cut * model.envelope.widthM : NO_CUT

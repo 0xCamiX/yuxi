@@ -49,6 +49,8 @@ pub enum LocationSource {
     City,
     PhotoGps,
     Map,
+    /// Read from the map link the client shared.
+    MapLink,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -65,6 +67,10 @@ pub struct Location {
     pub shelter: Shelter,
     #[serde(default)]
     pub source: LocationSource,
+    /// Link to the site on a map (the one the client shares from Google Maps).
+    /// Kept as given, to open it again and to print it on the report.
+    #[serde(default)]
+    pub maps_url: String,
 }
 
 impl Default for Location {
@@ -78,6 +84,7 @@ impl Default for Location {
             terrain: Terrain::Suburban,
             shelter: Shelter::SemiSheltered,
             source: LocationSource::Manual,
+            maps_url: String::new(),
         }
     }
 }
@@ -218,16 +225,44 @@ pub struct TurbineGroup {
     pub base_id: Option<String>,
 }
 
+/// Where a proposal stands: one of several drafts, or the one chosen for the client.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalStatus {
+    #[default]
+    Draft,
+    Final,
+}
+
+/// Reflective coating the proposal applies on the roof.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoofCoatingUse {
+    pub coating_id: String,
+    /// Share of the roof that is coated (0 to 1).
+    #[serde(default = "one")]
+    pub coverage: f64,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Proposal {
+    /// Unique within the project. Empty until the project is saved.
+    #[serde(default)]
+    pub id: String,
     /// User-given title; empty means the UI composes one from the groups.
     #[serde(default)]
     pub title: String,
+    #[serde(default)]
+    pub status: ProposalStatus,
+    #[serde(default)]
     pub groups: Vec<TurbineGroup>,
     /// Additional air inlets the proposal requires.
     #[serde(default)]
     pub inlet_louvers: Vec<Opening>,
+    /// Thermal paint on the roof; `None` leaves the roof as it is.
+    #[serde(default)]
+    pub roof_coating: Option<RoofCoatingUse>,
     #[serde(default)]
     pub note: String,
 }
@@ -235,6 +270,11 @@ pub struct Proposal {
 impl Proposal {
     pub fn total_turbines(&self) -> u32 {
         self.groups.iter().map(|g| g.quantity).sum()
+    }
+
+    /// Whether the proposal changes anything in the building.
+    pub fn has_measures(&self) -> bool {
+        self.total_turbines() > 0 || self.roof_coating.is_some()
     }
 }
 
@@ -291,8 +331,12 @@ pub struct Project {
     pub climate: Option<Climate>,
     #[serde(default)]
     pub scenarios: Vec<Scenario>,
+    /// Every proposal worked on for this project: drafts and, at most, one final.
     #[serde(default)]
-    pub proposal: Option<Proposal>,
+    pub proposals: Vec<Proposal>,
+    /// Proposal open in the editor: the one the simulation and the report use.
+    #[serde(default)]
+    pub active_proposal_id: Option<String>,
     /// Capture-guide shots that do not apply (party wall, unreachable roof).
     #[serde(default)]
     pub skipped_shots: Vec<String>,
@@ -302,6 +346,61 @@ pub struct Project {
     pub created_by: String,
     pub created_at: String,
     pub updated_at: String,
+}
+
+impl Project {
+    /// Reads a stored project, accepting the documents written before a
+    /// project could hold several proposals (a single `proposal` field).
+    pub fn from_stored(mut doc: serde_json::Value) -> Result<Project, serde_json::Error> {
+        if let Some(map) = doc.as_object_mut() {
+            let legacy = map.remove("proposal").filter(|p| !p.is_null());
+            if let (Some(legacy), false) = (legacy, map.contains_key("proposals")) {
+                map.insert("proposals".into(), serde_json::Value::Array(vec![legacy]));
+            }
+        }
+        let mut project: Project = serde_json::from_value(doc)?;
+        project.normalize_proposals();
+        Ok(project)
+    }
+
+    /// The proposal open in the editor.
+    pub fn proposal(&self) -> Option<&Proposal> {
+        let id = self.active_proposal_id.as_deref()?;
+        self.proposals.iter().find(|p| p.id == id)
+    }
+
+    pub fn final_proposal(&self) -> Option<&Proposal> {
+        self.proposals.iter().find(|p| p.status == ProposalStatus::Final)
+    }
+
+    /// Keeps the list coherent: every proposal has its own id, at most one is
+    /// final (the active one wins a tie) and the active id names one of them.
+    pub fn normalize_proposals(&mut self) {
+        let mut taken = std::collections::HashSet::new();
+        let mut next = 1;
+        for i in 0..self.proposals.len() {
+            let id = self.proposals[i].id.trim().to_string();
+            if id.is_empty() || taken.contains(&id) {
+                while taken.contains(&format!("P{next}")) || self.proposals.iter().any(|p| p.id == format!("P{next}")) {
+                    next += 1;
+                }
+                self.proposals[i].id = format!("P{next}");
+            } else {
+                self.proposals[i].id = id;
+            }
+            taken.insert(self.proposals[i].id.clone());
+        }
+        if !self.active_proposal_id.as_ref().map_or(false, |id| taken.contains(id)) {
+            self.active_proposal_id = self.proposals.first().map(|p| p.id.clone());
+        }
+        let finals: Vec<usize> = (0..self.proposals.len()).filter(|i| self.proposals[*i].status == ProposalStatus::Final).collect();
+        if finals.len() > 1 {
+            let keep = finals.iter().copied().find(|i| Some(&self.proposals[*i].id) == self.active_proposal_id.as_ref()).unwrap_or(finals[0]);
+            for i in finals.into_iter().filter(|i| *i != keep) {
+                self.proposals[i].status = ProposalStatus::Draft;
+            }
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -348,13 +447,21 @@ pub(crate) mod tests {
             parameters: Parameters { target_ach: 6.0, max_indoor_temp_c: None, loads: InternalLoads::default(), design_month: None },
             climate: None,
             scenarios: vec![],
-            proposal: None,
+            proposals: vec![],
+            active_proposal_id: None,
             skipped_shots: vec![],
             ai_budget_usd: 5.0,
             created_by: String::new(),
             created_at: String::new(),
             updated_at: String::new(),
         }
+    }
+
+    /// Makes `proposal` the only one of the project, open in the editor.
+    pub fn use_proposal(project: &mut Project, proposal: Proposal) {
+        project.proposals = vec![proposal];
+        project.active_proposal_id = None;
+        project.normalize_proposals();
     }
 
     /// Custom scenario with wind from the south (bearing 180°).
@@ -379,12 +486,14 @@ pub(crate) mod tests {
     fn serializes_with_the_contract_names() {
         let mut p = test_project();
         p.scenarios.push(test_scenario(8.0, 26.0, 700.0));
-        p.proposal = Some(Proposal {
-            title: String::new(),
+        p.proposals = vec![Proposal {
+            id: "P1".into(),
+            status: ProposalStatus::Final,
             groups: vec![TurbineGroup { model_id: "turbine-31".into(), quantity: 2, neck_height_m: 0.3, strategy: LayoutStrategy::AwayFromInlets, positions: vec![[1.0, 2.0]], base_id: None }],
-            inlet_louvers: vec![],
-            note: String::new(),
-        });
+            roof_coating: Some(RoofCoatingUse { coating_id: "coating-thermal".into(), coverage: 0.8 }),
+            ..Default::default()
+        }];
+        p.active_proposal_id = Some("P1".into());
         let v = serde_json::to_value(&p).unwrap();
         assert_eq!(v["use"], "warehouse");
         assert_eq!(v["status"], "capture");
@@ -397,9 +506,47 @@ pub(crate) mod tests {
         assert_eq!(v["scenarios"][0]["solarRadiationWm2"], 700.0);
         assert_eq!(v["scenarios"][0]["windDirectionDeg"], 180.0);
         assert_eq!(v["scenarios"][0]["isDesign"], false);
-        assert_eq!(v["proposal"]["groups"][0]["neckHeightM"], 0.3);
-        assert_eq!(v["proposal"]["groups"][0]["strategy"], "away_from_inlets");
-        assert_eq!(v["proposal"]["groups"][0]["positions"][0][1], 2.0);
+        assert_eq!(v["location"]["mapsUrl"], "");
+        assert_eq!(v["activeProposalId"], "P1");
+        assert_eq!(v["proposals"][0]["status"], "final");
+        assert_eq!(v["proposals"][0]["roofCoating"]["coverage"], 0.8);
+        assert_eq!(v["proposals"][0]["groups"][0]["neckHeightM"], 0.3);
+        assert_eq!(v["proposals"][0]["groups"][0]["strategy"], "away_from_inlets");
+        assert_eq!(v["proposals"][0]["groups"][0]["positions"][0][1], 2.0);
         assert_eq!(serde_json::from_value::<Project>(v).unwrap(), p);
+    }
+
+    #[test]
+    fn reads_projects_stored_with_a_single_proposal() {
+        let mut v = serde_json::to_value(test_project()).unwrap();
+        let map = v.as_object_mut().unwrap();
+        map.remove("proposals");
+        map.remove("activeProposalId");
+        map.insert("proposal".into(), serde_json::json!({ "title": "", "groups": [{ "modelId": "turbine-31", "quantity": 4, "neckHeightM": 0.3 }], "inletLouvers": [], "note": "" }));
+        let p = Project::from_stored(v).unwrap();
+        assert_eq!((p.proposals.len(), p.proposals[0].id.as_str(), p.proposals[0].status), (1, "P1", ProposalStatus::Draft));
+        assert_eq!(p.active_proposal_id.as_deref(), Some("P1"));
+        assert_eq!(p.proposal().unwrap().total_turbines(), 4);
+        // A project that never had one stays empty.
+        let mut v = serde_json::to_value(test_project()).unwrap();
+        v.as_object_mut().unwrap().insert("proposal".into(), serde_json::Value::Null);
+        let p = Project::from_stored(v).unwrap();
+        assert!(p.proposals.is_empty() && p.active_proposal_id.is_none() && p.proposal().is_none());
+    }
+
+    #[test]
+    fn keeps_the_list_of_proposals_coherent() {
+        let mut p = test_project();
+        let draft = |id: &str, status| Proposal { id: id.into(), status, ..Default::default() };
+        p.proposals = vec![draft("", ProposalStatus::Final), draft("P1", ProposalStatus::Final), draft("P1", ProposalStatus::Draft)];
+        p.active_proposal_id = Some("gone".into());
+        p.normalize_proposals();
+        let ids: Vec<&str> = p.proposals.iter().map(|x| x.id.as_str()).collect();
+        assert_eq!(ids, ["P2", "P1", "P3"]);
+        assert_eq!(p.active_proposal_id.as_deref(), Some("P2"));
+        // Only one stays final: the active one.
+        assert_eq!(p.final_proposal().map(|x| x.id.as_str()), Some("P2"));
+        assert_eq!(p.proposals.iter().filter(|x| x.status == ProposalStatus::Final).count(), 1);
+        assert!(!p.proposals[0].has_measures());
     }
 }

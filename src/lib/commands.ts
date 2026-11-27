@@ -8,8 +8,8 @@
 
 import type {
   AppInfo, BuildingModel, Catalog, CatalogChange, Estimate, Finding, FlowField, JobState, LayoutStrategy, Lists, Measurement,
-  ModelCalibration, ModelVersion, Photo, Preferences, Project, ProjectBundle, ProjectSummary, Recommendation, ReportData, Settings,
-  SimResult, Simulation, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
+  ModelCalibration, ModelVersion, Photo, Preferences, Project, ProjectBundle, ProjectSummary, ProposalsComparison, Recommendation, ReportData,
+  RoofCoating, Settings, SimResult, Simulation, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
 } from './types'
 
 export interface Commands {
@@ -41,7 +41,7 @@ export interface Commands {
   /** Demo project in the user's language, with a model and scenarios but no photos. */
   project_create_sample: { args: Record<string, never>; result: ProjectBundle }
   project_get: { args: { id: string }; result: ProjectBundle }
-  /** `status` and `climate` are owned by the core and ignored here. Only an admin may change `aiBudgetUsd`. */
+  /** `status` and `climate` are owned by the core and ignored here. Only an admin may change `aiBudgetUsd`. The core names new proposals and keeps one final at most. */
   project_save: { args: { project: Project }; result: ProjectBundle }
   /** Admin. Deletes photos, models and reports; API usage records are kept. */
   project_delete: { args: { id: string }; result: null }
@@ -78,6 +78,8 @@ export interface Commands {
   // --- Location, climate and scenarios -------------------------------------
   /** Terrain elevation from a 90 m digital elevation model. Needs network. */
   location_elevation: { args: { lat: number; lon: number }; result: { elevationM: number } }
+  /** Reads the point out of a Google Maps link. Short links (the Share button) need network; `url` comes back as given. */
+  location_from_link: { args: { url: string }; result: { lat: number; lon: number; url: string } }
   /** Downloads last calendar year from the configured weather provider and regenerates the default scenarios. */
   climate_download: { args: { projectId: string }; result: ProjectBundle }
   /** Offline monthly averages for a preset city. */
@@ -92,15 +94,20 @@ export interface Commands {
     result: { field: FlowField; result: SimResult }
   }
   recommend: { args: { projectId: string }; result: Recommendation }
+  /** Every proposal of the project simulated side by side, to choose the final one. */
+  proposals_compare: { args: { projectId: string }; result: ProposalsComparison }
   /** Public. Plan positions for `quantity` turbines under a layout strategy. */
   turbines_layout: { args: { model: BuildingModel; quantity: number; throatCm: number; strategy?: LayoutStrategy }; result: [number, number][] }
 
   // --- Catalog and calibration ---------------------------------------------
-  catalog_get: { args: Record<string, never>; result: { catalog: Catalog; history: CatalogChange[] } }
+  /** `coatingAbsorptance`: share of the sun each coating leaves the roof absorbing, by coating id. */
+  catalog_get: { args: Record<string, never>; result: { catalog: Catalog; history: CatalogChange[]; coatingAbsorptance: Record<string, number> } }
   /** Engineer. Only an admin may change `price` or `active`. New model: `id: ''`. */
   turbine_save: { args: { turbine: TurbineModel }; result: TurbineModel }
   /** Admin. New base: `id: ''`. */
   base_save: { args: { base: TurbineBase }; result: TurbineBase }
+  /** Admin. New coating: `id: ''`. */
+  coating_save: { args: { coating: RoofCoating }; result: { coating: RoofCoating; absorptance: number } }
   measurements_list: { args: Record<string, never>; result: ModelCalibration[] }
   /** Engineer. New reading: `id: ''`. */
   measurement_save: { args: { measurement: Measurement }; result: Measurement }

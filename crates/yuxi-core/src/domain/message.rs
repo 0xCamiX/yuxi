@@ -301,6 +301,9 @@ pub mod keys {
         ERROR_NOT_FOUND_TURBINE_MODEL = "error.not_found.turbine_model";
         /// `city`
         ERROR_NOT_FOUND_CITY = "error.not_found.city";
+        /// `id`
+        ERROR_NOT_FOUND_COATING = "error.not_found.coating";
+        ERROR_NOT_FOUND_PROPOSAL = "error.not_found.proposal";
 
         // --- Users, settings and credentials -------------------------------
         ERROR_USER_NAME_REQUIRED = "error.user.name_required";
@@ -357,6 +360,10 @@ pub mod keys {
         /// `detail`
         ERROR_NETWORK_ELEVATION_UNAVAILABLE = "error.network.elevation_unavailable";
         ERROR_LOCATION_OUT_OF_RANGE = "error.location.out_of_range";
+        ERROR_LOCATION_LINK_NOT_SUPPORTED = "error.location.link_not_supported";
+        /// `detail`
+        ERROR_LOCATION_LINK_UNREACHABLE = "error.location.link_unreachable";
+        ERROR_LOCATION_LINK_WITHOUT_COORDINATES = "error.location.link_without_coordinates";
         ERROR_CLIMATE_COORDINATES_MISSING = "error.climate.coordinates_missing";
         ERROR_CLIMATE_MISSING = "error.climate.missing";
 
@@ -440,6 +447,11 @@ pub mod keys {
         ERROR_TURBINE_COEFFICIENTS_OUT_OF_RANGE = "error.turbine.coefficients_out_of_range";
         ERROR_TURBINE_PRICE_ADMIN_ONLY = "error.turbine.price_admin_only";
         ERROR_BASE_NAME_OR_MATERIALS_MISSING = "error.base.name_or_materials_missing";
+        ERROR_COATING_NAME_MISSING = "error.coating.name_missing";
+        /// `min:temp_delta_c`, `max:temp_delta_c`
+        ERROR_COATING_REDUCTION_OUT_OF_RANGE = "error.coating.reduction_out_of_range";
+        /// `min:num0`, `max:num0` (W/m²)
+        ERROR_COATING_TEST_SOLAR_OUT_OF_RANGE = "error.coating.test_solar_out_of_range";
         ERROR_MEASUREMENT_SITE_OR_SPEED_MISSING = "error.measurement.site_or_speed_missing";
         ERROR_CALIBRATION_NO_MEASUREMENTS = "error.calibration.no_measurements";
 
@@ -483,6 +495,9 @@ pub mod keys {
         FINDING_HEAT_SOURCE_POWER_MISSING = "finding.heat_source.power_missing";
         FINDING_HEAT_SOURCE_POWER_NEGATIVE = "finding.heat_source.power_negative";
         FINDING_HEAT_SOURCE_OUTSIDE_PLAN = "finding.heat_source.outside_plan";
+        FINDING_HEAT_SOURCE_SIZE_NOT_POSITIVE = "finding.heat_source.size_not_positive";
+        /// `min:temp_c`, `max:temp_c`
+        FINDING_ROOF_MEASURED_TEMP_OUT_OF_RANGE = "finding.roof.measured_temp_out_of_range";
         FINDING_EXISTING_SIZE_MISSING = "finding.existing.size_missing";
         FINDING_OPENINGS_NO_INLETS = "finding.openings.no_inlets";
         /// `count`
@@ -506,6 +521,9 @@ pub mod keys {
         ENGINE_CEILING_SEALED = "engine.ceiling_sealed";
         ENGINE_NOT_CONVERGED = "engine.not_converged";
         ENGINE_FLOW_FIELD_NO_CIRCULATION = "engine.flow_field.no_circulation";
+        /// `measured:temp_c`, `reached:temp_c`
+        ENGINE_ROOF_CALIBRATION_LIMIT = "engine.roof_calibration.limit";
+        ENGINE_ROOF_CALIBRATION_NO_SUN = "engine.roof_calibration.no_sun";
 
         // --- Recommendation ------------------------------------------------
         /// `diameter:num0` (inches), `target:num1` (ACH)
@@ -543,6 +561,14 @@ pub mod keys {
         REPORT_WARNING_CLIMATE_NASA_POWER = "report.warning.climate.nasa_power";
         /// `city`
         REPORT_WARNING_CLIMATE_CITY_PRESET = "report.warning.climate.city_preset";
+        /// `measured:temp_c`
+        REPORT_WARNING_ROOF_MEASURED = "report.warning.roof_measured";
+        /// `name`, `reduction:temp_delta_c`
+        REPORT_WARNING_COATING_FIELD_TEST = "report.warning.coating_field_test";
+        /// `name`, `reduction:temp_delta_c`, `site`
+        REPORT_WARNING_COATING_FIELD_TEST_SITE = "report.warning.coating_field_test_site";
+        /// `count`
+        REPORT_WARNING_HEAT_FROM_TEMPERATURE = "report.warning.heat_from_temperature";
     }
 }
 

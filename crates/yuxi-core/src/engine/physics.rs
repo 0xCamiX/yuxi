@@ -89,9 +89,40 @@ pub fn exterior_coefficient(wind_ms: f64) -> f64 {
     5.7 + 3.8 * wind_ms.max(0.0) + EXTERIOR_RADIATION
 }
 
+/// Emissivity of the surfaces of machines and ovens (painted or oxidized metal).
+pub const SURFACE_EMISSIVITY: f64 = 0.9;
+const STEFAN_BOLTZMANN: f64 = 5.670_374e-8;
+
+/// Heat a hot surface gives to the room (W): natural convection in still air
+/// plus long-wave radiation to its surroundings, taken at the air temperature.
+/// A surface colder than the air gives nothing.
+pub fn surface_heat_w(area_m2: f64, surface_temp_c: f64, air_temp_c: f64) -> f64 {
+    let dt = surface_temp_c - air_temp_c;
+    if !(dt > 0.0 && area_m2 > 0.0) {
+        return 0.0;
+    }
+    // Simplified correlation for air in the turbulent range, between a
+    // vertical plate (1.31) and a horizontal one facing up (1.52).
+    let convection = 1.4 * dt.cbrt() * dt;
+    let (ts, ta) = (surface_temp_c + 273.15, air_temp_c + 273.15);
+    let radiation = SURFACE_EMISSIVITY * STEFAN_BOLTZMANN * (ts.powi(4) - ta.powi(4));
+    area_m2 * (convection + radiation)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heat_of_a_hot_surface() {
+        // A 1 m box on the floor (5 m² exposed) at 90 °C in air at 30 °C: about 4 kW.
+        let q = surface_heat_w(5.0, 90.0, 30.0);
+        assert!(q > 3500.0 && q < 4300.0, "{q}");
+        // It grows faster than the temperature difference, and never goes negative.
+        assert!(surface_heat_w(5.0, 150.0, 30.0) > 2.2 * q);
+        assert_eq!(surface_heat_w(5.0, 25.0, 30.0), 0.0);
+        assert_eq!(surface_heat_w(0.0, 90.0, 30.0), 0.0);
+    }
 
     #[test]
     fn density_by_altitude_as_in_the_design() {
