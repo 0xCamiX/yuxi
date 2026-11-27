@@ -10,7 +10,7 @@ import { useSession } from '@/stores/session'
 import { ChoiceCards } from './ChoiceCards'
 import { OSM_ATTRIBUTION, OSM_TILE_URL, TILE_PARTS, isTileTemplate } from './state'
 
-const FALLBACK_PROVIDERS: WeatherProviderId[] = ['open_meteo', 'nasa_power']
+const FALLBACK_PROVIDERS: WeatherProviderId[] = ['nasa_power', 'open_meteo']
 
 export function ClimateMapsTab({ settings, change }: { settings: Settings; change: (mutate: (draft: Settings) => void) => void }) {
   const t = useT('settings')

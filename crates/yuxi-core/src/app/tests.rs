@@ -888,10 +888,10 @@ fn climate_download_uses_the_configured_provider_and_keeps_custom_scenarios() {
     let bundle = core.dispatch("project_create", json!({"name": "Plant", "use": "warehouse", "location": location})).unwrap();
     let id = bundle["project"]["id"].as_str().unwrap().to_string();
 
-    // Open-Meteo, free endpoint: the terrain elevation fills the missing altitude.
+    // NASA POWER unless the settings say otherwise: the terrain elevation fills the missing altitude.
     let b = core.dispatch("climate_download", json!({"projectId": id})).unwrap();
     let climate = &b["project"]["climate"];
-    assert_eq!((climate["provider"].as_str(), climate["licensed"].as_bool(), climate["year"].as_i64()), (Some("open_meteo"), Some(false), Some(crate::clock::last_full_year() as i64)));
+    assert_eq!((climate["provider"].as_str(), climate["licensed"].as_bool(), climate["year"].as_i64()), (Some("nasa_power"), Some(true), Some(crate::clock::last_full_year() as i64)));
     assert_eq!(climate["months"][0]["day"]["meanWindKmh"], 6.0);
     assert_eq!(climate["months"][0]["night"]["meanWindKmh"], 2.0);
     assert_eq!(climate["elevationM"], 2582.0);
@@ -912,20 +912,23 @@ fn climate_download_uses_the_configured_provider_and_keeps_custom_scenarios() {
     p.scenarios.push(custom);
     core.dispatch("project_save", json!({"project": p})).unwrap();
 
-    // NASA POWER, chosen in the settings, with a key stored for the other provider.
+    // Open-Meteo, chosen in the settings: free for evaluation, licensed once a key is stored.
     let mut settings = Settings::default();
-    settings.weather.provider = WeatherProviderId::NasaPower;
+    settings.weather.provider = WeatherProviderId::OpenMeteo;
+    core.dispatch("settings_save", json!({"settings": settings})).unwrap();
+    let b = core.dispatch("climate_download", json!({"projectId": id})).unwrap();
+    assert_eq!((b["project"]["climate"]["provider"].as_str(), b["project"]["climate"]["licensed"].as_bool()), (Some("open_meteo"), Some(false)));
     settings.weather.open_meteo_api_key = "om-key".into();
     core.dispatch("settings_save", json!({"settings": settings})).unwrap();
     let b = core.dispatch("climate_download", json!({"projectId": id})).unwrap();
-    assert_eq!((b["project"]["climate"]["provider"].as_str(), b["project"]["climate"]["licensed"].as_bool()), (Some("nasa_power"), Some(true)));
+    assert_eq!((b["project"]["climate"]["provider"].as_str(), b["project"]["climate"]["licensed"].as_bool()), (Some("open_meteo"), Some(true)));
     assert_eq!(b["project"]["location"]["altitudeM"], 2557.0, "an altitude already set is not overwritten");
     let scenarios = b["project"]["scenarios"].as_array().unwrap();
     assert_eq!(scenarios.iter().map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(), ["calm", "mean-wind", "high-wind", "storm"]);
     assert_eq!(scenarios[1]["openingStates"]["P1"], 0.25);
     assert_eq!((scenarios[1]["isDesign"].as_bool(), scenarios[3]["isDesign"].as_bool(), scenarios[3]["name"].as_str()), (Some(false), Some(true), Some("Storm")));
     let year = crate::clock::last_full_year();
-    assert_eq!(*requests.lock().unwrap(), vec![(WeatherProviderId::OpenMeteo, String::new(), year), (WeatherProviderId::NasaPower, "om-key".to_string(), year)]);
+    assert_eq!(*requests.lock().unwrap(), vec![(WeatherProviderId::NasaPower, String::new(), year), (WeatherProviderId::OpenMeteo, String::new(), year), (WeatherProviderId::OpenMeteo, "om-key".to_string(), year)]);
 
     // A month with no data falls back to the hottest; the parameter is kept.
     let b = core.dispatch("scenarios_generate", json!({"projectId": id, "month": 7})).unwrap();

@@ -75,14 +75,15 @@ mod tests {
 
     #[test]
     fn the_weather_setting_selects_the_provider() {
+        // The default is the source a paid study may use without a key.
         let mut s = WeatherSettings::default();
+        let p = LiveProviders.weather(&s);
+        assert_eq!((p.id(), p.licensed()), (WeatherProviderId::NasaPower, true));
+        s.provider = WeatherProviderId::OpenMeteo;
         let p = weather_provider(&s);
         assert_eq!((p.id(), p.licensed()), (WeatherProviderId::OpenMeteo, false));
         s.open_meteo_api_key = "customer-key".into();
         assert!(weather_provider(&s).licensed());
-        s.provider = WeatherProviderId::NasaPower;
-        let p = LiveProviders.weather(&s);
-        assert_eq!((p.id(), p.licensed()), (WeatherProviderId::NasaPower, true));
     }
 
     #[test]

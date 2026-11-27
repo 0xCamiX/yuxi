@@ -332,7 +332,8 @@ try {
   await openPage('/settings.html?tab=ai')
   await shot('settings-ai', 700)
   await openPage('/settings.html?tab=climate')
-  check(await id('settings-commercial').getByText('evaluation only').first().isVisible(), 'the settings say what may be used commercially')
+  check(await id('settings-commercial').getByText('allowed for commercial use (NASA POWER').isVisible(), 'the weather source used by default may be used commercially')
+  check(await id('settings-commercial').getByText('evaluation only').first().isVisible(), 'the settings say what still needs a key')
   await shot('settings-climate', 700)
 
   console.log('11. Preferences: Spanish, imperial units, dark theme')
