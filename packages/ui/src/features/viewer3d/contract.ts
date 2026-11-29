@@ -74,6 +74,13 @@ export interface Viewer3DProps {
   colorBy?: ColorBy
   /** No overlay controls or legends: only the scene (report captures). */
   bare?: boolean
+  /**
+   * The view sits in a page that scrolls (a shared link): the wheel and a
+   * vertical swipe that start on it move the page, not the camera. Zoom is then
+   * a pinch, or the wheel with Ctrl (Cmd on a Mac) held; dragging still turns
+   * the building. Read once, when the view is mounted.
+   */
+  scrollsWithPage?: boolean
   className?: string
 }
 

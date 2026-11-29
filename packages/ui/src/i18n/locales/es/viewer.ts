@@ -14,6 +14,7 @@ const viewer: typeof en = {
   pause: "Pausar las partículas",
   resume: "Reanudar las partículas",
   pauseResume: "Pausar o reanudar las partículas",
+  zoomHint: "Mantenga {key} y gire la rueda para acercar",
   partyWallLabel: "{wall} · medianero",
   windLabel: "Viento {speed}",
   legendTemperature: "Temperatura del aire",

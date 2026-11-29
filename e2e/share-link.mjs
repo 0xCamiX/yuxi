@@ -130,6 +130,39 @@ try {
   check(/Renovaciones de aire por hora/i.test(text) && /→/.test(await id('share-summary').innerText()), 'the summary compares today with the proposal')
   await id('share-scene').locator('canvas').waitFor({ timeout: 60000 })
   await shot('link-top', 3500)
+  // A person scrolls with the wheel or a finger, not with `scrollIntoView`: the document itself has to
+  // move, also when the gesture starts on the 3D view, which fills most of a phone's screen.
+  const touch = await context.newCDPSession(page)
+  const gestures = {
+    wheel: async (x, y) => {
+      await page.mouse.move(x, y)
+      await page.mouse.wheel(0, 400)
+    },
+    finger: (x, y) => touch.send('Input.synthesizeScrollGesture', { x: Math.round(x), y: Math.round(y), yDistance: -300, gestureSourceType: 'touch' }),
+  }
+  /** How far the document moves when the gesture starts on that part of the page. */
+  const scrolledFrom = async (testId, gesture) => {
+    await id(testId).evaluate((element) => element.scrollIntoView({ block: 'center' }))
+    const box = await id(testId).boundingBox()
+    const before = await page.evaluate(() => window.scrollY)
+    await gestures[gesture](box.x + box.width / 2, box.y + box.height / 2)
+    await page.waitForTimeout(500)
+    return (await page.evaluate(() => window.scrollY)) - before
+  }
+  for (const [testId, where] of [['share-summary', 'the text'], ['share-scene', 'the 3D view']]) {
+    for (const gesture of ['wheel', 'finger']) {
+      const moved = await scrolledFrom(testId, gesture)
+      check(moved > 50, `the page scrolls with the ${gesture} on ${where} (${Math.round(moved)} px)`)
+    }
+  }
+  // The wheel left to the page is not lost on the view: it says how to zoom, and with Ctrl held it does.
+  await scrolledFrom('share-scene', 'wheel')
+  check(await id('viewer-zoom-hint').isVisible(), 'a wheel turn on the 3D view says how to zoom')
+  await page.keyboard.down('Control')
+  const withCtrl = await scrolledFrom('share-scene', 'wheel')
+  await page.keyboard.up('Control')
+  check(withCtrl === 0, 'with Ctrl held the wheel zooms the 3D view and the page stays where it is')
+  await page.evaluate(() => window.scrollTo(0, 0))
   check((await id('share-proposal').innerText()).includes('Pintura térmica') && (await id('share-proposal').innerText()).includes('Cali'), 'it lists what is proposed, with the field test of the paint')
   check((await id('share-options').locator('tbody tr').count()) === 3, 'the options are compared with the building today')
   check(/\$\s?[\d.]+/.test(await id('share-quote').innerText()), 'the quote shows prices because the advisor included them')

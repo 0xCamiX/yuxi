@@ -15,7 +15,7 @@ const env = (name: string): string | undefined => process.env[name] ?? (import.m
 
 function required(name: string): string {
   const value = env(name)
-  if (!value) throw new Error(`${name} is not set. See web/README.md.`)
+  if (!value) throw new Error(`${name} is not set. See apps/share/README.md.`)
   return value
 }
 

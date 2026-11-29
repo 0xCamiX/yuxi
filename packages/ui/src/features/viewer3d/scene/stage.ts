@@ -65,11 +65,18 @@ const SPIN_DOWN_S = 2.4
 /** Below this speed (rad/s) a head with nothing driving it is at rest. */
 const SPIN_REST = 0.01
 
+export interface StageOptions {
+  /** The canvas sits in a page that scrolls: the wheel and a vertical swipe are left to the page. */
+  scrollsWithPage?: boolean
+  /** Called when a wheel turn was left to the page, so the view can say how to zoom instead. */
+  onWheelLeftToPage?: () => void
+}
+
 /**
  * Mounts a canvas inside `host`. `onPick` receives the id under a click (not a
  * drag), or null for a click on empty space. Throws when WebGL is unavailable.
  */
-export function createStage(host: HTMLElement, onPick: (id: string | null) => void): Stage {
+export function createStage(host: HTMLElement, onPick: (id: string | null) => void, options: StageOptions = {}): Stage {
   // The drawing buffer is preserved so `capture()` can read the frame back.
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -87,9 +94,21 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
 
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 3000)
   camera.up.set(0, 0, 1)
+  // In a page that scrolls, the wheel belongs to the page unless Ctrl or Cmd is
+  // held, which is also what a pinch on a trackpad sends. The listener goes in
+  // before the controls add theirs, so they never see the turns left to the page.
+  const onWheel = (event: WheelEvent) => {
+    if (event.ctrlKey || event.metaKey) return
+    event.stopImmediatePropagation()
+    options.onWheelLeftToPage?.()
+  }
+  if (options.scrollsWithPage) canvas.addEventListener('wheel', onWheel, { capture: true, passive: true })
   const controls = new OrbitControls(camera, canvas)
   controls.enableDamping = true
   controls.maxPolarAngle = Math.PI / 2 - 0.03
+  // The controls claim every touch. Here a vertical swipe scrolls the page;
+  // a sideways drag and a pinch still reach them.
+  if (options.scrollsWithPage) canvas.style.touchAction = 'pan-y'
 
   const sky = new THREE.HemisphereLight(COLOR.skyLight, COLOR.groundLight, 0.85)
   sky.position.set(0, 0, 1)
@@ -247,6 +266,7 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
       canvas.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerup', onPointerUp)
       canvas.removeEventListener('pointercancel', endDrag)
+      canvas.removeEventListener('wheel', onWheel, true)
       controls.dispose()
       disposeTree(scene)
       environment.dispose()
