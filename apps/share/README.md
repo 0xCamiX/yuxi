@@ -2,7 +2,7 @@
 
 The page a client opens when an advisor shares a project with a link, and the API the desktop app publishes to. Astro (server-rendered) with a Hono API under `/api`, Neon Postgres through Drizzle for the records and a private Vercel Blob store for the files. Deployed on Vercel.
 
-It is the `@yuxi/share` workspace of the repository (`npm install` at the root installs it) and draws with the same components as the desktop app: the UI package (`packages/ui`, imported as `@yuxi/ui/...`).
+It is the `@yuxi/share` workspace of the repository (`npm install` at the root installs it) and draws with the same components as the desktop app: the UI package (`packages/ui`, imported as `@yuxi/ui/...`), which holds only what this page uses too.
 
 ## How a link works
 

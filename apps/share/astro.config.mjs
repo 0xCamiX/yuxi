@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'astro/config'
 import { fileURLToPath } from 'node:url'
 
-// The page of a shared link draws with the same components as the desktop app: the UI package, in source form.
+// The page of a shared link draws with the same viewer and components as the desktop app: the UI package, in source form.
 const ui = fileURLToPath(new URL('../../packages/ui/src', import.meta.url))
 
 export default defineConfig({
@@ -22,8 +22,8 @@ export default defineConfig({
     plugins: [tailwindcss()],
     clearScreen: false,
     resolve: {
-      // `@yuxi/ui/...` is how this app names the package; `@/...` is how its own files name each other.
-      alias: { '@yuxi/ui': ui, '@': ui },
+      // `@yuxi/ui/...` names the package, here and in the package's own files.
+      alias: { '@yuxi/ui': ui },
       dedupe: ['react', 'react-dom', 'three', 'zustand'],
     },
     server: { fs: { allow: ['../..'] } },

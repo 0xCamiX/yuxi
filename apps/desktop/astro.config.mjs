@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url'
 
 // In a plain browser (no Tauri) the UI talks to the dev bridge: `npm run bridge`.
 const bridge = 'http://127.0.0.1:4517'
-// The screens, the viewer and the dictionaries are the UI package, used in source form.
+// What the app shares with the page of a shared link (the viewer, the design system, the dictionaries)
+// is the UI package, used in source form.
 const ui = fileURLToPath(new URL('../../packages/ui/src', import.meta.url))
+const src = fileURLToPath(new URL('./src', import.meta.url))
 
 export default defineConfig({
   integrations: [react()],
@@ -22,8 +24,8 @@ export default defineConfig({
     plugins: [tailwindcss()],
     clearScreen: false,
     resolve: {
-      // `@yuxi/ui/...` is how the pages name the package; `@/...` is how its own files name each other.
-      alias: { '@yuxi/ui': ui, '@': ui },
+      // `@yuxi/ui/...` names the package; `@/...` names the app's own source.
+      alias: { '@yuxi/ui': ui, '@': src },
       dedupe: ['react', 'react-dom', 'three', 'zustand'],
     },
     server: {

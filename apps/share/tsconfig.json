@@ -7,9 +7,6 @@
     "paths": {
       "@yuxi/ui/*": [
         "../../packages/ui/src/*"
-      ],
-      "@/*": [
-        "../../packages/ui/src/*"
       ]
     },
     "noUnusedLocals": true,

@@ -3,8 +3,8 @@
 // the model on every change.
 
 import * as THREE from 'three'
-import { pointOnWall, roofHeight, spanAndRidge, wallLength, wallNormal, WALLS } from '@/lib/geometry'
-import type { BuildingModel, Opening, Proposal, Scenario, WallId } from '@/lib/types'
+import { pointOnWall, roofHeight, spanAndRidge, wallLength, wallNormal, WALLS } from '@yuxi/ui/lib/geometry'
+import type { BuildingModel, Opening, Proposal, Scenario, WallId } from '@yuxi/ui/lib/types'
 import type { RoofReadings } from '../contract'
 import { COLOR, LABEL, PALETTE, ROOF_TONE, type Ink } from './colors'
 import { makeLabel, outline, quad, triangles } from './primitives'

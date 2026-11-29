@@ -2,7 +2,7 @@
   "name": "@yuxi/desktop",
   "private": true,
   "version": "0.2.1",
-  "description": "Yuxi desktop app: the pages of the UI and the Tauri shell that hosts them",
+  "description": "Yuxi desktop app: its screens and the Tauri shell that hosts them",
   "type": "module",
   "scripts": {
     "dev": "astro dev",
@@ -14,14 +14,28 @@
   "dependencies": {
     "@astrojs/react": "^7.1.5",
     "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/plugin-dialog": "^2.8.4",
     "@yuxi/ui": "*",
     "astro": "^7.4.8",
+    "class-variance-authority": "^0.7.1",
+    "cmdk": "^1.1.1",
+    "cn": "^0.5.2",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.70.0",
+    "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tailwindcss": "^4.3.5"
+    "react-resizable-panels": "^4.21.0",
+    "sonner": "^2.0.8",
+    "tailwindcss": "^4.3.5",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.12.4",
+    "@types/leaflet": "^1.9.22",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "typescript": "^7.0.2"

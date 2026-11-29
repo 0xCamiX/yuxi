@@ -4,7 +4,7 @@
 // old age. Their colour encodes the air temperature or its speed.
 
 import * as THREE from 'three'
-import type { FlowField } from '@/lib/types'
+import type { FlowField } from '@yuxi/ui/lib/types'
 import type { ColorBy } from '../contract'
 import { PALETTE } from './colors'
 

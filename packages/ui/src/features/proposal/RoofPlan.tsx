@@ -4,10 +4,10 @@
 
 import { useRef, useState } from 'react'
 import { cn } from 'cn'
-import { useT } from '@/i18n'
-import { pointOnWall, spanAndRidge } from '@/lib/geometry'
-import type { BuildingModel, Proposal } from '@/lib/types'
-import { useUnits } from '@/lib/units'
+import { useT } from '@yuxi/ui/i18n'
+import { pointOnWall, spanAndRidge } from '@yuxi/ui/lib/geometry'
+import type { BuildingModel, Proposal } from '@yuxi/ui/lib/types'
+import { useUnits } from '@yuxi/ui/lib/units'
 
 /** Arrow-key step in metres; Shift moves a whole metre. */
 const NUDGE_M = 0.25

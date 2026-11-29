@@ -13,11 +13,11 @@
   "iconLibrary": "lucide",
   "rtl": false,
   "aliases": {
-    "components": "@/components",
-    "utils": "@/lib/utils",
-    "ui": "@/components/ui",
-    "lib": "@/lib",
-    "hooks": "@/hooks"
+    "components": "@yuxi/ui/components",
+    "utils": "@yuxi/ui/lib/utils",
+    "ui": "@yuxi/ui/components/ui",
+    "lib": "@yuxi/ui/lib",
+    "hooks": "@yuxi/ui/hooks"
   },
   "menuColor": "default",
   "menuAccent": "subtle",

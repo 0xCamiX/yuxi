@@ -3,7 +3,7 @@
 // (grid, dimension lines, north arrow) follow the app theme.
 
 import * as THREE from 'three'
-import type { ColorTone } from '@/lib/types'
+import type { ColorTone } from '@yuxi/ui/lib/types'
 
 export const COLOR = {
   wall: 0xe9e4d9,

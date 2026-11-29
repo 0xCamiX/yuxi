@@ -61,7 +61,7 @@ Bridge flags: `--data DIR` (default `.yuxi-dev`), `--port N`, `--static DIR` (se
 
 ## Keyboard
 
-`Ctrl/Cmd+K` opens the command palette (every destination and every action of the current screen); `?` lists the shortcuts active on the current screen. Shortcuts are registered in one place (`src/lib/shortcuts.ts`), which feeds both.
+`Ctrl/Cmd+K` opens the command palette (every destination and every action of the current screen); `?` lists the shortcuts active on the current screen. Shortcuts are registered in one place (`apps/desktop/src/lib/shortcuts.ts`), which feeds both.
 
 ## Where the data lives
 
@@ -86,18 +86,22 @@ crates/yuxi-core/   Core: all calculation, storage and network calls. No UI.
   app/                Core, command registry, one command module per feature
 crates/yuxi-dev/    HTTP bridge for development and tests. Not shipped.
 apps/desktop/       Desktop app
-  src/pages/ layouts/ Astro pages; each mounts one React screen of the UI package
+  src/pages/ layouts/ Astro pages; each mounts one React screen
+  src/components/     shell (sidebar, palette, status bar) and the shadcn primitives only this app draws
+  src/features/       One folder per feature
+  src/lib/ stores/    api (Tauri IPC or dev bridge), shortcuts, save queue; session, project and catalog stores
   src-tauri/          Tauri shell
 apps/share/         Shared links: the page a client opens and the API the app publishes to (Vercel)
-packages/ui/src/    UI, in source form; both apps import it as `@yuxi/ui/...`
-  components/         ui (shadcn), shell (sidebar, palette, status bar), fields
-  features/           One folder per feature
-  lib/                Contract (types.ts, commands.ts), api, units, shortcuts, save queue
+packages/ui/src/    What both apps draw with, in source form; imported as `@yuxi/ui/...`
+  components/         ui (shadcn primitives both apps draw), fields, viewport overlays
+  features/           viewer3d (the 3D view), the roof plan, scenario and air-path labels
+  lib/                Contract (types.ts, commands.ts), units, formats, key names
   i18n/               UI dictionaries (en, es) and core message catalogs
+  stores/             The language, units and theme in use
 e2e/                End-to-end tests
 ```
 
-The JavaScript side is an npm workspace (`apps/*`, `packages/*`) whose tasks run through Turborepo; the Rust side is a Cargo workspace. The UI talks to the core only through `Core::dispatch(command, args)`; `packages/ui/src/lib/commands.ts` is the typed map of every command.
+The JavaScript side is an npm workspace (`apps/*`, `packages/*`) whose tasks run through Turborepo; the Rust side is a Cargo workspace. `packages/ui` holds only what the page of a shared link uses as well; what only the desktop app uses lives in `apps/desktop/src` (see `docs/ARCHITECTURE.md`). The UI talks to the core only through `Core::dispatch(command, args)`; `packages/ui/src/lib/commands.ts` is the typed map of every command.
 
 ## Installers
 

@@ -13,7 +13,7 @@ import { LOCALE_NAMES, LOCALES, useMessage, useT } from '@yuxi/ui/i18n'
 import { formatDate } from '@yuxi/ui/lib/format'
 import { SHARE_FILES, type Locale, type ShareSnapshot, type SharedOption, type SimResult } from '@yuxi/ui/lib/types'
 import { METRIC, useUnits } from '@yuxi/ui/lib/units'
-import { useSession } from '@yuxi/ui/stores/session'
+import { usePreferences } from '@yuxi/ui/stores/preferences'
 import type { Variant } from './Scene'
 
 const Scene = lazy(() => import('./Scene'))
@@ -51,11 +51,11 @@ const resultOf = (results: SimResult[] | null, scenarioId: string | undefined) =
 export default function ShareViewer({ token }: { token: string }) {
   const snapshot = useMemo(() => JSON.parse(document.getElementById('yuxi-snapshot')!.textContent!) as ShareSnapshot, [])
   // The page opens in the language the advisor chose, in metric units and light.
-  useState(() => useSession.setState({ preferences: { locale: snapshot.locale, units: METRIC, theme: 'light' } }))
-  const locale = useSession((s) => s.preferences.locale)
+  useState(() => usePreferences.setState({ preferences: { locale: snapshot.locale, units: METRIC, theme: 'light' } }))
+  const locale = usePreferences((s) => s.preferences.locale)
   const setLocale = (next: Locale) => {
     document.documentElement.lang = next
-    useSession.setState((s) => ({ preferences: { ...s.preferences, locale: next } }))
+    usePreferences.setState((s) => ({ preferences: { ...s.preferences, locale: next } }))
   }
 
   const t = useT('share')

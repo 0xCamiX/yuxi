@@ -3,8 +3,8 @@
 // formatted in the user's language and units.
 
 import * as THREE from 'three'
-import { bearingVector, maxHeight } from '@/lib/geometry'
-import type { Scenario } from '@/lib/types'
+import { bearingVector, maxHeight } from '@yuxi/ui/lib/geometry'
+import type { Scenario } from '@yuxi/ui/lib/types'
 import { PERSON_HEIGHT_M } from '../contract'
 import type { SceneContext } from './building'
 import { COLOR, LABEL } from './colors'
