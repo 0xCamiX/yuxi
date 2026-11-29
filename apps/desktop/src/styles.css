@@ -1,3 +1,0 @@
-/* The desktop app wears the package's design tokens; the classes of its own screens are read from this folder. */
-@import "../../../packages/ui/src/styles/globals.css";
-@source ".";

@@ -119,7 +119,7 @@ Astro builds a static multi-page site that Tauri serves. Each page is a thin `.a
 apps/desktop/src/    The desktop app's own source (`@/...`)
   pages/             index (projects), project, catalog, calibration, usage, settings
   layouts/           AppLayout.astro: document shell, theme bootstrap
-  styles.css         The package's tokens, plus the classes of this folder
+  styles/            app.css: the package's tokens plus this app's classes; shell.css: the fixed shell, whose document never scrolls
   components/
     ui/              shadcn/ui primitives only this app draws (dialog, sidebar, command, tabs, ...)
     shell/           AppShell, sidebar, command palette, shortcuts dialog, status bar, sign-in, first-launch language
