@@ -1,0 +1,56 @@
+# Inyectores de aire en los muros
+
+Requerimiento refinado (16 de diciembre de 2026). Documento de negocio; el código y la documentación técnica siguen en inglés.
+
+## Problema
+
+Las renovaciones por hora dependen de que el aire pueda entrar. Cuando las ventanas, puertas y rejillas suman pocos m² de área efectiva, o el recinto tiene muros medianeros, los extractores de cubierta quedan «ahogados»: por muchos que se agreguen, el objetivo no se alcanza. Hoy la única salida que ofrece Yuxi es agregar rejillas bajas, y no siempre hay muro libre para ellas.
+
+## Historia de usuario
+
+Como asesor, quiero agregar a la propuesta inyectores de aire en los muros (ventiladores industriales que empujan aire de afuera hacia adentro con un caudal conocido, en m³/h), y que Yuxi me diga cuántos hacen falta, para compensar la falta de área de entrada y llegar a las renovaciones objetivo del proyecto.
+
+## Decisiones de alcance
+
+| Tema | Decisión | Motivo |
+| --- | --- | --- |
+| Dónde viven | En la **propuesta**, junto a los extractores, las rejillas nuevas y la pintura térmica | Son una medida que se cotiza al cliente para llegar al objetivo; la situación actual no cambia. Un ventilador que ya existe se registra como hoy, en «Ventilación que ya existe». |
+| Cómo se mide | Caudal por unidad en m³/h (o la unidad elegida en Preferencias) | Es el dato de placa de un ventilador industrial. |
+| Física | Caudal impuesto que entra a la altura del inyector | Igual que el extractor mecánico existente, pero hacia adentro. El aire inyectado presuriza el recinto y sale por aberturas y extractores: el balance de masa lo resuelve solo. |
+| Cuántos | Botón **Compensar al objetivo**: con el caudal y el tamaño elegidos, calcula la menor cantidad que cumple en el escenario de diseño, contando los extractores, las rejillas y la pintura de la propuesta, y los reparte en los muros libres | Es el objetivo del pedido. |
+| Costo | Precio por unidad opcional, escrito por el asesor | El catálogo no tiene ventiladores; sin precio el costo queda «por definir». |
+
+## Criterios de aceptación
+
+1. En Propuesta aparece la sección **Inyectores de aire**. Cada inyector tiene muro, posición del centro a lo largo del muro, altura del centro, diámetro, caudal por unidad y precio opcional. Se pueden agregar, editar y quitar. No se ofrecen muros medianeros.
+2. La simulación cuenta el caudal de cada inyector como aire fresco que entra al espacio ocupado. Las renovaciones por hora, la temperatura interior y los caminos del aire los incluyen; en la tabla de caminos el inyector aparece con su muro y su caudal.
+3. Si el recinto no tiene por dónde dejar salir el aire (ninguna abertura abierta ni extractor), el inyector no mueve aire y la simulación lo avisa.
+4. Si los inyectores presurizan el recinto más de 25 Pa, la simulación avisa que un ventilador axial entrega menos que su caudal de placa a esa presión y que conviene agregar salidas.
+5. **Compensar al objetivo**: si la propuesta ya cumple, lo dice y no cambia nada. Si no, reemplaza los inyectores por la cantidad mínima que cumple y muestra las renovaciones antes y después. Si ni llenando los muros libres se cumple, ubica los que caben y lo dice.
+6. La vista 3D dibuja los inyectores en su muro; el campo de aire los toma como entradas.
+7. El reporte PDF lista los inyectores (muro, altura, diámetro, caudal) y su costo.
+8. Cuando ninguna alternativa de la recomendación alcanza el objetivo, la recomendación sugiere compensar con inyectores.
+9. Toda la interfaz está en inglés y en español. Los proyectos guardados antes abren igual (sin inyectores).
+
+## Supuestos del cálculo
+
+- El caudal es el del punto de trabajo: el ventilador entrega su caudal de placa contra la poca presión de un recinto ventilado. Por eso el aviso del criterio 4.
+- El aire entra a la temperatura exterior; no se suma el calor del motor (una fracción pequeña frente al calor que arrastra el aire).
+- La posición en el muro solo cambia el recorrido del aire en el campo 3D; en las cifras de una zona solo cuenta el caudal.
+
+## Segunda entrega
+
+Lo que la primera dejó fuera, ya construido:
+
+| Tema | Lo construido |
+| --- | --- |
+| Página compartida | El resumen de la propuesta lista los inyectores con su caudal total y sus muros, y las opciones sin título los cuentan. Si el asesor comparte sin precios, el precio cotizado de cada inyector tampoco viaja. |
+| Catálogo de ventiladores | Pestaña «Ventiladores de muro» en el Catálogo, con su curva caudal–presión (desde 0 Pa, el caudal nunca sube). Se siembran dos ventiladores axiales de 24" y 36" con curva provisional. Como con los extractores, el ingeniero mantiene la curva y el administrador el precio y las bajas. |
+| Física con curva | Un inyector de catálogo entrega lo que su curva da contra la sobrepresión del recinto a su altura: el balance encuentra el punto de trabajo. Si queda por debajo del 80 % de su caudal de placa, la simulación lo dice. Su precio es el del catálogo. |
+| Muro según el viento | En «Compensar al objetivo», «Primero el muro a barlovento» llena el muro que recibe el viento del escenario de diseño y sigue con el siguiente. Con curva, el viento a favor también le da más caudal. |
+| Inyectores ya instalados | Nuevo tipo «Inyector de aire» en «Ventilación que ya existe», con caudal por unidad, cantidad y muro. Cuenta en la situación actual. Sin muro cuenta igual y el modelo pide el muro; en un muro medianero no cuenta y el modelo lo advierte. La IA puede proponerlo al analizar las fotos. |
+
+## Fuera de alcance
+
+- Las curvas sembradas son típicas, no de un fabricante: hay que reemplazarlas por las de la ficha del equipo que se instala.
+- Consumo eléctrico de los inyectores en el reporte.
