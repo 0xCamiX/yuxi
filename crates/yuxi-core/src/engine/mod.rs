@@ -7,3 +7,4 @@ pub mod network;
 pub mod physics;
 pub mod recommend;
 pub mod roof;
+pub mod supply;

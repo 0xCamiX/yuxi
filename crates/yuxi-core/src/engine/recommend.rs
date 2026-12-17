@@ -194,7 +194,7 @@ struct Context<'a> {
 
 impl Context<'_> {
     fn simulate(&self, scenario: &Scenario, turbines: &[InstalledTurbine], louvers: &[Opening]) -> SimResult {
-        network::simulate(&SimInput { model: self.model, site: self.site, scenario, loads: self.loads, turbines, extra_louvers: louvers, roof_absorptance: self.roof_absorptance })
+        network::simulate(&SimInput { model: self.model, site: self.site, scenario, loads: self.loads, turbines, extra_louvers: louvers, supply_fans: &[], fan_models: &[], roof_absorptance: self.roof_absorptance })
     }
 
     fn inlet_area(&self, scenario: &Scenario) -> f64 {
@@ -409,6 +409,9 @@ pub fn recommend(model: &BuildingModel, site: Site, loads: &InternalLoads, scena
             notes.push(Message::new(keys::RECOMMEND_NOTE_CALM_NOT_REACHABLE).with("target", target_ach));
         }
     }
+    if alternatives.iter().any(|a| !a.meets_design) {
+        notes.push(Message::new(keys::RECOMMEND_NOTE_SUPPLY_FANS_CAN_COMPENSATE).with("target", target_ach));
+    }
     if alternatives.iter().any(|a| a.cost.is_none()) {
         notes.push(Message::new(keys::RECOMMEND_NOTE_PRICES_MISSING));
     }
@@ -529,6 +532,10 @@ mod tests {
         assert_eq!(x.reason.key, keys::RECOMMEND_REASON_TARGET_NOT_REACHED);
         assert_eq!(x.reason.params["maxUnits"], layout::roof_capacity(&m, 50.0));
         assert!(!x.meets_design && x.quantity == layout::roof_capacity(&m, 50.0));
+        // ...and points to the supply fans to make up the rest.
+        let compensate = impossible.notes.iter().find(|n| n.key == keys::RECOMMEND_NOTE_SUPPLY_FANS_CAN_COMPENSATE).expect("supply fans note");
+        assert_eq!(compensate.params["target"], 400.0);
+        assert!(!r.notes.iter().any(|n| n.key == keys::RECOMMEND_NOTE_SUPPLY_FANS_CAN_COMPENSATE));
 
         // Wide-open building: the current openings already comply and no louvers are needed.
         let mut open = scenarios(25.0);

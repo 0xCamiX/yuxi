@@ -76,7 +76,13 @@ export default function ShareViewer({ token }: { token: string }) {
   const ink = inkOn(accent)
   const louverArea = details?.inletLouvers.reduce((sum, l) => sum + l.widthM * l.heightM, 0) ?? 0
   const turbineCount = details?.groups.reduce((n, g) => n + g.quantity, 0) ?? 0
-  const optionTitle = (o: SharedOption) => o.title || [...o.turbines.map((x) => t('pageTurbines', { count: x.quantity, name: x.name })), o.coating].filter(Boolean).join(' + ') || t('pageOptionUntitled', { id: o.id })
+  // Links published before supply fans existed come without them.
+  const fans = details?.supplyFans ?? []
+  const fanFlow = fans.reduce((sum, fan) => sum + fan.flowM3h, 0)
+  const optionTitle = (o: SharedOption) =>
+    o.title ||
+    [...o.turbines.map((x) => t('pageTurbines', { count: x.quantity, name: x.name })), (o.supplyFans ?? 0) > 0 && t.n('pageSupplyFans', o.supplyFans ?? 0, { flow: f.flow(o.supplyFlowM3h ?? 0) }), o.coating].filter(Boolean).join(' + ') ||
+    t('pageOptionUntitled', { id: o.id })
 
   return (
     <TooltipProvider delayDuration={350}>
@@ -194,10 +200,16 @@ export default function ShareViewer({ token }: { token: string }) {
                       )}
                     </li>
                   )}
+                  {fans.length > 0 && (
+                    <li className="rounded-lg border bg-card px-3 py-2" data-testid="share-supply-fans">
+                      <span className="font-medium">{t.n('pageSupplyFans', fans.length, { flow: f.flow(fanFlow) })}</span>
+                      <span className="block text-xs text-muted-foreground">{t('pageSupplyFansHint', { walls: [...new Set(fans.map((fan) => fan.wall))].sort().join(', ') })}</span>
+                    </li>
+                  )}
                   {louverArea > 0 && <li className="rounded-lg border bg-card px-3 py-2 font-medium">{t('pageLouvers', { area: f.area(louverArea) })}</li>}
                 </ul>
                 {details.note.trim() && <p className="text-sm leading-relaxed whitespace-pre-line">{details.note.trim()}</p>}
-                {snapshot.proposal && turbineCount > 0 && (
+                {snapshot.proposal && (turbineCount > 0 || fans.length > 0) && (
                   <div className="flex flex-col gap-2">
                     <h3 className="text-sm font-semibold">{t('pagePlanTitle')}</h3>
                     <div className="relative h-64 rounded-xl border bg-card p-3 sm:h-80">

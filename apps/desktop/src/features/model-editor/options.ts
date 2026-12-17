@@ -12,7 +12,7 @@ export const ROOF_MATERIALS: RoofMaterial[] = ['fiber_cement', 'metal', 'pvc', '
 export const TONES: ColorTone[] = ['light', 'medium', 'dark']
 export const WALL_MATERIALS: WallMaterial[] = ['masonry', 'concrete', 'metal_sheet', 'lightweight']
 export const CEILING_CONNECTIONS: CeilingConnection[] = ['none', 'grilles', 'ducts']
-export const VENT_KINDS: ExistingVentKind[] = ['wind_turbine', 'roof_opening', 'exhaust_fan']
+export const VENT_KINDS: ExistingVentKind[] = ['wind_turbine', 'roof_opening', 'exhaust_fan', 'supply_fan']
 
 /** Units the core has no user preference for; they read the same in every locale. */
 export const UNIT = { power: 'kW', throat: 'cm', percent: '%', degrees: '°' } as const

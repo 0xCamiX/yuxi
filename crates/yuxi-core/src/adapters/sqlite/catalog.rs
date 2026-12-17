@@ -3,7 +3,7 @@
 
 use super::{enum_from_text, enum_text, to_json, SqliteStore};
 use crate::clock::now;
-use crate::domain::catalog::{Catalog, CatalogAction, CatalogChange, CatalogEntity, Measurement, RoofCoating, TurbineBase, TurbineModel};
+use crate::domain::catalog::{Catalog, CatalogAction, CatalogChange, CatalogEntity, FanModel, Measurement, RoofCoating, TurbineBase, TurbineModel};
 use crate::domain::message::AppResult;
 use crate::ports::repository::CatalogRepository;
 use rusqlite::{params, OptionalExtension};
@@ -30,7 +30,7 @@ impl SqliteStore {
 
 impl CatalogRepository for SqliteStore {
     fn catalog(&self) -> AppResult<Catalog> {
-        Ok(Catalog { turbines: self.docs("turbines")?, bases: self.docs("bases")?, coatings: self.docs("coatings")? })
+        Ok(Catalog { turbines: self.docs("turbines")?, bases: self.docs("bases")?, coatings: self.docs("coatings")?, fans: self.docs("fans")? })
     }
 
     fn seed(&self, catalog: &Catalog) -> AppResult<()> {
@@ -45,6 +45,9 @@ impl CatalogRepository for SqliteStore {
         for k in &catalog.coatings {
             c.execute("INSERT OR IGNORE INTO coatings (id, doc) VALUES (?1, ?2)", params![k.id, to_json(k)?])?;
         }
+        for f in &catalog.fans {
+            c.execute("INSERT OR IGNORE INTO fans (id, doc) VALUES (?1, ?2)", params![f.id, to_json(f)?])?;
+        }
         Ok(())
     }
 
@@ -58,6 +61,10 @@ impl CatalogRepository for SqliteStore {
 
     fn save_coating(&self, coating: &RoofCoating, user: &str) -> AppResult<()> {
         self.save_catalog_item("coatings", CatalogEntity::Coating, &coating.id, coating, user)
+    }
+
+    fn save_fan(&self, fan: &FanModel, user: &str) -> AppResult<()> {
+        self.save_catalog_item("fans", CatalogEntity::Fan, &fan.id, fan, user)
     }
 
     fn history(&self, limit: u32) -> AppResult<Vec<CatalogChange>> {
@@ -123,6 +130,7 @@ mod tests {
             turbines: sorted_by_id(Catalog::initial(Locale::En).turbines, |t| t.id.clone()),
             bases: sorted_by_id(Catalog::initial(Locale::En).bases, |b| b.id.clone()),
             coatings: Catalog::initial(Locale::En).coatings,
+            fans: Catalog::initial(Locale::En).fans,
         });
         assert_eq!(r.users.list().unwrap().len(), 1);
         assert_eq!(r.settings.settings().unwrap(), Settings::default());
@@ -166,6 +174,13 @@ mod tests {
         let h = r.catalog.history(10).unwrap();
         assert_eq!((h.len(), h[0].entity, h[0].action, h[0].entity_id.as_str()), (3, CatalogEntity::Coating, CatalogAction::Updated, "coating-thermal"));
         assert_eq!(r.catalog.catalog().unwrap().coatings[0].price_per_m2, Some(18_000.0));
+        // So is the curve of a wall fan.
+        let mut fan = r.catalog.catalog().unwrap().fans[0].clone();
+        fan.curve[1].flow_m3h = 7500.0;
+        r.catalog.save_fan(&fan, "eng").unwrap();
+        let h = r.catalog.history(10).unwrap();
+        assert_eq!((h.len(), h[0].entity, h[0].entity_id.as_str()), (4, CatalogEntity::Fan, "fan-24"));
+        assert_eq!(r.catalog.catalog().unwrap().fan("fan-24").unwrap().curve[1].flow_m3h, 7500.0);
     }
 
     #[test]

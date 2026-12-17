@@ -1,6 +1,6 @@
 //! Project: a visit to a client, with its location, climate, scenarios and proposal.
 
-use super::building::{Opening, UseType};
+use super::building::{Opening, SupplyFan, UseType};
 use super::climate::Climate;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -260,6 +260,9 @@ pub struct Proposal {
     /// Additional air inlets the proposal requires.
     #[serde(default)]
     pub inlet_louvers: Vec<Opening>,
+    /// Fans in the walls that blow outdoor air in, to make up for the inlets.
+    #[serde(default)]
+    pub supply_fans: Vec<SupplyFan>,
     /// Thermal paint on the roof; `None` leaves the roof as it is.
     #[serde(default)]
     pub roof_coating: Option<RoofCoatingUse>,
@@ -274,7 +277,12 @@ impl Proposal {
 
     /// Whether the proposal changes anything in the building.
     pub fn has_measures(&self) -> bool {
-        self.total_turbines() > 0 || self.roof_coating.is_some()
+        self.total_turbines() > 0 || self.roof_coating.is_some() || !self.supply_fans.is_empty()
+    }
+
+    /// Air the proposal's supply fans blow in, all together (m³/h).
+    pub fn supply_flow_m3h(&self) -> f64 {
+        self.supply_fans.iter().map(|f| f.flow_m3h.max(0.0)).sum()
     }
 }
 
@@ -517,6 +525,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn supply_fans_count_as_a_measure_and_serialize_with_the_contract_names() {
+        let fan = SupplyFan { id: "I1".into(), wall: crate::domain::building::WallId::B, position_m: 5.0, height_m: 2.5, diameter_cm: 60.0, flow_m3h: 8000.0, price: None, model_id: None };
+        let mut proposal = Proposal::default();
+        assert!(!proposal.has_measures());
+        proposal.supply_fans = vec![fan.clone(), SupplyFan { id: "I2".into(), ..fan }];
+        assert!(proposal.has_measures());
+        assert_eq!(proposal.supply_flow_m3h(), 16000.0);
+        let v = serde_json::to_value(&proposal).unwrap();
+        assert_eq!(v["supplyFans"][0], serde_json::json!({ "id": "I1", "wall": "B", "positionM": 5.0, "heightM": 2.5, "diameterCm": 60.0, "flowM3h": 8000.0, "price": null, "modelId": null }));
+        // A fan stored without a price reads with none.
+        let old: SupplyFan = serde_json::from_value(serde_json::json!({ "id": "I1", "wall": "A", "positionM": 1.0, "heightM": 2.0, "diameterCm": 50.0, "flowM3h": 5000.0 })).unwrap();
+        assert_eq!((old.price, old.model_id), (None, None));
+    }
+
+    #[test]
     fn reads_projects_stored_with_a_single_proposal() {
         let mut v = serde_json::to_value(test_project()).unwrap();
         let map = v.as_object_mut().unwrap();
@@ -525,6 +548,8 @@ pub(crate) mod tests {
         map.insert("proposal".into(), serde_json::json!({ "title": "", "groups": [{ "modelId": "turbine-31", "quantity": 4, "neckHeightM": 0.3 }], "inletLouvers": [], "note": "" }));
         let p = Project::from_stored(v).unwrap();
         assert_eq!((p.proposals.len(), p.proposals[0].id.as_str(), p.proposals[0].status), (1, "P1", ProposalStatus::Draft));
+        // Proposals saved before supply fans existed open without any.
+        assert!(p.proposals[0].supply_fans.is_empty());
         assert_eq!(p.active_proposal_id.as_deref(), Some("P1"));
         assert_eq!(p.proposal().unwrap().total_turbines(), 4);
         // A project that never had one stays empty.

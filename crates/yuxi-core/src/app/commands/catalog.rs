@@ -1,9 +1,9 @@
-//! Catalog (turbines and bases) and field calibration.
+//! Catalog (turbines, bases, coatings and wall fans) and field calibration.
 
 use super::{IdArgs, NoArgs};
 use crate::app::core::{new_id, Ctx};
 use crate::app::registry::{MinRole, Registry};
-use crate::domain::catalog::{Catalog, CatalogChange, Measurement, ModelCalibration, RoofCoating, TurbineBase, TurbineModel};
+use crate::domain::catalog::{Catalog, CatalogChange, FanModel, Measurement, ModelCalibration, RoofCoating, TurbineBase, TurbineModel};
 use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::settings::Role;
 use crate::engine::{calibration, roof};
@@ -14,6 +14,7 @@ pub fn register(r: &mut Registry) {
     r.register("turbine_save", MinRole::Engineer, turbine_save);
     r.register("base_save", MinRole::Admin, base_save);
     r.register("coating_save", MinRole::Admin, coating_save);
+    r.register("fan_save", MinRole::Engineer, fan_save);
     r.register("measurements_list", MinRole::Advisor, measurements_list);
     r.register("measurement_save", MinRole::Engineer, measurement_save);
     r.register("measurement_delete", MinRole::Engineer, measurement_delete);
@@ -72,6 +73,37 @@ fn coating_save(ctx: &Ctx, args: CoatingArgs) -> AppResult<SavedCoating> {
     }
     ctx.repos().catalog.save_coating(&c, &ctx.user()?.name)?;
     Ok(SavedCoating { absorptance: roof::coating_absorptance(&c), coating: c })
+}
+
+#[derive(Deserialize)]
+struct FanArgs {
+    fan: FanModel,
+}
+
+fn fan_save(ctx: &Ctx, args: FanArgs) -> AppResult<FanModel> {
+    let user = ctx.user()?;
+    let mut f = args.fan;
+    if f.id.is_empty() {
+        f.id = format!("fan-{}", &new_id()[..8]);
+    }
+    f.name = f.name.trim().to_string();
+    if f.name.is_empty() || !(f.diameter_cm > 0.0) {
+        return Err(AppError::validation(keys::ERROR_FAN_NAME_OR_DIAMETER_MISSING));
+    }
+    f.curve.sort_by(|a, b| a.pressure_pa.total_cmp(&b.pressure_pa));
+    let first_at_zero = f.curve.first().is_some_and(|p| p.pressure_pa.abs() < 1e-9 && p.flow_m3h > 0.0);
+    let rising = f.curve.windows(2).all(|w| w[1].pressure_pa > w[0].pressure_pa + 1e-9 && w[1].flow_m3h <= w[0].flow_m3h + 1e-9);
+    if f.curve.len() < 2 || !first_at_zero || !rising || f.curve.iter().any(|p| !(p.flow_m3h >= 0.0)) {
+        return Err(AppError::validation(keys::ERROR_FAN_CURVE_INVALID));
+    }
+    // As with the turbines: the curve belongs to the engineer, prices and withdrawals to the admin.
+    let catalog = ctx.repos().catalog.catalog()?;
+    let (previous_price, previous_active) = catalog.fan(&f.id).map_or((None, true), |x| (x.price, x.active));
+    if (previous_price != f.price || previous_active != f.active) && user.role < Role::Admin {
+        return Err(AppError::forbidden(keys::ERROR_TURBINE_PRICE_ADMIN_ONLY));
+    }
+    ctx.repos().catalog.save_fan(&f, &user.name)?;
+    Ok(f)
 }
 
 #[derive(Deserialize)]

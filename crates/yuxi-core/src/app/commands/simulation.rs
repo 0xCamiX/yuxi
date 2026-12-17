@@ -4,13 +4,15 @@ use super::ProjectIdArgs;
 use crate::app::core::Ctx;
 use crate::app::registry::{MinRole, Registry};
 use crate::clock;
-use crate::domain::building::BuildingModel;
+use crate::domain::building::{BuildingModel, WallId};
 use crate::domain::message::{keys, AppError, AppResult};
-use crate::domain::project::{LayoutStrategy, ProjectStatus};
+use crate::domain::project::{LayoutStrategy, ProjectStatus, Proposal};
 use crate::engine::flow_field::{self, FlowField};
 use crate::engine::network::{self, SimInput, SimResult, ENGINE_VERSION};
+use crate::engine::physics;
 use crate::engine::recommend::{self, Recommendation};
 use crate::engine::layout;
+use crate::engine::supply::{self, FanSpec, SupplySizing};
 use crate::services::simulation::{self as service, Comparison, Measures, Simulation};
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +22,7 @@ pub fn register(r: &mut Registry) {
     r.register("recommend", MinRole::Advisor, recommend_cmd);
     r.register("proposals_compare", MinRole::Advisor, proposals_compare);
     r.register("turbines_layout", MinRole::Public, turbines_layout);
+    r.register("supply_fans_size", MinRole::Advisor, supply_fans_size);
 }
 
 /// Simulates every scenario of the project, stores the result and moves the
@@ -84,6 +87,8 @@ fn flow_field_cmd(ctx: &Ctx, args: FlowFieldArgs) -> AppResult<FlowFieldResult> 
         loads: &project.parameters.loads,
         turbines: &measures.turbines,
         extra_louvers: measures.louvers,
+        supply_fans: measures.supply_fans,
+        fan_models: &measures.fan_models,
         roof_absorptance: measures.roof_absorptance,
     });
     let cells = args.cells.unwrap_or(40_000).clamp(2_000, 150_000);
@@ -120,4 +125,62 @@ struct LayoutArgs {
 /// the proposal editor calls it while the advisor changes quantities.
 fn turbines_layout(_ctx: &Ctx, args: LayoutArgs) -> AppResult<Vec<[f64; 2]>> {
     Ok(layout::place(&args.model, args.quantity.min(300), args.throat_cm, args.strategy.unwrap_or_default()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SupplySizeArgs {
+    project_id: String,
+    /// The proposal as it stands in the editor, saved or not: its turbines,
+    /// louvers and coating count; its supply fans are the ones being replaced.
+    proposal: Proposal,
+    fan: FanSpec,
+}
+
+/// Fewest supply fans of the chosen unit that bring the proposal to the
+/// project's target in the design scenario, placed on the free walls.
+fn supply_fans_size(ctx: &Ctx, args: SupplySizeArgs) -> AppResult<SupplySizing> {
+    let repos = ctx.repos();
+    let project = repos.projects.get(&args.project_id)?;
+    let (_, model) = repos.models.current(&args.project_id)?.ok_or_else(|| AppError::validation(keys::ERROR_MODEL_MISSING))?;
+    service::require_valid(&model.validate(), keys::ERROR_SIMULATION_MODEL_HAS_ERRORS)?;
+    let design = recommend::design_scenario(&project.scenarios).ok_or_else(|| AppError::validation(keys::ERROR_SIMULATION_NO_SCENARIOS))?;
+    let base = service::roof_calibration(&project, &model).map(|c| c.absorptance);
+    let catalog = repos.catalog.catalog()?;
+    // The fans being sized replace the proposal's own.
+    let others = Proposal { supply_fans: vec![], ..args.proposal };
+    let measures = service::measures(&catalog, &model, base, &others)?;
+    let site = service::site_of(&project);
+    // A catalog unit brings its own size and rated flow.
+    let mut spec = args.fan;
+    let mut fan_models = measures.fan_models.clone();
+    if let Some(id) = &spec.model_id {
+        let x = catalog.fan(id).ok_or_else(|| AppError::not_found(keys::ERROR_NOT_FOUND_FAN_MODEL).with("id", id.as_str()))?;
+        spec.diameter_cm = x.diameter_cm;
+        spec.flow_m3h = x.rated_flow();
+        fan_models.push(x.clone());
+    }
+    // Walls from the one the design wind blows on most to the most sheltered.
+    let mut wind_order: Vec<(WallId, f64)> = WallId::ALL
+        .into_iter()
+        .filter(|w| !model.walls.get(*w).party_wall)
+        .map(|w| (w, physics::wall_cp(physics::incidence_angle(design.wind_direction_deg, w.azimuth(model.envelope.wall_a_azimuth_deg)), site.shelter)))
+        .collect();
+    wind_order.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let wind_order: Vec<WallId> = wind_order.into_iter().map(|(w, _)| w).collect();
+    let ach = |fans: &[crate::domain::building::SupplyFan]| {
+        network::simulate(&SimInput {
+            model: &model,
+            site,
+            scenario: design,
+            loads: &project.parameters.loads,
+            turbines: &measures.turbines,
+            extra_louvers: measures.louvers,
+            supply_fans: fans,
+            fan_models: &fan_models,
+            roof_absorptance: measures.roof_absorptance,
+        })
+        .ach
+    };
+    Ok(supply::size(&model, measures.louvers, &spec, &wind_order, &design.id, project.parameters.target_ach, ach))
 }

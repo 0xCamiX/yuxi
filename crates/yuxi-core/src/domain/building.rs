@@ -150,6 +150,8 @@ pub enum ExistingVentKind {
     WindTurbine,
     RoofOpening,
     ExhaustFan,
+    /// A fan already in a wall that blows outdoor air in.
+    SupplyFan,
 }
 
 /// Opening fields the AI could not estimate and that hold a typical value. The
@@ -336,6 +338,70 @@ pub struct Opening {
     pub pending_fields: Vec<PendingField>,
 }
 
+/// An industrial fan in an exterior wall that blows outdoor air into the
+/// building at a known flow. Proposals add them where the openings alone do
+/// not let in the air the target needs.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SupplyFan {
+    pub id: String,
+    pub wall: WallId,
+    /// Distance from the wall's left end, seen from outside, to the centre.
+    pub position_m: f64,
+    /// Height of the centre above the floor.
+    pub height_m: f64,
+    /// Diameter of the fan's ring. It only decides where the fan fits.
+    pub diameter_cm: f64,
+    /// Air it blows in at the small overpressure of a ventilated building (m³/h).
+    pub flow_m3h: f64,
+    /// Price per unit quoted by the advisor, for a fan that is not in the catalog.
+    #[serde(default)]
+    pub price: Option<f64>,
+    /// Catalog fan it is: with one, its flow follows the fan's pressure curve
+    /// and its price is the catalog's.
+    #[serde(default)]
+    pub model_id: Option<String>,
+}
+
+impl SupplyFan {
+    pub fn diameter_m(&self) -> f64 {
+        self.diameter_cm.max(0.0) / 100.0
+    }
+
+    /// Whether it blows air: a positive flow in a wall open to the outside.
+    pub fn works_in(&self, model: &BuildingModel) -> bool {
+        self.flow_m3h > 0.0 && !model.walls.get(self.wall).party_wall
+    }
+
+    /// The square of wall it takes, as an opening: the flow field uses it to
+    /// find the cells the air enters through.
+    pub fn footprint(&self) -> Opening {
+        let d = self.diameter_m();
+        Opening { id: self.id.clone(), wall: self.wall, position_m: self.position_m, width_m: d, height_m: d, sill_height_m: (self.height_m - d / 2.0).max(0.0), ..Self::footprint_like() }
+    }
+
+    /// An always-open louver on wall A: the base of a fan's footprint.
+    pub fn footprint_like() -> Opening {
+        Opening {
+            id: String::new(),
+            kind: OpeningKind::Louver,
+            wall: WallId::A,
+            position_m: 0.0,
+            width_m: 0.0,
+            height_m: 0.0,
+            sill_height_m: 0.0,
+            openable_fraction: 1.0,
+            insect_screen: false,
+            security_bars: false,
+            confidence: 1.0,
+            photos: vec![],
+            origin: DataOrigin::Advisor,
+            note: String::new(),
+            pending_fields: vec![],
+        }
+    }
+}
+
 /// A source of heat inside the building, drawn as a box that can be moved:
 /// a machine, an oven, a hot zone. Its heat comes from the nameplate power or,
 /// when that is unknown, from the temperature measured on its surface.
@@ -422,9 +488,12 @@ pub struct ExistingVentilation {
     /// Roof openings (ventilated ridge, open skylight): free area per unit.
     #[serde(default)]
     pub area_m2: Option<f64>,
-    /// Mechanical exhaust fans: flow per unit.
+    /// Mechanical exhaust and supply fans: flow per unit.
     #[serde(default)]
     pub flow_m3h: Option<f64>,
+    /// Supply fans: the wall they are in.
+    #[serde(default)]
+    pub wall: Option<WallId>,
     #[serde(default = "one")]
     pub confidence: f64,
     #[serde(default)]
@@ -828,10 +897,17 @@ impl BuildingModel {
             let missing = match v.kind {
                 ExistingVentKind::WindTurbine => v.throat_cm.map_or(true, |d| d <= 0.0),
                 ExistingVentKind::RoofOpening => v.area_m2.map_or(true, |a| a <= 0.0),
-                ExistingVentKind::ExhaustFan => v.flow_m3h.map_or(true, |q| q <= 0.0),
+                ExistingVentKind::ExhaustFan | ExistingVentKind::SupplyFan => v.flow_m3h.map_or(true, |q| q <= 0.0),
             };
             if missing {
                 f.push(Finding::warning(&v.id, Message::new(keys::FINDING_EXISTING_SIZE_MISSING)));
+            }
+            if v.kind == ExistingVentKind::SupplyFan {
+                match v.wall {
+                    None => f.push(Finding::warning(&v.id, Message::new(keys::FINDING_EXISTING_SUPPLY_WALL_MISSING))),
+                    Some(w) if self.walls.get(w).party_wall => f.push(Finding::warning(&v.id, Message::new(keys::FINDING_EXISTING_SUPPLY_ON_PARTY_WALL).with("wall", w.letter()))),
+                    Some(_) => {}
+                }
             }
         }
         if self.openings.iter().filter(|o| o.openable_fraction > 0.0).count() == 0 {

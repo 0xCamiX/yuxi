@@ -9,6 +9,7 @@ import { ChevronDownIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Field, FieldGrid, IconButton, NumberField, QuantityField, Section, SelectField, TextField, type Option } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
+import { WALLS } from '@yuxi/ui/lib/geometry'
 import type { ExistingVentilation, HeatSource } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -74,7 +75,7 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
   const sizeText = (size: BoxSize) => `${size.map((side) => f.num(f.toUser.length(side), 1)).join(' × ')} ${f.symbol.length}`
   const addVent = () => {
     const id = nextId(model.existingVentilation, 'X')
-    edit((m) => void m.existingVentilation.push({ id, kind: 'wind_turbine', quantity: 1, description: '', throatCm: 50, areaM2: null, flowM3h: null, confidence: 1, photos: [], origin: 'advisor' }), { atomic: true })
+    edit((m) => void m.existingVentilation.push({ id, kind: 'wind_turbine', quantity: 1, description: '', throatCm: 50, areaM2: null, flowM3h: null, wall: null, confidence: 1, photos: [], origin: 'advisor' }), { atomic: true })
     onSelect(id)
   }
 
@@ -216,9 +217,20 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
                     <QuantityField quantity="area" optional value={item.areaM2} min={0.01} max={500} onChange={(n) => updateVent(item.id, (v) => (v.areaM2 = n))} />
                   </Field>
                 )}
-                {item.kind === 'exhaust_fan' && (
+                {(item.kind === 'exhaust_fan' || item.kind === 'supply_fan') && (
                   <Field label={t('flowPerUnit')}>
                     <QuantityField quantity="flow" optional value={item.flowM3h} min={1} max={500000} decimals={0} onChange={(n) => updateVent(item.id, (v) => (v.flowM3h = n))} />
+                  </Field>
+                )}
+                {item.kind === 'supply_fan' && (
+                  <Field label={t('ventWall')} hint={t('ventWallHint')}>
+                    <SelectField
+                      value={item.wall}
+                      placeholder={t('ventWallPick')}
+                      options={WALLS.map((id) => ({ value: id, label: model.walls[id].partyWall ? t('wallOptionParty', { wall: id }) : te.dyn(`wall.${id}`) }))}
+                      onChange={(wall) => updateVent(item.id, (v) => (v.wall = wall))}
+                      data-testid={`vent-wall-${item.id}`}
+                    />
                   </Field>
                 )}
               </FieldGrid>

@@ -1,6 +1,6 @@
 // Proposal pages of the client report: the turbines, where they go on the roof,
-// the inlet check, the louvers it adds, the thermal paint and the quote in the
-// organization's currency.
+// the inlet check, the louvers and supply fans it adds, the thermal paint and
+// the quote in the organization's currency.
 
 import { spanAndRidge } from '@yuxi/ui/lib/geometry'
 import { CONTENT_WIDTH, INK, MARGIN, MUTED, type Cell } from './pdf-kit'
@@ -40,12 +40,18 @@ function roofPlan(ctx: ReportContext) {
   sheet.y = y0 + planH + 9
 }
 
+/** Whether the proposal has anything to show the client: turbines, supply fans or paint. */
+export function proposalHasMeasures(ctx: ReportContext): boolean {
+  const proposal = ctx.d.proposal
+  return !!proposal && (ctx.units > 0 || !!proposal.coating || proposal.supplyFans.length > 0)
+}
+
 export function proposalSection(ctx: ReportContext) {
   const { d, sheet } = ctx
   const { t, f } = ctx.text
   const w = wording(ctx)
   const proposal = d.proposal
-  if (!proposal || (ctx.units === 0 && !proposal.coating)) return
+  if (!proposal || !proposalHasMeasures(ctx)) return
 
   sheet.heading(t('pdfProposalTitle'), 42)
   if (ctx.units > 0) {
@@ -96,6 +102,14 @@ export function proposalSection(ctx: ReportContext) {
     )
     sheet.paragraph(t('pdfLouversNote'), { size: 8.5, color: MUTED })
   }
+  if (proposal.supplyFans.length > 0) {
+    sheet.table(
+      [t('pdfColSupplyFan'), t('pdfColWall'), t('pdfColCentreHeight'), t('pdfColDiameter'), t('pdfColFlow', { unit: f.symbol.flow })],
+      proposal.supplyFans.map((fan) => [fan.modelId && proposal.fanNames?.[fan.modelId] ? `${fan.id} · ${proposal.fanNames[fan.modelId]}` : fan.id, fan.wall, f.length(fan.heightM), t('pdfCm', { value: f.num(fan.diameterCm, 0) }), f.flow(fan.flowM3h)]),
+      { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+    )
+    sheet.paragraph(t('pdfSupplyNote'), { size: 8.5, color: MUTED })
+  }
   if (proposal.note.trim()) sheet.paragraph(proposal.note.trim())
 }
 
@@ -103,7 +117,7 @@ export function quoteSection(ctx: ReportContext) {
   const { d, sheet } = ctx
   const { t, f } = ctx.text
   const proposal = d.proposal
-  if (!proposal || (ctx.units === 0 && !proposal.coating)) return
+  if (!proposal || !proposalHasMeasures(ctx)) return
   const money = (v: number | null) => (v === null ? t('pdfToBeDefined') : f.money(v, d.currency))
 
   sheet.heading(t('pdfQuoteTitle'))
@@ -123,6 +137,17 @@ export function quoteSection(ctx: ReportContext) {
     const { name, coatingId, areaM2, pricePerM2 } = proposal.coating
     rows.push([t('pdfQuoteCoating', { name: name ?? coatingId }), f.area(areaM2, 0), money(pricePerM2), money(pricePerM2 === null ? null : pricePerM2 * areaM2)])
     total = total === null || pricePerM2 === null ? null : total + pricePerM2 * areaM2
+  }
+  // One row per kind of supply fan: the same catalog model, or the same flow and quoted price.
+  const kinds = new Map<string, { name: string; price: number | null; count: number }>()
+  for (const fan of proposal.supplyFans) {
+    const modelName = fan.modelId ? proposal.fanNames?.[fan.modelId] : undefined
+    const key = modelName ? `model|${fan.modelId}` : `${fan.flowM3h}|${fan.price}`
+    kinds.set(key, { name: modelName ?? t('pdfQuoteSupplyFan', { flow: f.flow(fan.flowM3h) }), price: fan.price, count: (kinds.get(key)?.count ?? 0) + 1 })
+  }
+  for (const { name, price, count } of kinds.values()) {
+    rows.push([name, f.num(count, 0), money(price), money(price === null ? null : price * count)])
+    total = total === null || price === null ? null : total + price * count
   }
   rows.push([
     { content: t('pdfQuoteTotal', { currency: d.currency }), colSpan: 3, styles: { fontStyle: 'bold' } },

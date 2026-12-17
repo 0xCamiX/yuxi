@@ -3,12 +3,14 @@
 // needs to show a draft before it is saved.
 
 import { WALLS, wallLength } from '@yuxi/ui/lib/geometry'
-import type { BuildingModel, Catalog, Opening, Proposal, RoofCoating, RoofCoatingUse, RoofMaterial, TurbineBase, TurbineGroup, TurbineModel } from '@yuxi/ui/lib/types'
+import type { BuildingModel, Catalog, FanModel, Opening, Proposal, RoofCoating, RoofCoatingUse, RoofMaterial, SupplyFan, TurbineBase, TurbineGroup, TurbineModel } from '@yuxi/ui/lib/types'
 import { roofArea } from '@/lib/proposals'
 
 export const MAX_TURBINES = 150
 const DEFAULT_NECK_HEIGHT_M = 0.3
 const DEFAULT_THROAT_CM = 50
+/** A 24" industrial wall fan: the unit offered until the advisor picks another. */
+export const DEFAULT_SUPPLY_FAN = { diameterCm: 60, flowM3h: 8000, heightM: 2.5 }
 
 export function turbineOf(catalog: Catalog | null, modelId: string): TurbineModel | null {
   return catalog?.turbines.find((x) => x.id === modelId) ?? null
@@ -16,6 +18,10 @@ export function turbineOf(catalog: Catalog | null, modelId: string): TurbineMode
 
 export function throatOf(catalog: Catalog | null, modelId: string): number {
   return turbineOf(catalog, modelId)?.throatCm ?? DEFAULT_THROAT_CM
+}
+
+export function fanOf(catalog: Catalog | null, modelId: string | null | undefined): FanModel | null {
+  return modelId ? (catalog?.fans.find((x) => x.id === modelId) ?? null) : null
 }
 
 export function coatingOf(catalog: Catalog | null, coatingId: string | undefined): RoofCoating | null {
@@ -27,16 +33,21 @@ export function coatedArea(model: BuildingModel, coating: RoofCoatingUse): numbe
   return roofArea(model) * Math.min(Math.max(coating.coverage, 0), 1)
 }
 
-/** "6 × Yuxi 24 + 2 × Yuxi 16 + Thermal roof paint": the title of a proposal the user has not named. Empty when it has nothing yet. */
-export function composedTitle(proposal: Pick<Proposal, 'groups'> & Partial<Pick<Proposal, 'roofCoating'>>, catalog: Catalog | null): string {
+/**
+ * "6 × Yuxi 24 + 4 supply fans + Thermal roof paint": the title of a proposal the
+ * user has not named. Empty when it has nothing yet. `fans` words the supply fans.
+ */
+export function composedTitle(proposal: Pick<Proposal, 'groups'> & Partial<Pick<Proposal, 'roofCoating' | 'supplyFans'>>, catalog: Catalog | null, fans?: (count: number) => string): string {
   const parts = proposal.groups.filter((g) => g.quantity > 0).map((g) => `${g.quantity} × ${turbineOf(catalog, g.modelId)?.name ?? g.modelId}`)
+  const fanCount = proposal.supplyFans?.length ?? 0
+  if (fanCount > 0 && fans) parts.push(fans(fanCount))
   if (proposal.roofCoating) parts.push(coatingOf(catalog, proposal.roofCoating.coatingId)?.name ?? proposal.roofCoating.coatingId)
   return parts.join(' + ')
 }
 
 /** What to call a proposal: its own title, else what it is made of, else `fallback`. */
-export function proposalTitle(proposal: Proposal, catalog: Catalog | null, fallback: string): string {
-  return proposal.title.trim() || composedTitle(proposal, catalog) || fallback
+export function proposalTitle(proposal: Proposal, catalog: Catalog | null, fallback: string, fans?: (count: number) => string): string {
+  return proposal.title.trim() || composedTitle(proposal, catalog, fans) || fallback
 }
 
 /** Base the core picks when the group does not name one: by roof material, exact throat first. */
@@ -60,8 +71,12 @@ export interface CostRow {
   subtotal: number | null
 }
 
-/** Turbines, bases and the coating with catalog prices. The total is null while any price is missing. */
-export function proposalCost(proposal: Proposal, catalog: Catalog | null, model: BuildingModel, baseFallback: string): { rows: CostRow[]; total: number | null } {
+/**
+ * Turbines, bases and the coating with catalog prices, and the supply fans at the
+ * price the advisor quoted. The total is null while any price is missing.
+ * `fanName` words one kind of supply fan (by its flow).
+ */
+export function proposalCost(proposal: Proposal, catalog: Catalog | null, model: BuildingModel, baseFallback: string, fanName: (flowM3h: number) => string): { rows: CostRow[]; total: number | null } {
   const rows: CostRow[] = []
   let total: number | null = 0
   for (const group of proposal.groups) {
@@ -82,6 +97,20 @@ export function proposalCost(proposal: Proposal, catalog: Catalog | null, model:
     rows.push({ name: coating?.name ?? proposal.roofCoating.coatingId, quantity: area, perArea: true, unitPrice, subtotal })
     total = total === null || subtotal === null ? null : total + subtotal
   }
+  // One row per kind of fan: the same catalog model, or the same flow and quoted price.
+  const kinds = new Map<string, { name: string; price: number | null; count: number }>()
+  for (const fan of proposal.supplyFans) {
+    const model = fanOf(catalog, fan.modelId)
+    const key = model ? `model|${model.id}` : `${fan.flowM3h}|${fan.price}`
+    const kind = kinds.get(key) ?? { name: model?.name ?? fanName(fan.flowM3h), price: model ? model.price : fan.price, count: 0 }
+    kind.count++
+    kinds.set(key, kind)
+  }
+  for (const kind of kinds.values()) {
+    const subtotal = kind.price === null ? null : kind.price * kind.count
+    rows.push({ name: kind.name, quantity: kind.count, unitPrice: kind.price, subtotal })
+    total = total === null || subtotal === null ? null : total + subtotal
+  }
   return { rows, total }
 }
 
@@ -99,6 +128,39 @@ export function newGroup(proposal: Proposal | null, catalog: Catalog | null): Tu
   const turbine = catalog?.turbines.find((x) => x.active)
   if (!turbine) return null
   return { modelId: turbine.id, quantity: 1, neckHeightM: proposal?.groups[0]?.neckHeightM ?? DEFAULT_NECK_HEIGHT_M, strategy: 'ridge', positions: [], baseId: null }
+}
+
+/** First free supply-fan id (I1, I2…), clear of the openings and louvers too. */
+function nextFanId(model: BuildingModel, proposal: Proposal): string {
+  const taken = new Set([...model.openings, ...proposal.inletLouvers, ...proposal.supplyFans].map((x) => x.id))
+  let n = 1
+  while (taken.has(`I${n}`)) n++
+  return `I${n}`
+}
+
+/** Highest centre a fan of `diameterCm` can take: under the eave, or the ceiling when there is one. */
+export function maxFanHeight(model: BuildingModel, diameterCm: number): number {
+  const ceiling = model.roof.ceiling
+  const top = ceiling.exists && ceiling.heightM > 0 ? Math.min(ceiling.heightM, model.envelope.eaveHeightM) : model.envelope.eaveHeightM
+  return Math.max(diameterCm / 200 + 0.1, top - diameterCm / 200 - 0.1)
+}
+
+/** A supply fan like the last one (or the usual 24" unit) in the middle of the first wall that is not a party wall; null when every wall is one. */
+export function newSupplyFan(model: BuildingModel, proposal: Proposal): SupplyFan | null {
+  const wall = WALLS.find((id) => !model.walls[id].partyWall)
+  if (!wall) return null
+  const like = proposal.supplyFans.at(-1)
+  const diameterCm = like?.diameterCm ?? DEFAULT_SUPPLY_FAN.diameterCm
+  return {
+    id: nextFanId(model, proposal),
+    wall,
+    positionM: Math.round((wallLength(model, wall) / 2) * 100) / 100,
+    heightM: Math.min(like?.heightM ?? DEFAULT_SUPPLY_FAN.heightM, maxFanHeight(model, diameterCm)),
+    diameterCm,
+    flowM3h: like?.flowM3h ?? DEFAULT_SUPPLY_FAN.flowM3h,
+    price: like?.price ?? null,
+    modelId: like?.modelId ?? null,
+  }
 }
 
 /** A low louver centred on the first wall that is not a party wall; null when every wall is one. */

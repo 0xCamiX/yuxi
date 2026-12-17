@@ -223,6 +223,14 @@ const report = {
   draftNoticeOther: "The report is about proposal {id}, a draft; the final one of this project is {final}. Open that one in Proposal to report it.",
   finalNotice: "The report is about proposal {id}, the final one.",
   reviewProposals: "Go to the proposals",
+  contentSupplyFans: "Air supply fans in the walls",
+  pdfSupplyItem: "air supply fans: {count} ({flow} in all)",
+  pdfColSupplyFan: "Supply fan",
+  pdfColDiameter: "Diameter",
+  pdfColFlow: "Flow ({unit})",
+  pdfColCentreHeight: "Centre above the floor",
+  pdfSupplyNote: "Industrial fans that blow outdoor air in, to make up for the inlets. The rated flow holds while the building has outlets for the air; their location is indicative.",
+  pdfQuoteSupplyFan: "Air supply fan of {flow}",
 }
 
 export default report

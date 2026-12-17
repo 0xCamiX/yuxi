@@ -30,7 +30,7 @@ export default function Scene({ snapshot, token, variant }: { snapshot: ShareSna
 
   const design = snapshot.scenarios.find((s) => s.id === snapshot.designScenarioId) ?? snapshot.scenarios[0] ?? null
   const result = (variant === 'proposed' ? snapshot.proposed : snapshot.current)?.find((r) => r.scenarioId === design?.id) ?? null
-  const catalog = useMemo<Catalog>(() => ({ turbines: snapshot.turbines, bases: [], coatings: [] }), [snapshot])
+  const catalog = useMemo<Catalog>(() => ({ turbines: snapshot.turbines, bases: [], coatings: [], fans: [] }), [snapshot])
 
   return (
     <Viewer3D

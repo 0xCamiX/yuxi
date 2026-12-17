@@ -541,6 +541,117 @@ fn several_proposals_with_thermal_paint_and_a_final_choice() {
 }
 
 #[test]
+fn supply_fans_make_up_for_the_inlets_and_reach_the_target() {
+    let f = signed_in();
+    let bundle = f.core.dispatch("project_create_sample", json!({})).unwrap();
+    let id = bundle["project"]["id"].as_str().unwrap().to_string();
+    let target = bundle["project"]["parameters"]["targetAch"].as_f64().unwrap();
+    let fan = json!({"diameterCm": 60.0, "flowM3h": 8000.0, "price": 450.0});
+
+    // With nothing else in the proposal, the fans alone have to reach the target.
+    let sizing = f.core.dispatch("supply_fans_size", json!({"projectId": id, "proposal": {}, "fan": fan})).unwrap();
+    let quantity = sizing["quantity"].as_u64().unwrap();
+    assert!(quantity > 0 && sizing["meets"] == true, "{sizing}");
+    assert!(sizing["achWithout"].as_f64().unwrap() < target && sizing["achWith"].as_f64().unwrap() >= target);
+    assert_eq!((sizing["scenarioId"].as_str(), sizing["fans"].as_array().unwrap().len() as u64), (Some("mean-wind"), quantity));
+    assert_eq!(sizing["fans"][0]["id"], "I1");
+
+    // The other measures of the proposal count: a recommended alternative already
+    // meets the target, and a few turbines never ask for more fans. Fans
+    // pressurize the room, so turbines add little fresh air on top of them.
+    let rec = f.core.dispatch("recommend", json!({"projectId": id})).unwrap();
+    let mut turbines = rec["alternatives"][0]["proposal"].clone();
+    let met = f.core.dispatch("supply_fans_size", json!({"projectId": id, "proposal": turbines, "fan": fan})).unwrap();
+    assert_eq!((met["quantity"].as_u64(), met["meets"].as_bool()), (Some(0), Some(true)), "{met}");
+    turbines["groups"][0]["quantity"] = json!(2);
+    let fewer = f.core.dispatch("supply_fans_size", json!({"projectId": id, "proposal": turbines, "fan": fan})).unwrap();
+    assert!(fewer["quantity"].as_u64().unwrap() <= quantity && fewer["achWithout"].as_f64() > sizing["achWithout"].as_f64(), "{fewer}");
+
+    // Saved, the proposal reaches the target in the design scenario, and the report lists and prices them.
+    let mut project = bundle["project"].clone();
+    project["proposals"] = json!([{"groups": [], "supplyFans": sizing["fans"]}]);
+    f.core.dispatch("project_save", json!({"project": project})).unwrap();
+    let sim = f.core.dispatch("simulate", json!({"projectId": id})).unwrap();
+    let design = sim["proposed"].as_array().unwrap().iter().find(|r| r["scenarioId"] == "mean-wind").unwrap();
+    assert!(design["ach"].as_f64().unwrap() >= target);
+    assert!(design["paths"].as_array().unwrap().iter().any(|p| p["kind"] == "supply_fan" && p["wall"].is_string()));
+    let rep = f.core.dispatch("report_data", json!({"projectId": id})).unwrap();
+    assert_eq!(rep["proposal"]["supplyFans"].as_array().unwrap().len() as u64, quantity);
+    assert_eq!(rep["proposal"]["cost"].as_f64(), Some(450.0 * quantity as f64));
+    let comparison = f.core.dispatch("proposals_compare", json!({"projectId": id})).unwrap();
+    assert_eq!(comparison["proposals"][0]["supplyFans"].as_u64(), Some(quantity));
+    assert_eq!(comparison["proposals"][0]["supplyFlowM3h"].as_f64(), Some(8000.0 * quantity as f64));
+    let field = f.core.dispatch("flow_field", json!({"projectId": id, "scenarioId": "mean-wind", "variant": "proposed", "cells": 4000})).unwrap();
+    assert!(field["field"]["sources"].as_array().unwrap().iter().any(|s| s["id"].as_str().is_some_and(|i| i.starts_with('I'))), "{}", field["field"]["sources"]);
+
+    // Already compliant: nothing to add.
+    let mut met = bundle["project"]["parameters"].clone();
+    met["targetAch"] = json!(0.1);
+    let mut project = f.core.dispatch("project_get", json!({"id": id})).unwrap()["project"].clone();
+    project["parameters"] = met;
+    f.core.dispatch("project_save", json!({"project": project})).unwrap();
+    let none = f.core.dispatch("supply_fans_size", json!({"projectId": id, "proposal": {}, "fan": fan})).unwrap();
+    assert_eq!((none["quantity"].as_u64(), none["meets"].as_bool()), (Some(0), Some(true)));
+}
+
+#[test]
+fn wall_fans_are_kept_in_the_catalog_and_sized_by_their_curve() {
+    let f = signed_in();
+    let catalog = f.core.dispatch("catalog_get", json!({})).unwrap();
+    let fans = catalog["catalog"]["fans"].as_array().unwrap();
+    assert_eq!((fans.len(), fans[0]["id"].as_str(), fans[0]["curve"][0]["pressurePa"].as_f64()), (2, Some("fan-24"), Some(0.0)));
+
+    // A new fan needs a name, a diameter and a curve that starts at 0 Pa and never rises.
+    let mut fan = json!({"id": "", "name": "Wall fan 30\"", "diameterCm": 75.0, "curve": [{"pressurePa": 40.0, "flowM3h": 9000.0}, {"pressurePa": 0.0, "flowM3h": 12000.0}], "price": 1_200_000.0});
+    let saved = f.core.dispatch("fan_save", json!({"fan": fan})).unwrap();
+    assert!(saved["id"].as_str().unwrap().starts_with("fan-") && saved["curve"][0]["pressurePa"] == 0.0 && saved["active"] == true);
+    fan["curve"] = json!([{"pressurePa": 0.0, "flowM3h": 9000.0}, {"pressurePa": 40.0, "flowM3h": 9500.0}]);
+    assert_eq!(err(&f.core, "fan_save", json!({"fan": fan})).key(), keys::ERROR_FAN_CURVE_INVALID);
+    fan["curve"] = json!([{"pressurePa": 10.0, "flowM3h": 9000.0}, {"pressurePa": 40.0, "flowM3h": 5000.0}]);
+    assert_eq!(err(&f.core, "fan_save", json!({"fan": fan})).key(), keys::ERROR_FAN_CURVE_INVALID);
+    fan["name"] = json!(" ");
+    assert_eq!(err(&f.core, "fan_save", json!({"fan": fan})).key(), keys::ERROR_FAN_NAME_OR_DIAMETER_MISSING);
+    let history = f.core.dispatch("catalog_get", json!({})).unwrap()["history"].clone();
+    assert_eq!((history[0]["entity"].as_str(), history[0]["action"].as_str()), (Some("fan"), Some("created")));
+
+    // An engineer keeps the curve; the price is the admin's.
+    let luis = f.core.dispatch("user_save", json!({"user": {"id": "", "name": "Luis", "role": "engineer"}})).unwrap();
+    f.core.dispatch("session_login", json!({"userId": luis["id"]})).unwrap();
+    let mut mine = saved.clone();
+    mine["curve"][1]["flowM3h"] = json!(8500.0);
+    f.core.dispatch("fan_save", json!({"fan": mine})).unwrap();
+    mine["price"] = json!(1.0);
+    assert_eq!(err(&f.core, "fan_save", json!({"fan": mine})).key(), keys::ERROR_TURBINE_PRICE_ADMIN_ONLY);
+    f.core.dispatch("session_login", json!({"userId": "admin"})).unwrap();
+
+    // Sized with a catalog fan: its rated flow and size come from the catalog, and the windward wall fills first.
+    let bundle = f.core.dispatch("project_create_sample", json!({})).unwrap();
+    let id = bundle["project"]["id"].as_str().unwrap().to_string();
+    let design = bundle["project"]["scenarios"].as_array().unwrap().iter().find(|s| s["isDesign"] == true).unwrap().clone();
+    let spec = json!({"diameterCm": 10.0, "flowM3h": 1.0, "modelId": "fan-36", "placement": "windward"});
+    let sizing = f.core.dispatch("supply_fans_size", json!({"projectId": id, "proposal": {}, "fan": spec})).unwrap();
+    assert!(sizing["meets"] == true && sizing["quantity"].as_u64().unwrap() > 0, "{sizing}");
+    let placed = sizing["fans"].as_array().unwrap();
+    assert!(placed.iter().all(|x| x["modelId"] == "fan-36" && x["diameterCm"] == 90.0 && x["flowM3h"] == 18000.0 && x["price"].is_null()));
+    let walls: std::collections::BTreeSet<&str> = placed.iter().map(|x| x["wall"].as_str().unwrap()).collect();
+    assert_eq!(walls.len(), 1, "a few fans fit on the windward wall alone: {walls:?} (wind from {})", design["windDirectionDeg"]);
+    // Saved and simulated, the curve holds them under their rating.
+    let mut project = bundle["project"].clone();
+    project["proposals"] = json!([{"groups": [], "supplyFans": placed}]);
+    f.core.dispatch("project_save", json!({"project": project})).unwrap();
+    let sim = f.core.dispatch("simulate", json!({"projectId": id})).unwrap();
+    let r = sim["proposed"].as_array().unwrap().iter().find(|r| r["scenarioId"] == design["id"]).unwrap();
+    let blown: f64 = r["paths"].as_array().unwrap().iter().filter(|p| p["kind"] == "supply_fan").map(|p| p["inflowM3h"].as_f64().unwrap()).sum();
+    assert!(blown < 18000.0 * placed.len() as f64 && blown > 0.5 * 18000.0 * placed.len() as f64, "{blown}");
+    // A fan that left the catalog stops the simulation with its name.
+    let mut gone = project.clone();
+    gone["proposals"][0]["supplyFans"][0]["modelId"] = json!("fan-gone");
+    f.core.dispatch("project_save", json!({"project": gone})).unwrap();
+    let e = err(&f.core, "simulate", json!({"projectId": id}));
+    assert_eq!((e.key(), e.message.params["id"].as_str()), (keys::ERROR_NOT_FOUND_FAN_MODEL, Some("fan-gone")));
+}
+
+#[test]
 fn the_site_is_located_from_the_shared_map_link() {
     let (_dir, core, _) = with_stubs(Some(1000.0));
     core.dispatch("session_login", json!({"userId": "admin"})).unwrap();

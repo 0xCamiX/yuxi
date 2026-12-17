@@ -301,6 +301,29 @@ try {
   await id('roof-plan').waitFor()
   await shot('proposal-roof-plan')
   await page.keyboard.press('v')
+  // A third option with air supply fans alone, sized by the core for the target.
+  await id('proposal-new').click()
+  await id('proposal-new-supply').click()
+  await saved()
+  // The catalog's 24" wall fan, on the windward wall first.
+  await id('supply-placement').click()
+  await page.getByRole('option', { name: 'Windward wall first' }).click()
+  await id('supply-compensate-run').click()
+  await id('proposal-supply-fan').first().waitFor({ timeout: 30000 })
+  await saved()
+  const withFans = (await api('project_get', { id: projectId })).data.project
+  const fansOption = withFans.proposals.find((p) => p.id === withFans.activeProposalId)
+  check(fansOption.supplyFans.length > 0 && fansOption.groups.length === 0 && fansOption.supplyFans.every((f) => f.modelId === 'fan-24' && f.flowM3h === 9000), 'supply fans alone are sized for the target with the catalog fan')
+  check(new Set(fansOption.supplyFans.map((f) => f.wall)).size <= 2, 'windward placement keeps the fans on the walls the wind blows on')
+  check(await id('supply-compensate').getByText('air changes per hour').isVisible(), 'the sizing says how far the fans take the proposal')
+  await shot('proposal-supply-fans', 1500)
+  const compared = (await api('proposals_compare', { projectId })).data
+  check(compared.proposals.find((p) => p.id === fansOption.id)?.meetsDesign === true, 'the option with supply fans meets the target in the design scenario')
+  // Back to the final option for the rest of the walkthrough.
+  await id('proposal-picker').click()
+  await page.getByRole('option', { name: /^P1 · / }).click()
+  await saved()
+  check((await api('project_get', { id: projectId })).data.project.activeProposalId === 'P1', 'the final option is open again')
 
   console.log('6. Simulation with turbines')
   await step('simulation')
@@ -381,6 +404,13 @@ try {
   await id('catalog-coatings').waitFor()
   check(await id('catalog-coatings').getByText('Thermal roof paint').isVisible(), 'the catalog lists the thermal paint with its field test')
   await shot('catalog-coatings')
+  await id('catalog-tab-fans').click()
+  await id('catalog-fans').waitFor()
+  check(await id('catalog-fan-fan-24').getByText('Provisional curve').isVisible(), 'the catalog lists the wall fans with their curve')
+  await id('catalog-fan-fan-24').getByRole('button').click()
+  await id('fan-dialog').waitFor()
+  await shot('catalog-fan')
+  await page.keyboard.press('Escape')
   await openPage('/calibration.html')
   await shot('calibration', 900)
   await openPage('/usage.html')

@@ -1,8 +1,8 @@
 //! Use cases around the engine: run every scenario of a project, with and
 //! without the proposal, and gather everything the client report shows.
 
-use crate::domain::building::{BuildingModel, DataOrigin, Finding, ModelVersion, Opening, CONFIDENCE_THRESHOLD};
-use crate::domain::catalog::{absorptance, ach_range, AchRange, Catalog};
+use crate::domain::building::{BuildingModel, DataOrigin, Finding, ModelVersion, Opening, SupplyFan, CONFIDENCE_THRESHOLD};
+use crate::domain::catalog::{absorptance, ach_range, AchRange, Catalog, FanModel};
 use crate::domain::climate::ClimateSource;
 use crate::domain::message::{keys, AppError, AppResult, Message};
 use crate::domain::photo::PhotoRecord;
@@ -59,6 +59,9 @@ pub fn active_proposal(project: &Project) -> Option<&Proposal> {
 pub struct Measures<'a> {
     pub turbines: Vec<InstalledTurbine>,
     pub louvers: &'a [Opening],
+    pub supply_fans: &'a [SupplyFan],
+    /// Catalog models of the supply fans that name one.
+    pub fan_models: Vec<FanModel>,
     /// `None` leaves the roof with the absorptance of its tone.
     pub roof_absorptance: Option<f64>,
 }
@@ -67,8 +70,20 @@ impl Measures<'_> {
     /// The building as it is today. `base` is the roof's absorptance when it
     /// was calibrated to a measurement.
     pub fn none(base: Option<f64>) -> Self {
-        Measures { turbines: vec![], louvers: &[], roof_absorptance: base }
+        Measures { turbines: vec![], louvers: &[], supply_fans: &[], fan_models: vec![], roof_absorptance: base }
     }
+}
+
+/// Catalog models of the proposal's supply fans; an error names one that left the catalog.
+pub fn fan_models(catalog: &Catalog, proposal: &Proposal) -> AppResult<Vec<FanModel>> {
+    let mut models: Vec<FanModel> = vec![];
+    for id in proposal.supply_fans.iter().filter_map(|f| f.model_id.as_deref()) {
+        if models.iter().any(|m| m.id == id) {
+            continue;
+        }
+        models.push(catalog.fan(id).cloned().ok_or_else(|| AppError::not_found(keys::ERROR_NOT_FOUND_FAN_MODEL).with("id", id))?);
+    }
+    Ok(models)
 }
 
 /// Roof area the proposal coats.
@@ -85,11 +100,11 @@ pub fn measures<'a>(catalog: &Catalog, model: &BuildingModel, base: Option<f64>,
         }
         None => base,
     };
-    Ok(Measures { turbines: installed(catalog, proposal)?, louvers: &proposal.inlet_louvers, roof_absorptance })
+    Ok(Measures { turbines: installed(catalog, proposal)?, louvers: &proposal.inlet_louvers, supply_fans: &proposal.supply_fans, fan_models: fan_models(catalog, proposal)?, roof_absorptance })
 }
 
-/// Turbines with their bases and the coating at catalog prices; `None` while
-/// an item or a price is missing.
+/// Turbines with their bases and the coating at catalog prices, and the supply
+/// fans at the price the advisor quoted; `None` while an item or a price is missing.
 pub fn proposal_cost(model: &BuildingModel, catalog: &Catalog, proposal: &Proposal) -> Option<f64> {
     let mut total = 0.0;
     for g in proposal.groups.iter().filter(|g| g.quantity > 0) {
@@ -99,6 +114,12 @@ pub fn proposal_cost(model: &BuildingModel, catalog: &Catalog, proposal: &Propos
     }
     if let Some(applied) = &proposal.roof_coating {
         total += catalog.coating(&applied.coating_id)?.price_per_m2? * coating_area(model, applied);
+    }
+    for fan in &proposal.supply_fans {
+        total += match &fan.model_id {
+            Some(id) => catalog.fan(id)?.price?,
+            None => fan.price?,
+        };
     }
     Some(total)
 }
@@ -127,6 +148,8 @@ fn run_all(project: &Project, model: &BuildingModel, measures: &Measures) -> Vec
                 loads: &project.parameters.loads,
                 turbines: &measures.turbines,
                 extra_louvers: measures.louvers,
+                supply_fans: measures.supply_fans,
+                fan_models: &measures.fan_models,
                 roof_absorptance: measures.roof_absorptance,
             })
         })
@@ -179,6 +202,9 @@ pub struct ProposalComparison {
     pub roof_surface_temp_c: Option<f64>,
     pub turbines: u32,
     pub coating_area_m2: f64,
+    pub supply_fans: u32,
+    /// Air the supply fans blow in, all together (m³/h).
+    pub supply_flow_m3h: f64,
     /// Equipment and coating at catalog prices; `None` while a price is missing.
     pub cost: Option<f64>,
     /// Why it could not be simulated (an item left the catalog).
@@ -228,6 +254,8 @@ pub fn compare(project: &Project, model: &BuildingModel, catalog: &Catalog) -> A
                 roof_surface_temp_c,
                 turbines: p.total_turbines(),
                 coating_area_m2: p.roof_coating.as_ref().map_or(0.0, |c| coating_area(model, c)),
+                supply_fans: p.supply_fans.len() as u32,
+                supply_flow_m3h: p.supply_flow_m3h(),
                 cost: proposal_cost(model, catalog, p),
                 error,
             }
@@ -324,6 +352,10 @@ pub struct ReportProposal {
     pub note: String,
     pub groups: Vec<ReportGroup>,
     pub inlet_louvers: Vec<Opening>,
+    /// With the catalog price of the ones that name a model.
+    pub supply_fans: Vec<SupplyFan>,
+    /// Names of the catalog fans they name, by model id.
+    pub fan_names: std::collections::BTreeMap<String, String>,
     pub coating: Option<ReportCoating>,
     /// Inlet check in the design scenario; `None` without scenarios or turbines.
     pub inlets: Option<InletCheck>,
@@ -462,6 +494,15 @@ pub fn build_report(input: ReportInput) -> ReportData {
             note: p.note.clone(),
             groups,
             inlet_louvers: p.inlet_louvers.clone(),
+            supply_fans: p
+                .supply_fans
+                .iter()
+                .map(|fan| match fan.model_id.as_deref().and_then(|id| catalog.fan(id)) {
+                    Some(model) => SupplyFan { price: model.price, ..fan.clone() },
+                    None => fan.clone(),
+                })
+                .collect(),
+            fan_names: p.supply_fans.iter().filter_map(|fan| fan.model_id.as_deref().and_then(|id| catalog.fan(id))).map(|m| (m.id.clone(), m.name.clone())).collect(),
             coating,
             inlets: design.as_ref().filter(|_| p.total_turbines() > 0).map(|s| recommend::inlet_check(&model, s, p, catalog)),
             cost: proposal_cost(&model, catalog, p),

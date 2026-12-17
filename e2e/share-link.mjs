@@ -90,7 +90,18 @@ try {
   const project = (await core('project_get', { id: projectId })).project
   project.client = { name: 'Textiles del Valle', contact: 'Marta Ruiz', phone: '+57 300 555 0101', email: 'marta@textiles.example' }
   project.proposals = [
-    { ...first, title: 'Extractores y pintura térmica', status: 'final', roofCoating: { coatingId: 'coating-thermal', coverage: 1 }, note: 'Instalación en dos días, sin detener la operación.' },
+    {
+      ...first,
+      title: 'Extractores y pintura térmica',
+      status: 'final',
+      roofCoating: { coatingId: 'coating-thermal', coverage: 1 },
+      // Two supply fans with a quoted price, to see them listed and the price travel only with the prices.
+      supplyFans: [
+        { id: 'I1', wall: 'D', positionM: 6, heightM: 2.5, diameterCm: 60, flowM3h: 8000, price: 4567000, modelId: null },
+        { id: 'I2', wall: 'D', positionM: 14, heightM: 2.5, diameterCm: 60, flowM3h: 8000, price: 4567000, modelId: null },
+      ],
+      note: 'Instalación en dos días, sin detener la operación.',
+    },
     second,
   ]
   await core('project_save', { project })
@@ -166,6 +177,7 @@ try {
   check((await id('share-proposal').innerText()).includes('Pintura térmica') && (await id('share-proposal').innerText()).includes('Cali'), 'it lists what is proposed, with the field test of the paint')
   check((await id('share-options').locator('tbody tr').count()) === 3, 'the options are compared with the building today')
   check(/\$\s?[\d.]+/.test(await id('share-quote').innerText()), 'the quote shows prices because the advisor included them')
+  check((await id('share-supply-fans').innerText()).includes('2 inyectores de aire en los muros (16.000 m³/h en total)') && (await id('share-supply-fans').innerText()).includes('Muros D'), 'it lists the air supply fans, their flow and their wall')
   for (const section of ['share-proposal', 'share-results', 'share-options', 'share-quote']) {
     await id(section).scrollIntoViewIfNeeded()
     await shot(`link-${section.slice(6)}`, 400)
@@ -208,6 +220,7 @@ try {
   await id('share-pin-open').click()
   await id('share-viewer').waitFor({ timeout: 60000 })
   check((await id('share-quote').count()) === 0 && (await id('share-options').count()) === 0, 'the replaced link no longer shows prices or the other options')
+  check(!(await page.content()).includes('4567000'), 'without prices, the quoted price of the supply fans is not in the page')
   await page.reload()
   await id('share-viewer').waitFor({ timeout: 60000 })
   check(true, 'the browser is remembered after the PIN')

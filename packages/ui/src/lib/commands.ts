@@ -7,9 +7,9 @@
 // sign-in.
 
 import type {
-  AppInfo, BuildingModel, Catalog, CatalogChange, Estimate, Finding, FlowField, JobState, LayoutStrategy, Lists, Measurement,
-  ModelCalibration, ModelVersion, Photo, Preferences, Project, ProjectBundle, ProjectSummary, ProposalsComparison, Recommendation, ReportData,
-  RoofCoating, Settings, ShareLink, ShareOptions, SimResult, Simulation, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
+  AppInfo, BuildingModel, Catalog, CatalogChange, Estimate, FanModel, FanSpec, Finding, FlowField, JobState, LayoutStrategy, Lists, Measurement,
+  ModelCalibration, ModelVersion, Photo, Preferences, Project, ProjectBundle, ProjectSummary, Proposal, ProposalsComparison, Recommendation, ReportData,
+  RoofCoating, Settings, ShareLink, ShareOptions, SimResult, Simulation, SupplySizing, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
 } from './types'
 
 export interface Commands {
@@ -98,6 +98,8 @@ export interface Commands {
   proposals_compare: { args: { projectId: string }; result: ProposalsComparison }
   /** Public. Plan positions for `quantity` turbines under a layout strategy. */
   turbines_layout: { args: { model: BuildingModel; quantity: number; throatCm: number; strategy?: LayoutStrategy }; result: [number, number][] }
+  /** Fewest supply fans of `fan` that bring `proposal` (as it stands in the editor) to the target in the design scenario, placed on the free walls. Its own supply fans are the ones replaced. */
+  supply_fans_size: { args: { projectId: string; proposal: Proposal; fan: FanSpec }; result: SupplySizing }
 
   // --- Catalog and calibration ---------------------------------------------
   /** `coatingAbsorptance`: share of the sun each coating leaves the roof absorbing, by coating id. */
@@ -108,6 +110,8 @@ export interface Commands {
   base_save: { args: { base: TurbineBase }; result: TurbineBase }
   /** Admin. New coating: `id: ''`. */
   coating_save: { args: { coating: RoofCoating }; result: { coating: RoofCoating; absorptance: number } }
+  /** Engineer. Only an admin may change `price` or `active`. New fan: `id: ''`. The curve must start at 0 Pa and its flow never rise. */
+  fan_save: { args: { fan: FanModel }; result: FanModel }
   measurements_list: { args: Record<string, never>; result: ModelCalibration[] }
   /** Engineer. New reading: `id: ''`. */
   measurement_save: { args: { measurement: Measurement }; result: Measurement }

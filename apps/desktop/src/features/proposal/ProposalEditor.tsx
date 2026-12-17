@@ -1,6 +1,6 @@
 // The open proposal: title, note and whether it is the final one, its turbine
-// groups, the thermal paint, how it performs, the inlet louvers it adds and
-// what it all costs.
+// groups, the thermal paint, how it performs, the inlet louvers and the supply
+// fans it adds and what it all costs.
 
 import { PlusIcon } from 'lucide-react'
 import { cn } from 'cn'
@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { Field, Pill, Section, Spinner, SwitchField, TextAreaField, TextField } from '@yuxi/ui/components/fields'
 import { useScenarioName } from '@yuxi/ui/features/simulation/labels'
 import { useT } from '@yuxi/ui/i18n'
-import type { BuildingModel, Catalog, Proposal, Scenario, Simulation, TurbineGroup } from '@yuxi/ui/lib/types'
+import type { BuildingModel, Catalog, FanSpec, Proposal, Scenario, Simulation, SupplySizing, TurbineGroup } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { resultFor } from '@/features/simulation/useSimulation'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
@@ -17,8 +17,9 @@ import { CoatingEditor } from './CoatingEditor'
 import { GroupEditor } from './GroupEditor'
 import { LouversEditor } from './LouversEditor'
 import { composedTitle, proposalCost } from './proposal-utils'
+import { SupplyFansEditor } from './SupplyFansEditor'
 
-export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, currency, scenarios, simulation, simulating, selectedGroup, onSelectGroup, onChange, onFinal, onRedistribute, onAddGroup, onAddLouver, onRemove, onOpenPlan }: {
+export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, currency, scenarios, targetAch, simulation, simulating, selectedGroup, onSelectGroup, onChange, onFinal, onRedistribute, onAddGroup, onAddLouver, onAddSupplyFan, onCompensate, onRemove, onOpenPlan }: {
   proposal: Proposal
   model: BuildingModel
   catalog: Catalog | null
@@ -26,6 +27,8 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
   coatingAbsorptance: Record<string, number>
   currency: string
   scenarios: Scenario[]
+  /** Air changes per hour the project aims for. */
+  targetAch: number
   /** Last simulation of the saved proposal. */
   simulation: Simulation | null
   simulating: boolean
@@ -37,6 +40,9 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
   onRedistribute: (index: number, changes?: Partial<TurbineGroup>) => void
   onAddGroup: () => void
   onAddLouver: () => void
+  onAddSupplyFan: () => void
+  /** Sizes the supply fans of `fan` for the target and puts them in the proposal. */
+  onCompensate: (fan: FanSpec) => Promise<SupplySizing | undefined>
   onRemove: () => void
   onOpenPlan: () => void
 }) {
@@ -45,7 +51,8 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
   const f = useUnits()
   const scenarioName = useScenarioName()
   const goTo = useWorkspaceNav((s) => s.goTo)
-  const cost = proposalCost(proposal, catalog, model, t('costBase'))
+  const cost = proposalCost(proposal, catalog, model, t('costBase'), (flow) => t('supplyFanCost', { flow: f.flow(flow) }))
+  const fansTitle = (count: number) => t.n('titleSupplyFans', count)
   const money = (v: number | null) => (v === null ? tc('toBeDefined') : f.money(v, currency))
   const target = simulation?.targetAch ?? 0
   // The stored simulation may still be the one of another proposal while this one is being saved.
@@ -70,7 +77,7 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
       >
         <div className="flex flex-col gap-3">
           <Field label={t('titleLabel')} hint={t('titleHint')}>
-            <TextField value={proposal.title} placeholder={composedTitle(proposal, catalog)} maxLength={120} onChange={(v) => onChange((p) => (p.title = v))} />
+            <TextField value={proposal.title} placeholder={composedTitle(proposal, catalog, fansTitle)} maxLength={120} onChange={(v) => onChange((p) => (p.title = v))} />
           </Field>
           <Field label={t('noteLabel')} hint={t('noteHint')}>
             <TextAreaField value={proposal.note} rows={2} onChange={(v) => onChange((p) => (p.note = v))} />
@@ -175,6 +182,19 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
           model={model}
           onChange={(mutate) => onChange((p) => mutate(p.inletLouvers))}
           onAdd={onAddLouver}
+        />
+      </Section>
+
+      <Section title={t('supplyTitle')} description={t('supplyHint')} collapsible defaultOpen={proposal.supplyFans.length > 0 || proposal.groups.length === 0}>
+        <SupplyFansEditor
+          fans={proposal.supplyFans}
+          model={model}
+          catalog={catalog}
+          targetAch={targetAch}
+          currency={currency}
+          onChange={(mutate) => onChange((p) => mutate(p.supplyFans))}
+          onAdd={onAddSupplyFan}
+          onCompensate={onCompensate}
         />
       </Section>
 

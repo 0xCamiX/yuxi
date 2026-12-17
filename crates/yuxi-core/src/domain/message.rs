@@ -299,6 +299,8 @@ pub mod keys {
         ERROR_NOT_FOUND_REPORT = "error.not_found.report";
         /// `id`
         ERROR_NOT_FOUND_TURBINE_MODEL = "error.not_found.turbine_model";
+        /// `id`
+        ERROR_NOT_FOUND_FAN_MODEL = "error.not_found.fan_model";
         /// `city`
         ERROR_NOT_FOUND_CITY = "error.not_found.city";
         /// `id`
@@ -450,6 +452,8 @@ pub mod keys {
         ERROR_TURBINE_PRICE_ADMIN_ONLY = "error.turbine.price_admin_only";
         ERROR_BASE_NAME_OR_MATERIALS_MISSING = "error.base.name_or_materials_missing";
         ERROR_COATING_NAME_MISSING = "error.coating.name_missing";
+        ERROR_FAN_NAME_OR_DIAMETER_MISSING = "error.fan.name_or_diameter_missing";
+        ERROR_FAN_CURVE_INVALID = "error.fan.curve_invalid";
         /// `min:temp_delta_c`, `max:temp_delta_c`
         ERROR_COATING_REDUCTION_OUT_OF_RANGE = "error.coating.reduction_out_of_range";
         /// `min:num0`, `max:num0` (W/m²)
@@ -519,6 +523,9 @@ pub mod keys {
         /// `min:temp_c`, `max:temp_c`
         FINDING_ROOF_MEASURED_TEMP_OUT_OF_RANGE = "finding.roof.measured_temp_out_of_range";
         FINDING_EXISTING_SIZE_MISSING = "finding.existing.size_missing";
+        FINDING_EXISTING_SUPPLY_WALL_MISSING = "finding.existing.supply_wall_missing";
+        /// `wall`
+        FINDING_EXISTING_SUPPLY_ON_PARTY_WALL = "finding.existing.supply_on_party_wall";
         FINDING_OPENINGS_NO_INLETS = "finding.openings.no_inlets";
         /// `count`
         FINDING_QUESTIONS_CRITICAL_OPEN = "finding.questions.critical_open";
@@ -535,6 +542,13 @@ pub mod keys {
         /// `name`
         ENGINE_CURVE_PROVISIONAL = "engine.curve_provisional";
         ENGINE_FAN_WITHOUT_INLET = "engine.fan_without_inlet";
+        ENGINE_SUPPLY_FAN_WITHOUT_OUTLET = "engine.supply_fan_without_outlet";
+        /// `name`, `pressure:num0` (Pa), `flow:flow_m3h`, `share:pct`
+        ENGINE_SUPPLY_FAN_OPERATING_POINT = "engine.supply_fan_operating_point";
+        /// `name`
+        ENGINE_SUPPLY_FAN_CURVE_PROVISIONAL = "engine.supply_fan_curve_provisional";
+        /// `pressure:num0` (Pa), `limit:num0` (Pa)
+        ENGINE_SUPPLY_FAN_HIGH_PRESSURE = "engine.supply_fan_high_pressure";
         /// `cap:temp_delta_c`
         ENGINE_TEMPERATURE_CAPPED = "engine.temperature_capped";
         ENGINE_TURBINE_BACKFLOW = "engine.turbine_backflow";
@@ -564,6 +578,8 @@ pub mod keys {
         RECOMMEND_NOTE_CALM_NOT_REACHABLE = "recommend.note.calm_not_reachable";
         RECOMMEND_NOTE_PRICES_MISSING = "recommend.note.prices_missing";
         RECOMMEND_NOTE_CURVES_PROVISIONAL = "recommend.note.curves_provisional";
+        /// `target:num1`
+        RECOMMEND_NOTE_SUPPLY_FANS_CAN_COMPENSATE = "recommend.note.supply_fans_can_compensate";
 
         // --- Report warnings -----------------------------------------------
         REPORT_WARNING_MODEL_LIMITS = "report.warning.model_limits";

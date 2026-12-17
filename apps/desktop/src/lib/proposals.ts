@@ -12,9 +12,9 @@ export function activeProposal(project: WithProposals): Proposal | null {
   return project.proposals.find((p) => p.id === project.activeProposalId) ?? null
 }
 
-/** Whether the proposal changes anything in the building: turbines or thermal paint. */
+/** Whether the proposal changes anything in the building: turbines, supply fans or thermal paint. */
 export function hasMeasures(proposal: Proposal | null | undefined): boolean {
-  return !!proposal && (proposal.groups.some((g) => g.quantity > 0) || proposal.roofCoating !== null)
+  return !!proposal && (proposal.groups.some((g) => g.quantity > 0) || proposal.roofCoating !== null || proposal.supplyFans.length > 0)
 }
 
 export function turbineCount(proposal: Proposal | null | undefined): number {
@@ -29,7 +29,7 @@ export function nextProposalId(proposals: Proposal[]): string {
 }
 
 export function emptyProposal(id: string): Proposal {
-  return { id, title: '', status: 'draft', groups: [], inletLouvers: [], roofCoating: null, note: '' }
+  return { id, title: '', status: 'draft', groups: [], inletLouvers: [], supplyFans: [], roofCoating: null, note: '' }
 }
 
 /** Adds a proposal as a draft and opens it. Returns its id. */
