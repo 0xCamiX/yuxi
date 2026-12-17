@@ -9,7 +9,7 @@
 import { formatDate } from '@yuxi/ui/lib/format'
 import type { ReportData } from '@yuxi/ui/lib/types'
 import { CONTENT_WIDTH, fitImage, GOOD, INK, MARGIN, MUTED, PAGE_WIDTH, PAPER, RULE, Sheet, SHORT, type ReportText, type Rgb } from './pdf-kit'
-import { proposalSection, quoteSection } from './pdf-proposal'
+import { proposalHasMeasures, proposalSection, quoteSection } from './pdf-proposal'
 import { basisSection, buildingSection, climateSection, resultOf, resultsSection, versionsSection, warningsSection, wording, type ReportContext } from './pdf-sections'
 
 export type { ReportText } from './pdf-kit'
@@ -109,8 +109,10 @@ function summary(ctx: ReportContext, images: ReportImages) {
   }
 
   const coating = d.proposal?.coating
-  if (d.proposal && (ctx.units > 0 || coating)) {
+  if (d.proposal && proposalHasMeasures(ctx)) {
     const parts = d.proposal.groups.filter((g) => g.quantity > 0).map((g) => t('pdfUnits', { count: g.quantity, name: g.name ?? g.modelId }))
+    const fans = d.proposal.supplyFans
+    if (fans.length > 0) parts.push(t('pdfSupplyItem', { count: fans.length, flow: f.flow(fans.reduce((sum, fan) => sum + fan.flowM3h, 0)) }))
     if (coating) parts.push(t('pdfCoatingItem', { name: coating.name ?? coating.coatingId, area: f.area(coating.areaM2, 0) }))
     const list = parts.join(' + ')
     const louvers = d.proposal.inletLouvers.reduce((sum, louver) => sum + louver.widthM * louver.heightM, 0)

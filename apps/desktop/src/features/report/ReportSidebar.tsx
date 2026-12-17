@@ -25,6 +25,7 @@ export function ReportContents({ data }: { data: ReportData | null }) {
     [withProposal, t('contentComparison')],
     [withProposal && (data?.proposal?.groups.length ?? 0) > 0, t('contentTurbines')],
     [withProposal && (data?.proposal?.inletLouvers.length ?? 0) > 0, t('contentLouvers')],
+    [withProposal && (data?.proposal?.supplyFans.length ?? 0) > 0, t('contentSupplyFans')],
     [!!data?.proposal?.coating, t('contentCoating')],
     [true, t('contentBasis')],
     [true, t('contentWarnings')],

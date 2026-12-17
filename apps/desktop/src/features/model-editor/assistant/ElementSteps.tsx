@@ -92,7 +92,7 @@ export function VentStep({ item, edit, photos, onDone }: StepProps & { item: Exi
             <QuantityField quantity="area" optional value={item.areaM2} min={0.01} max={500} onChange={(n) => update((v) => (v.areaM2 = n))} />
           </Field>
         )}
-        {item.kind === 'exhaust_fan' && (
+        {(item.kind === 'exhaust_fan' || item.kind === 'supply_fan') && (
           <Field label={missing(t('flowPerUnit'))}>
             <QuantityField quantity="flow" optional value={item.flowM3h} min={1} max={500000} decimals={0} onChange={(n) => update((v) => (v.flowM3h = n))} />
           </Field>

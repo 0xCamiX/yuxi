@@ -256,6 +256,9 @@ const model = {
   grillePosition: "Position of the centre",
   grilleDragHint: "Drag a grille in the 3D view, or type its position. Arrow keys nudge the selected one.",
   grillesNotCounted: "These grilles only count with the connection set to grilles.",
+  ventWall: "Wall",
+  ventWallHint: "The wall the supply fan is in: it decides the wind on it.",
+  ventWallPick: "Choose the wall",
 }
 
 export default model

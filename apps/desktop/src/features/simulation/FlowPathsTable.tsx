@@ -30,7 +30,9 @@ export function FlowPathsTable({ paths }: { paths: PathResult[] }) {
       <TableBody>
         {paths.map((p) => {
           const closed = p.effectiveAreaM2 === 0 && p.kind === 'opening'
-          const detail = [p.kind === 'ceiling' ? null : te.dyn(`pathKind.${p.kind}`), closed ? t('pathClosed') : t('pathArea', { area: f.area(p.effectiveAreaM2, 2) }), t('pathHeight', { height: f.length(p.heightM, 1) })]
+          // A supply fan forces its flow: it has no effective area to show.
+          const area = p.kind === 'supply_fan' ? null : closed ? t('pathClosed') : t('pathArea', { area: f.area(p.effectiveAreaM2, 2) })
+          const detail = [p.kind === 'ceiling' ? null : te.dyn(`pathKind.${p.kind}`), area, t('pathHeight', { height: f.length(p.heightM, 1) })]
           return (
             <TableRow key={`${p.kind}-${p.id}`}>
               <TableCell className="whitespace-normal">

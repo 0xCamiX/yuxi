@@ -70,7 +70,15 @@ export function stepStatuses(bundle: ProjectBundle, t: Translator<'workspace'>):
 
   const open = activeProposal(project)
   const turbines = turbineCount(open)
-  const proposal = turbines > 0 ? status('complete', t.n('hintProposalComplete', turbines)) : hasMeasures(open) ? status('complete', t('hintProposalCoating')) : status('empty', t('hintProposalEmpty'))
+  const fans = open?.supplyFans.length ?? 0
+  const proposal =
+    turbines > 0
+      ? status('complete', t.n('hintProposalComplete', turbines))
+      : fans > 0
+        ? status('complete', t.n('hintProposalSupply', fans))
+        : hasMeasures(open)
+          ? status('complete', t('hintProposalCoating'))
+          : status('empty', t('hintProposalEmpty'))
 
   const report = reports.length > 0 ? status('complete', t.n('hintReportComplete', reports.length)) : status('empty', t('hintReportEmpty'))
 

@@ -52,6 +52,8 @@ const workspace = {
   hintReportComplete_one: "{count} report generated.",
   hintReportComplete_other: "{count} reports generated.",
   hintProposalCoating: "Thermal paint proposed for the roof.",
+  hintProposalSupply_one: "{count} air supply fan proposed.",
+  hintProposalSupply_other: "{count} air supply fans proposed.",
 }
 
 export default workspace

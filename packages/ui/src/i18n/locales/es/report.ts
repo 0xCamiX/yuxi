@@ -225,6 +225,14 @@ const report: typeof en = {
   draftNoticeOther: "El informe trata de la propuesta {id}, un borrador; la final de este proyecto es la {final}. Ábrala en Propuesta para generar su informe.",
   finalNotice: "El informe trata de la propuesta {id}, la final.",
   reviewProposals: "Ir a las propuestas",
+  contentSupplyFans: "Inyectores de aire en los muros",
+  pdfSupplyItem: "inyectores de aire: {count} ({flow} en total)",
+  pdfColSupplyFan: "Inyector",
+  pdfColDiameter: "Diámetro",
+  pdfColFlow: "Caudal ({unit})",
+  pdfColCentreHeight: "Centro sobre el piso",
+  pdfSupplyNote: "Ventiladores industriales que empujan aire de afuera hacia adentro para compensar las entradas. El caudal de placa vale mientras el recinto tenga salidas para el aire; su ubicación es indicativa.",
+  pdfQuoteSupplyFan: "Inyector de aire de {flow}",
 }
 
 export default report

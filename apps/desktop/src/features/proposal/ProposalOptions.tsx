@@ -44,7 +44,12 @@ export function ProposalOptions({ proposals, activeId, model, catalog, currency,
     [t('optionRoof'), roofC !== null && roofC !== undefined ? f.temp(roofC) : tc('emptyValue')],
   ]
   const contents = (p: Proposal) => {
-    const parts = [turbineCount(p) > 0 && t.n('optionTurbines', turbineCount(p)), p.roofCoating && t('optionPaint', { area: f.area(coatedArea(model, p.roofCoating), 0) })].filter(Boolean)
+    const supplyFlow = p.supplyFans.reduce((sum, fan) => sum + fan.flowM3h, 0)
+    const parts = [
+      turbineCount(p) > 0 && t.n('optionTurbines', turbineCount(p)),
+      p.supplyFans.length > 0 && t.n('optionSupplyFans', p.supplyFans.length, { flow: f.flow(supplyFlow) }),
+      p.roofCoating && t('optionPaint', { area: f.area(coatedArea(model, p.roofCoating), 0) }),
+    ].filter(Boolean)
     return parts.length > 0 ? parts.join(' + ') : t('optionNothing')
   }
 
@@ -74,7 +79,7 @@ export function ProposalOptions({ proposals, activeId, model, catalog, currency,
             <header className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="min-w-0 text-sm font-semibold">
                 <span className="text-muted-foreground">{p.id} · </span>
-                {proposalTitle(p, catalog, t('untitled', { id: p.id }))}
+                {proposalTitle(p, catalog, t('untitled', { id: p.id }), (count) => t.n('titleSupplyFans', count))}
               </h4>
               <div className="flex flex-wrap gap-1">
                 <Pill tone={final ? 'success' : 'neutral'}>{final ? t('statusFinal') : t('statusDraft')}</Pill>

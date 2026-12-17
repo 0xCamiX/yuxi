@@ -42,7 +42,7 @@ export type WallMaterial = 'masonry' | 'concrete' | 'metal_sheet' | 'lightweight
 export type CeilingConnection = 'none' | 'grilles' | 'ducts'
 export type OpeningKind = 'window' | 'door' | 'gate' | 'louver' | 'lattice'
 export type DataOrigin = 'ai' | 'advisor'
-export type ExistingVentKind = 'wind_turbine' | 'roof_opening' | 'exhaust_fan'
+export type ExistingVentKind = 'wind_turbine' | 'roof_opening' | 'exhaust_fan' | 'supply_fan'
 /** Opening fields the AI could not estimate and that still hold a typical value. */
 export type PendingField = 'positionM' | 'widthM' | 'heightM' | 'sillHeightM' | 'openableFraction'
 
@@ -108,6 +108,22 @@ export interface Opening {
   note: string
   pendingFields: PendingField[]
 }
+/** An industrial fan in an exterior wall that blows outdoor air in at a known flow. */
+export interface SupplyFan {
+  id: string
+  wall: WallId
+  /** Distance from the wall's left end, seen from outside, to the centre. */
+  positionM: number
+  /** Height of the centre above the floor. */
+  heightM: number
+  diameterCm: number
+  /** Air it blows in, per unit (m³/h). */
+  flowM3h: number
+  /** Price per unit quoted by the advisor, for a fan that is not in the catalog. */
+  price: number | null
+  /** Catalog fan it is: its flow follows the fan's curve and its price is the catalog's. */
+  modelId: string | null
+}
 /** A source of heat drawn as a movable box. Its heat is the nameplate power or, without one, what the core derives from the temperature measured on its surface. */
 export interface HeatSource {
   id: string
@@ -136,6 +152,8 @@ export interface ExistingVentilation {
   throatCm: number | null
   areaM2: number | null
   flowM3h: number | null
+  /** Supply fans: the wall they are in. */
+  wall: WallId | null
   confidence: number
   photos: string[]
   origin: DataOrigin
@@ -248,6 +266,8 @@ export interface Proposal {
   groups: TurbineGroup[]
   /** Low inlet louvers the proposal adds. */
   inletLouvers: Opening[]
+  /** Fans in the walls that blow outdoor air in, to make up for the inlets. */
+  supplyFans: SupplyFan[]
   roofCoating: RoofCoatingUse | null
   note: string
 }
@@ -382,12 +402,12 @@ export interface JobState {
 // Simulation
 // ---------------------------------------------------------------------------
 
-export type PathKind = 'opening' | 'proposed_louver' | 'turbine' | 'existing' | 'ceiling'
+export type PathKind = 'opening' | 'proposed_louver' | 'turbine' | 'existing' | 'ceiling' | 'supply_fan'
 export interface PathResult {
-  /** Opening id, turbine model id, existing-ventilation id, or `ceiling`. */
+  /** Opening id, turbine model id, existing-ventilation id, supply-fan id, or `ceiling`. */
   id: string
   kind: PathKind
-  /** Set for wall openings and proposed louvers. */
+  /** Set for wall openings and proposed louvers; the wall is also set for supply fans. */
   openingKind: OpeningKind | null
   wall: WallId | null
   /** Set for turbines and existing ventilation. */
@@ -530,6 +550,9 @@ export interface ProposalComparison {
   roofSurfaceTempC: number | null
   turbines: number
   coatingAreaM2: number
+  supplyFans: number
+  /** Air the supply fans blow in, all together (m³/h). */
+  supplyFlowM3h: number
   /** Equipment and coating at catalog prices; null while a price is missing. */
   cost: number | null
   /** Why it could not be simulated (an item left the catalog). */
@@ -573,6 +596,34 @@ export interface Alternative {
   /** Null while a catalog price is missing. */
   cost: number | null
   notices: Message[]
+}
+/** The unit the advisor chose to make up for the inlets. */
+export type FanPlacement = 'spread' | 'windward'
+export interface FanSpec {
+  diameterCm: number
+  /** Rated flow; a catalog model brings its own. */
+  flowM3h: number
+  /** Centre above the floor; null takes the usual 2.5 m. */
+  heightM?: number | null
+  /** For a fan that is not in the catalog. */
+  price?: number | null
+  modelId?: string | null
+  /** Over every free wall, or the windward wall of the design scenario first. */
+  placement?: FanPlacement
+}
+/** Fewest fans of the chosen unit that bring the proposal to the target in the design scenario. */
+export interface SupplySizing {
+  scenarioId: string
+  targetAch: number
+  /** With the proposal's other measures and no supply fans. */
+  achWithout: number
+  achWith: number
+  quantity: number
+  /** Most fans of this size the free stretches of the walls take. */
+  capacity: number
+  /** Whether the target is met, already without fans or with them. */
+  meets: boolean
+  fans: SupplyFan[]
 }
 export interface Recommendation {
   targetAch: number
@@ -640,12 +691,28 @@ export interface RoofCoating {
   note: string
   active: boolean
 }
-export interface Catalog { turbines: TurbineModel[]; bases: TurbineBase[]; coatings: RoofCoating[] }
+/** One point of a wall fan's curve: the flow it delivers against a static pressure. */
+export interface FanCurvePoint { pressurePa: number; flowM3h: number }
+/** An industrial wall fan that blows air in, with its flow–pressure curve. */
+export interface FanModel {
+  /** `''` for a new one: the core names it. */
+  id: string
+  name: string
+  diameterCm: number
+  /** From 0 Pa upwards; the flow never rises. */
+  curve: FanCurvePoint[]
+  curveProvisional: boolean
+  powerW: number | null
+  price: number | null
+  note: string
+  active: boolean
+}
+export interface Catalog { turbines: TurbineModel[]; bases: TurbineBase[]; coatings: RoofCoating[]; fans: FanModel[] }
 export interface CatalogChange {
   id: number
   date: string
   user: string
-  entity: 'turbine' | 'base' | 'coating'
+  entity: 'turbine' | 'base' | 'coating' | 'fan'
   entityId: string
   action: 'created' | 'updated'
   before: Record<string, unknown> | null
@@ -803,6 +870,9 @@ export interface SharedOption {
   /** Name of the roof coating, if it applies one. */
   coating: string | null
   coatingAreaM2: number
+  /** Air supply fans it adds in the walls, and the air they blow in together. Missing in links published before they existed. */
+  supplyFans?: number
+  supplyFlowM3h?: number
   ach: number | null
   indoorTempC: number | null
   roofSurfaceTempC: number | null
@@ -928,6 +998,10 @@ export interface ReportData {
       base: { name: string; note: string; price: number | null } | null
     }[]
     inletLouvers: Opening[]
+    /** With the catalog price of the ones that name a model. */
+    supplyFans: SupplyFan[]
+    /** Names of the catalog fans they name, by model id. */
+    fanNames: Record<string, string>
     coating: {
       coatingId: string
       /** Catalog data; null if the coating is no longer in the catalog. */

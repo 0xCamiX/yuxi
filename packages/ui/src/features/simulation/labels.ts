@@ -11,7 +11,7 @@ export function useScenarioName(): (scenario: Pick<Scenario, 'name' | 'kind'>) =
   return useCallback((scenario) => scenario.name.trim() || te.dyn(`scenario.${scenario.kind}`), [te])
 }
 
-/** "V1 · Window, Wall A", "6 × Yuxi 24", "Ceiling grilles". */
+/** "V1 · Window, Wall A", "6 × Yuxi 24", "I1 · Wall B", "Ceiling grilles". */
 export function usePathLabel(): (path: PathResult) => string {
   const t = useT('simulation')
   const te = useT('enums')
@@ -31,6 +31,8 @@ export function usePathLabel(): (path: PathResult) => string {
         }
         case 'ceiling':
           return te.dyn('pathKind.ceiling')
+        case 'supply_fan':
+          return path.wall ? t('pathOpening', { id: path.id, detail: te.dyn(`wall.${path.wall}`) }) : path.id
       }
     },
     [t, te],

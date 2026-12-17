@@ -1,6 +1,6 @@
 // Proposal step: the core recommends turbine layouts sized by simulation; the
 // advisor adopts one and adjusts it (quantities, models, layout, louvers,
-// thermal paint). A project keeps several proposals: drafts to compare and one
+// supply fans, thermal paint). A project keeps several proposals: drafts to compare and one
 // final choice. The viewport shows the open one in 3D or as a roof plan where
 // turbines are dragged.
 
@@ -9,7 +9,7 @@ import { ChevronDownIcon, FanIcon, PlusIcon, SparklesIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { EmptyState, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
-import type { Alternative, LayoutStrategy, Proposal, ProposalsComparison, Recommendation, TurbineGroup } from '@yuxi/ui/lib/types'
+import type { Alternative, FanSpec, LayoutStrategy, Proposal, ProposalsComparison, Recommendation, TurbineGroup } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -28,7 +28,7 @@ import { useBundle, useProject } from '@/stores/project'
 import { useSession } from '@/stores/session'
 import { ProposalEditor } from './ProposalEditor'
 import { ProposalOptions } from './ProposalOptions'
-import { newGroup, newLouver, proposalTitle, throatOf } from './proposal-utils'
+import { newGroup, newLouver, newSupplyFan, proposalTitle, throatOf } from './proposal-utils'
 import { ProposalViewport, type ProposalView } from './ProposalViewport'
 import { RecommendationPanel } from './RecommendationPanel'
 
@@ -136,7 +136,7 @@ export default function ProposalStep() {
       const open = activeProposal(p)
       if (open) mutate(open)
     })
-  const titleOf = (p: Proposal) => proposalTitle(p, catalog, t('untitled', { id: p.id }))
+  const titleOf = (p: Proposal) => proposalTitle(p, catalog, t('untitled', { id: p.id }), (count) => t.n('titleSupplyFans', count))
 
   const recommend = () => {
     if (blocked) return void notify.info(blocked.text)
@@ -144,7 +144,7 @@ export default function ProposalStep() {
     // Pending edits go first: the core recommends for what is saved.
     draft.flush().then(() => setTick((n) => n + 1))
   }
-  /** Puts the alternative's turbines and louvers in the open proposal (its title, note and paint stay), or starts the first one. */
+  /** Puts the alternative's turbines and louvers in the open proposal (its title, note, paint and supply fans stay), or starts the first one. */
   const apply = (alternative: Alternative) => {
     draft.change((p) => {
       const open = activeProposal(p)
@@ -244,6 +244,25 @@ export default function ProposalStep() {
       const louver = model && newLouver(model, p)
       if (louver) p.inletLouvers.push(louver)
     })
+  const addSupplyFan = () =>
+    changeProposal((p) => {
+      const fan = model && newSupplyFan(model, p)
+      if (fan) p.supplyFans.push(fan)
+    })
+  /** Asks the core how many fans of `fan` bring the open proposal to the target, and puts them in it. */
+  const compensate = (fan: FanSpec) =>
+    attempt(async () => {
+      const open = latest.current
+      if (!open) return undefined
+      const sizing = await call('supply_fans_size', { projectId, proposal: open, fan })
+      if (sizing.quantity > 0) changeProposal((p) => void (p.supplyFans = sizing.fans))
+      return sizing
+    })
+  /** A proposal to fill with supply fans alone, for a building whose roof cannot take turbines. */
+  const startSupply = () => {
+    draft.change((p) => void addProposal(p, {}))
+    setTab('proposal')
+  }
   const redistributeSelected = () => {
     if (preview || !latest.current?.groups[group]) return void notify.info(t('redistributeNeedsProposal'))
     attempt(() => redistribute(group), { success: t('redistributed') })
@@ -313,6 +332,7 @@ export default function ProposalStep() {
                 <DropdownMenuItem onSelect={() => newOption(false)} data-testid="proposal-new-blank">{t('newBlank')}</DropdownMenuItem>
                 <DropdownMenuItem disabled={!proposal} onSelect={() => newOption(true)} data-testid="proposal-new-copy">{t('newDuplicate')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={startPaint}>{t('startPaint')}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={startSupply} data-testid="proposal-new-supply">{t('startSupply')}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -386,12 +406,15 @@ export default function ProposalStep() {
         <InspectorBody>
           {proposal && model ? (
             <ProposalEditor
+              // One editor per proposal: which sections start open depends on what each one holds.
+              key={proposal.id}
               proposal={proposal}
               model={model}
               catalog={catalog}
               coatingAbsorptance={coatingAbsorptance}
               currency={currency}
               scenarios={draft.value.scenarios}
+              targetAch={draft.value.parameters.targetAch}
               simulation={sim.simulation}
               simulating={sim.running || draft.state !== 'saved'}
               selectedGroup={group}
@@ -401,6 +424,8 @@ export default function ProposalStep() {
               onRedistribute={(index, changes) => void attempt(() => redistribute(index, changes))}
               onAddGroup={addGroup}
               onAddLouver={addLouver}
+              onAddSupplyFan={addSupplyFan}
+              onCompensate={compensate}
               onRemove={() => void remove()}
               onOpenPlan={() => setView('plan')}
             />
@@ -412,6 +437,9 @@ export default function ProposalStep() {
               </Button>
               <Button variant="outline" disabled={!model} data-testid="proposal-start-paint" onClick={startPaint}>
                 {t('startPaint')}
+              </Button>
+              <Button variant="outline" disabled={!model} data-testid="proposal-start-supply" onClick={startSupply}>
+                {t('startSupply')}
               </Button>
             </EmptyState>
           )}

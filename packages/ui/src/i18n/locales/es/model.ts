@@ -258,6 +258,9 @@ const model: typeof en = {
   grillePosition: "Posición del centro",
   grilleDragHint: "Arrastre una rejilla en la vista 3D, o escriba su posición. Las flechas mueven la seleccionada.",
   grillesNotCounted: "Estas rejillas solo cuentan con la conexión en «rejillas».",
+  ventWall: "Muro",
+  ventWallHint: "El muro donde está el inyector: define el viento que recibe.",
+  ventWallPick: "Elija el muro",
 }
 
 export default model

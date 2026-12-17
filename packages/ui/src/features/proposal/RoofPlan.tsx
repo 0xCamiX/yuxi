@@ -78,8 +78,8 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
         ) : (
           <line y1={0} y2={W} x1={ridge} x2={ridge} strokeWidth={stroke * 0.8} strokeDasharray={`${W * 0.02} ${W * 0.012}`} className="stroke-muted-foreground/70" />
         ))}
-      {/* Air inlets on their wall and heat sources, to judge the layout. */}
-      {[...model.openings, ...proposal.inletLouvers]
+      {/* Air inlets on their wall (supply fans by the width of their ring) and heat sources, to judge the layout. */}
+      {[...model.openings, ...proposal.inletLouvers, ...(proposal.supplyFans ?? []).map((fan) => ({ id: fan.id, wall: fan.wall, positionM: fan.positionM, widthM: fan.diameterCm / 100, openableFraction: 1 }))]
         .filter((o) => !model.walls[o.wall].partyWall && o.openableFraction > 0)
         .map((o) => {
           const [x1, y1] = pointOnWall(model, o.wall, o.positionM - o.widthM / 2)

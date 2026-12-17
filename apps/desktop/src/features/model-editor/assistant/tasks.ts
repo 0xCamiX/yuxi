@@ -17,6 +17,7 @@ export type Task =
 
 /** The figure the simulation needs from an existing ventilation item, by kind. */
 export function ventSizeMissing(item: ExistingVentilation): boolean {
+  // A supply fan also needs its wall, but its flow counts without one: the assistant only asks for the flow.
   return item.kind === 'wind_turbine' ? !item.throatCm : item.kind === 'roof_opening' ? !item.areaM2 : !item.flowM3h
 }
 
