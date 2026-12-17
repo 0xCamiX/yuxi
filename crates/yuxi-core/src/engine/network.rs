@@ -17,8 +17,8 @@
 
 use super::physics::{self, AIR_CP, AIR_R, GRAVITY};
 use super::roof::RoofThermal;
-use crate::domain::building::{BuildingModel, CeilingConnection, ExistingVentKind, Opening, OpeningKind, RidgeAxis, WallId};
-use crate::domain::catalog::{self, Catalog, CurvePoint, TurbineModel};
+use crate::domain::building::{BuildingModel, CeilingConnection, ExistingVentKind, Opening, OpeningKind, RidgeAxis, SupplyFan, WallId};
+use crate::domain::catalog::{self, Catalog, CurvePoint, FanModel, TurbineModel};
 use crate::domain::message::{self, keys, Message};
 use crate::domain::project::{InternalLoads, Scenario, Shelter, Terrain};
 use crate::domain::settings::Locale;
@@ -46,6 +46,10 @@ pub const FLOOR_H: f64 = 3.5;
 pub const DUCT_FRICTION: f64 = 0.02;
 /// Entry loss of a duct that starts at the ceiling.
 pub const DUCT_ENTRY_K: f64 = 0.5;
+/// Overpressure above which supply fans no longer deliver their rated flow (Pa).
+pub const SUPPLY_FAN_PRESSURE_LIMIT_PA: f64 = 25.0;
+/// Share of its rated flow below which a catalog fan's operating point is reported.
+pub const SUPPLY_FAN_LOW_SHARE: f64 = 0.8;
 const STRIP_HEIGHT: f64 = 0.5;
 const MAX_TEMP_RISE: f64 = 45.0;
 
@@ -76,6 +80,11 @@ pub struct SimInput<'a> {
     pub turbines: &'a [InstalledTurbine],
     /// Air inlets the proposal adds.
     pub extra_louvers: &'a [Opening],
+    /// Fans in the walls that blow outdoor air in.
+    pub supply_fans: &'a [SupplyFan],
+    /// Catalog models of those fans that name one; a fan whose model is not
+    /// here blows its rated flow whatever the pressure.
+    pub fan_models: &'a [FanModel],
     /// Share of the sun the roof absorbs: calibrated to a measurement or
     /// lowered by a coating. `None` takes it from the tone of the roofing.
     pub roof_absorptance: Option<f64>,
@@ -89,6 +98,7 @@ pub enum PathKind {
     Turbine,
     Existing,
     Ceiling,
+    SupplyFan,
 }
 
 /// Id of the path that stands for the ceiling grilles.
@@ -97,10 +107,10 @@ pub const CEILING_PATH_ID: &str = "ceiling";
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PathResult {
-    /// Opening id, turbine model id, existing-ventilation id, or `ceiling`.
+    /// Opening id, turbine model id, existing-ventilation id, supply-fan id, or `ceiling`.
     pub id: String,
     pub kind: PathKind,
-    /// Set for wall openings and proposed louvers.
+    /// Set for wall openings, proposed louvers and supply fans.
     pub opening_kind: Option<OpeningKind>,
     pub wall: Option<WallId>,
     /// Set for turbines and existing ventilation.
@@ -200,6 +210,9 @@ struct Path {
     suction: f64,
     /// Flow forced by a mechanical fan (m³/s).
     fixed_flow: f64,
+    /// A catalog supply fan: its flow follows its curve against the pressure
+    /// of the room over the outside.
+    fan: Option<FanModel>,
     group: usize,
 }
 
@@ -228,6 +241,14 @@ struct Network {
     paths: Vec<Path>,
     groups: Vec<Group>,
     two_zones: bool,
+}
+
+/// Height an existing supply fan is taken to blow in at: the model does not
+/// record it, so a usual mounting height under the eave.
+pub fn existing_supply_height(m: &BuildingModel) -> f64 {
+    let ceiling = &m.roof.ceiling;
+    let top = if ceiling.exists && ceiling.height_m > 0.0 { ceiling.height_m } else { m.envelope.eave_height_m };
+    2.5_f64.min(top * 0.6)
 }
 
 /// Effective area of a wall opening with the given degree of opening.
@@ -302,7 +323,7 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
         }
         let n = ((o.height_m / STRIP_HEIGHT).ceil() as usize).clamp(1, 12);
         for i in 0..n {
-            paths.push(Path {
+            paths.push(Path { fan: None,
                 from: 0,
                 to: Node::Outside,
                 z: o.sill_height_m + o.height_m * (i as f64 + 0.5) / n as f64,
@@ -320,7 +341,7 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
         let area = OPENING_CD * LOUVER_FREE_AREA * ceiling.grille_area();
         let g = groups.len();
         groups.push(Group::new(CEILING_PATH_ID.into(), PathKind::Ceiling, area, ceiling.height_m, None));
-        paths.push(Path { from: 0, to: Node::Zone(1), z: ceiling.height_m, cda: area, cp: 0.0, suction: 0.0, fixed_flow: 0.0, group: g });
+        paths.push(Path { fan: None, from: 0, to: Node::Zone(1), z: ceiling.height_m, cda: area, cp: 0.0, suction: 0.0, fixed_flow: 0.0, group: g });
     }
 
     let z_roof = m.max_height();
@@ -369,7 +390,7 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
             ..Group::new(entry.id, entry.kind, unit * quantity as f64, z_mean, None)
         });
         for base in bases {
-            paths.push(Path {
+            paths.push(Path { fan: None,
                 from: if with_duct { 0 } else { roof_zone },
                 to: Node::Outside,
                 z: base + neck.max(0.0),
@@ -434,7 +455,7 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
                         existing_kind: Some(v.kind),
                         ..Group::new(v.id.clone(), PathKind::Existing, area, z_roof, Some(cp))
                     });
-                    paths.push(Path { from: roof_zone, to: Node::Outside, z: z_roof, cda: area, cp, suction: 0.0, fixed_flow: 0.0, group: g });
+                    paths.push(Path { fan: None, from: roof_zone, to: Node::Outside, z: z_roof, cda: area, cp, suction: 0.0, fixed_flow: 0.0, group: g });
                 }
             }
             ExistingVentKind::ExhaustFan => {
@@ -446,7 +467,7 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
                         existing_kind: Some(v.kind),
                         ..Group::new(v.id.clone(), PathKind::Existing, 0.0, m.envelope.eave_height_m * 0.8, None)
                     });
-                    paths.push(Path {
+                    paths.push(Path { fan: None,
                         from: 0,
                         to: Node::Outside,
                         z: m.envelope.eave_height_m * 0.8,
@@ -458,15 +479,60 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
                     });
                 }
             }
+            ExistingVentKind::SupplyFan => {
+                // On a party wall it cannot take outdoor air: it does not count, and a finding says so.
+                let wall = v.wall.filter(|w| !m.walls.get(*w).party_wall);
+                if v.wall.is_some() && wall.is_none() {
+                    continue;
+                }
+                if let Some(q) = v.flow_m3h.filter(|q| *q > 0.0) {
+                    let z = existing_supply_height(m);
+                    // Without a known wall it blows in all the same, with no wind on it.
+                    let cp = wall.map_or(0.0, |w| cp_of[&w]);
+                    let g = groups.len();
+                    groups.push(Group {
+                        wall,
+                        quantity: Some(v.quantity),
+                        name: description(v),
+                        existing_kind: Some(v.kind),
+                        ..Group::new(v.id.clone(), PathKind::Existing, 0.0, z, wall.map(|_| cp))
+                    });
+                    paths.push(Path { fan: None, from: 0, to: Node::Outside, z, cda: 0.0, cp, suction: 0.0, fixed_flow: -q * v.quantity as f64 / 3600.0, group: g });
+                }
+            }
         }
     }
 
-    // A fan with no air inlet at all cannot move any flow.
+    // Supply fans of the proposal: a flow forced inwards at their height, or
+    // the flow of their curve against the room's overpressure.
+    for fan in input.supply_fans.iter().filter(|f| f.works_in(m)) {
+        let cp = cp_of[&fan.wall];
+        let model = fan.model_id.as_ref().and_then(|id| input.fan_models.iter().find(|x| &x.id == id)).filter(|x| x.rated_flow() > 0.0);
+        if let Some(x) = model.filter(|x| x.curve_provisional) {
+            notices.push(Message::new(keys::ENGINE_SUPPLY_FAN_CURVE_PROVISIONAL).with("name", x.name.as_str()));
+        }
+        let g = groups.len();
+        groups.push(Group { wall: Some(fan.wall), quantity: Some(1), name: model.map(|x| x.name.clone()), ..Group::new(fan.id.clone(), PathKind::SupplyFan, 0.0, fan.height_m, Some(cp)) });
+        let fixed_flow = if model.is_some() { 0.0 } else { -fan.flow_m3h / 3600.0 };
+        paths.push(Path { fan: model.cloned(), from: 0, to: Node::Outside, z: fan.height_m, cda: 0.0, cp, suction: 0.0, fixed_flow, group: g });
+    }
+
+    // A fan cannot move air into or out of a room that has no other way for it:
+    // an exhaust fan with no inlet, a supply fan with no outlet.
     let zone0_conductance: f64 = paths.iter().filter(|p| p.from == 0 || p.to == Node::Zone(0)).map(|p| p.cda).sum();
     if zone0_conductance <= 0.0 {
-        for p in paths.iter_mut().filter(|p| p.fixed_flow > 0.0) {
+        let mut supply_blocked = false;
+        for p in paths.iter_mut().filter(|p| p.fixed_flow != 0.0 || p.fan.is_some()) {
+            if p.fixed_flow > 0.0 {
+                notices.push(Message::new(keys::ENGINE_FAN_WITHOUT_INLET));
+            } else {
+                supply_blocked = true;
+            }
             p.fixed_flow = 0.0;
-            notices.push(Message::new(keys::ENGINE_FAN_WITHOUT_INLET));
+            p.fan = None;
+        }
+        if supply_blocked {
+            notices.push(Message::new(keys::ENGINE_SUPPLY_FAN_WITHOUT_OUTLET));
         }
     }
     Network { paths, groups, two_zones }
@@ -481,7 +547,11 @@ fn flow(t: &Path, p: &[f64; 2], rho: &[f64; 2], rho_o: f64, q_dyn: f64) -> f64 {
     };
     let dp = p_from - p_to + t.suction;
     let by_pressure = if dp >= 0.0 { t.cda * (2.0 * rho[t.from] * dp).sqrt() } else { -t.cda * (2.0 * rho_to * -dp).sqrt() };
-    by_pressure + rho[t.from] * t.fixed_flow
+    // A fan moves the air of the side it takes it from.
+    let rho_fan = if t.fixed_flow >= 0.0 { rho[t.from] } else { rho_to };
+    // A catalog supply fan pushes outdoor air in against the room's overpressure at its height.
+    let by_curve = t.fan.as_ref().map_or(0.0, |fan| -rho_to * fan.flow_at(p_from - p_to) / 3600.0);
+    by_pressure + rho_fan * t.fixed_flow + by_curve
 }
 
 /// Net mass that leaves the zone (kg/s). It grows with the zone's pressure.
@@ -715,6 +785,26 @@ pub fn simulate(input: &SimInput) -> SimResult {
     if turbine_backflow {
         notices.push(Message::new(keys::ENGINE_TURBINE_BACKFLOW));
     }
+    // The pressure the supply fans blow against: the room over the outside, at their height.
+    let fan_pressure = net
+        .paths
+        .iter()
+        .filter(|t| t.fixed_flow < 0.0)
+        .map(|t| (p[t.from] - rho[t.from] * GRAVITY * t.z) - (t.cp * q_dyn - rho_o * GRAVITY * t.z))
+        .fold(f64::NEG_INFINITY, f64::max);
+    if fan_pressure > SUPPLY_FAN_PRESSURE_LIMIT_PA {
+        notices.push(Message::new(keys::ENGINE_SUPPLY_FAN_HIGH_PRESSURE).with("pressure", fan_pressure).with("limit", SUPPLY_FAN_PRESSURE_LIMIT_PA));
+    }
+    // Catalog fans follow their curve: say so when the building holds them well below their rating.
+    for (t, &mf) in net.paths.iter().zip(&flows) {
+        let Some(fan) = &t.fan else { continue };
+        let against = (p[t.from] - rho[t.from] * GRAVITY * t.z) - (t.cp * q_dyn - rho_o * GRAVITY * t.z);
+        let delivered = -mf / rho_o * 3600.0;
+        let share = delivered / fan.rated_flow();
+        if share < SUPPLY_FAN_LOW_SHARE {
+            notices.push(Message::new(keys::ENGINE_SUPPLY_FAN_OPERATING_POINT).with("name", fan.name.as_str()).with("pressure", against.max(0.0)).with("flow", delivered.max(0.0)).with("share", share.max(0.0)));
+        }
+    }
     if net.two_zones && ceiling.connection == CeilingConnection::None && !input.turbines.is_empty() {
         notices.push(Message::new(keys::ENGINE_CEILING_SEALED));
     }
@@ -814,7 +904,7 @@ pub(crate) mod tests {
 
     fn run(m: &BuildingModel, sc: &Scenario, turbines: &[InstalledTurbine]) -> SimResult {
         let loads = InternalLoads { people: 0, heat_per_person_w: 100.0, lighting_w_m2: 0.0 };
-        simulate(&SimInput { model: m, site: site(), scenario: sc, loads: &loads, turbines, extra_louvers: &[], roof_absorptance: None })
+        simulate(&SimInput { model: m, site: site(), scenario: sc, loads: &loads, turbines, extra_louvers: &[], supply_fans: &[], fan_models: &[], roof_absorptance: None })
     }
 
     /// A building with a huge inlet at floor level and nothing else.
@@ -990,9 +1080,9 @@ pub(crate) mod tests {
         let sc = test_scenario(20.0, 20.0, 0.0);
         let loads = InternalLoads::default();
         let mut s = site();
-        let sea = simulate(&SimInput { model: &m, site: s, scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: &[], roof_absorptance: None });
+        let sea = simulate(&SimInput { model: &m, site: s, scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: &[], supply_fans: &[], fan_models: &[], roof_absorptance: None });
         s.altitude_m = 2600.0;
-        let bogota = simulate(&SimInput { model: &m, site: s, scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: &[], roof_absorptance: None });
+        let bogota = simulate(&SimInput { model: &m, site: s, scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: &[], supply_fans: &[], fan_models: &[], roof_absorptance: None });
         assert!(bogota.assumptions.outdoor_density < 0.78 * sea.assumptions.outdoor_density);
         assert!((bogota.turbine_flow_m3h - sea.turbine_flow_m3h).abs() < 0.08 * sea.turbine_flow_m3h);
     }
@@ -1054,6 +1144,7 @@ pub(crate) mod tests {
             kind: ExistingVentKind::ExhaustFan,
             quantity: 2,
             description: String::new(),
+            wall: None,
             throat_cm: None,
             area_m2: None,
             flow_m3h: Some(5000.0),
@@ -1068,7 +1159,7 @@ pub(crate) mod tests {
     }
 
     fn existing(id: &str, kind: ExistingVentKind, description: &str, throat_cm: Option<f64>, area_m2: Option<f64>, flow_m3h: Option<f64>) -> ExistingVentilation {
-        ExistingVentilation { id: id.into(), kind, quantity: 2, description: description.into(), throat_cm, area_m2, flow_m3h, confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor }
+        ExistingVentilation { id: id.into(), kind, quantity: 2, description: description.into(), throat_cm, area_m2, flow_m3h, wall: None, confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor }
     }
 
     #[test]
@@ -1083,7 +1174,7 @@ pub(crate) mod tests {
         let turbines = install("turbine-24", 3);
         let loads = InternalLoads::default();
         let sc = test_scenario(3.0, 26.0, 700.0);
-        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: std::slice::from_ref(&louver), roof_absorptance: None });
+        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &loads, turbines: &turbines, extra_louvers: std::slice::from_ref(&louver), supply_fans: &[], fan_models: &[], roof_absorptance: None });
         let path = |id: &str| r.paths.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("no path {id}"));
 
         let gate = path("P1");
@@ -1138,5 +1229,138 @@ pub(crate) mod tests {
         let r = run(&sealed, &test_scenario(0.0, 20.0, 0.0), &[]);
         assert_eq!(r.notices.iter().filter(|n| n.key == keys::ENGINE_FAN_WITHOUT_INLET).count(), 1);
         assert!(r.fresh_air_m3h < 1e-9);
+    }
+
+    fn fan(id: &str, wall: WallId, position_m: f64, flow_m3h: f64) -> SupplyFan {
+        SupplyFan { id: id.into(), wall, position_m, height_m: 2.5, diameter_cm: 60.0, flow_m3h, price: None, model_id: None }
+    }
+
+    fn run_with_fans(m: &BuildingModel, sc: &Scenario, turbines: &[InstalledTurbine], fans: &[SupplyFan]) -> SimResult {
+        let loads = InternalLoads { people: 0, heat_per_person_w: 100.0, lighting_w_m2: 0.0 };
+        simulate(&SimInput { model: m, site: site(), scenario: sc, loads: &loads, turbines, extra_louvers: &[], supply_fans: fans, fan_models: &[], roof_absorptance: None })
+    }
+
+    #[test]
+    fn supply_fans_blow_in_their_flow_and_it_leaves_through_the_openings() {
+        let m = sample_warehouse();
+        let sc = test_scenario(0.0, 28.0, 750.0);
+        let before = run_with_fans(&m, &sc, &[], &[]);
+        let fans = [fan("I1", WallId::B, 10.0, 8000.0), fan("I2", WallId::D, 10.0, 8000.0)];
+        let after = run_with_fans(&m, &sc, &[], &fans);
+        assert!(after.converged, "{:?}", after.notices);
+        // Each fan lets in exactly its flow, as outdoor air.
+        for f in &fans {
+            let p = after.paths.iter().find(|p| p.id == f.id).unwrap();
+            assert_eq!((p.kind, p.wall, p.quantity, p.outflow_m3h), (PathKind::SupplyFan, Some(f.wall), Some(1), 0.0));
+            assert!((p.inflow_m3h - 8000.0).abs() < 1e-6, "{}", p.inflow_m3h);
+        }
+        // The room is pressurized: the air leaves through the openings.
+        assert!(after.indoor_pressure_pa > before.indoor_pressure_pa);
+        assert!(after.fresh_air_m3h >= 16000.0 - 1e-6 && after.fresh_air_m3h > before.fresh_air_m3h);
+        assert!((after.ach - after.fresh_air_m3h / m.occupied_volume()).abs() < 1e-9);
+        // Cooler with outdoor air blown in.
+        assert!(after.indoor_temp_c < before.indoor_temp_c);
+        // Mass balance with the fans.
+        let inflow: f64 = after.paths.iter().map(|t| t.inflow_m3h * after.assumptions.outdoor_density).sum();
+        let outflow: f64 = after.paths.iter().map(|t| t.outflow_m3h * after.assumptions.indoor_density).sum();
+        assert!((inflow - outflow).abs() < 1e-3 * inflow, "in {inflow} out {outflow}");
+        assert_eq!(serde_json::to_value(PathKind::SupplyFan).unwrap(), "supply_fan");
+    }
+
+    #[test]
+    fn supply_fans_add_to_the_turbines() {
+        let m = sample_warehouse();
+        let mut sc = test_scenario(8.0, 28.0, 750.0);
+        sc.opening_states.insert("P1".into(), 0.05);
+        let turbines = install("turbine-31", 6);
+        let alone = run_with_fans(&m, &sc, &turbines, &[]);
+        let with = run_with_fans(&m, &sc, &turbines, &[fan("I1", WallId::B, 10.0, 10000.0)]);
+        assert!(with.fresh_air_m3h > alone.fresh_air_m3h + 1000.0, "{} vs {}", with.fresh_air_m3h, alone.fresh_air_m3h);
+        // Pressurized, the turbines take more air out.
+        assert!(with.turbine_flow_m3h >= alone.turbine_flow_m3h);
+    }
+
+    #[test]
+    fn supply_fans_need_an_outlet_and_a_free_wall() {
+        let sealed = BuildingModel::base(UseType::Warehouse, 30.0, 20.0, 6.0);
+        let sc = test_scenario(0.0, 20.0, 0.0);
+        let r = run_with_fans(&sealed, &sc, &[], &[fan("I1", WallId::A, 10.0, 8000.0), fan("I2", WallId::C, 10.0, 8000.0)]);
+        assert_eq!(r.notices.iter().filter(|n| n.key == keys::ENGINE_SUPPLY_FAN_WITHOUT_OUTLET).count(), 1);
+        assert!(!has(&r, keys::ENGINE_FAN_WITHOUT_INLET));
+        assert!(r.fresh_air_m3h < 1e-9);
+
+        // A fan on a party wall, or without a flow, does not count.
+        let mut m = sample_warehouse();
+        m.walls.b.party_wall = true;
+        let r = run_with_fans(&m, &sc, &[], &[fan("I1", WallId::B, 10.0, 8000.0), fan("I2", WallId::D, 10.0, 0.0)]);
+        assert!(r.paths.iter().all(|p| p.kind != PathKind::SupplyFan));
+    }
+
+    #[test]
+    fn too_much_supply_through_small_outlets_is_flagged() {
+        let mut m = BuildingModel::base(UseType::Warehouse, 30.0, 20.0, 6.0);
+        m.openings = vec![opening("V1", OpeningKind::Window, WallId::C, 15.0, 1.0, 1.0, 1.5, 1.0)];
+        let sc = test_scenario(0.0, 20.0, 0.0);
+        let small = run_with_fans(&m, &sc, &[], &[fan("I1", WallId::A, 10.0, 1000.0)]);
+        assert!(!has(&small, keys::ENGINE_SUPPLY_FAN_HIGH_PRESSURE), "{:?}", small.notices);
+        let big = run_with_fans(&m, &sc, &[], &[fan("I1", WallId::A, 10.0, 20000.0)]);
+        let notice = big.notices.iter().find(|n| n.key == keys::ENGINE_SUPPLY_FAN_HIGH_PRESSURE).expect("high pressure");
+        assert!(notice.params["pressure"].as_f64().unwrap() > SUPPLY_FAN_PRESSURE_LIMIT_PA);
+        // The flow still enters: the model takes the rated flow and warns.
+        assert!((big.fresh_air_m3h - 20000.0).abs() < 1.0, "{}", big.fresh_air_m3h);
+    }
+
+    #[test]
+    fn a_catalog_fan_follows_its_curve_against_the_room() {
+        let fan24 = Catalog::initial(Locale::En).fan("fan-24").unwrap().clone();
+        let mut m = BuildingModel::base(UseType::Warehouse, 30.0, 20.0, 6.0);
+        m.openings = vec![opening("V1", OpeningKind::Window, WallId::C, 15.0, 1.0, 1.0, 1.5, 1.0)];
+        let sc = test_scenario(0.0, 20.0, 0.0);
+        let loads = InternalLoads { people: 0, heat_per_person_w: 100.0, lighting_w_m2: 0.0 };
+        let fans: Vec<SupplyFan> = (0..3).map(|i| SupplyFan { model_id: Some("fan-24".into()), ..fan(&format!("I{}", i + 1), WallId::A, 5.0 + 8.0 * i as f64, fan24.rated_flow()) }).collect();
+        let run = |models: &[FanModel]| simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &loads, turbines: &[], extra_louvers: &[], supply_fans: &fans, fan_models: models, roof_absorptance: None });
+        let rated = run(&[]);
+        let curved = run(std::slice::from_ref(&fan24));
+        assert!(curved.converged, "{:?}", curved.notices);
+        // Through one small window three fans cannot blow their rating: the curve and the building meet lower.
+        assert!((rated.fresh_air_m3h - 27000.0).abs() < 1.0);
+        assert!(curved.fresh_air_m3h < 0.8 * rated.fresh_air_m3h && curved.fresh_air_m3h > 1000.0, "{}", curved.fresh_air_m3h);
+        // Each one delivers what its curve gives at the overpressure it meets.
+        let p = curved.paths.iter().find(|p| p.id == "I1").unwrap();
+        let against = curved.indoor_pressure_pa - p.height_m * GRAVITY * (curved.assumptions.indoor_density - curved.assumptions.outdoor_density);
+        assert!((p.inflow_m3h - fan24.flow_at(against)).abs() < 0.02 * p.inflow_m3h, "{} vs {}", p.inflow_m3h, fan24.flow_at(against));
+        assert_eq!(p.name.as_deref(), Some(fan24.name.as_str()));
+        let point = curved.notices.iter().find(|n| n.key == keys::ENGINE_SUPPLY_FAN_OPERATING_POINT).expect("operating point");
+        assert!(point.params["share"].as_f64().unwrap() < SUPPLY_FAN_LOW_SHARE);
+        assert!(has(&curved, keys::ENGINE_SUPPLY_FAN_CURVE_PROVISIONAL) && !has(&curved, keys::ENGINE_SUPPLY_FAN_HIGH_PRESSURE));
+        // Wide open, a curve fan blows almost its rating and says nothing.
+        let mut open = m.clone();
+        open.openings.push(opening("P1", OpeningKind::Gate, WallId::C, 5.0, 4.0, 4.0, 0.0, 1.0));
+        let r = simulate(&SimInput { model: &open, site: site(), scenario: &sc, loads: &loads, turbines: &[], extra_louvers: &[], supply_fans: &fans[..1], fan_models: std::slice::from_ref(&fan24), roof_absorptance: None });
+        assert!(r.fresh_air_m3h > 0.97 * fan24.rated_flow() && !has(&r, keys::ENGINE_SUPPLY_FAN_OPERATING_POINT), "{}", r.fresh_air_m3h);
+    }
+
+    #[test]
+    fn supply_fans_already_in_the_walls_blow_in_their_flow() {
+        let mut m = sample_warehouse();
+        let mut x = existing("X1", ExistingVentKind::SupplyFan, "Old wall fans", None, None, Some(5000.0));
+        x.wall = Some(WallId::B);
+        m.existing_ventilation = vec![x];
+        let sc = test_scenario(0.0, 28.0, 750.0);
+        let r = run(&m, &sc, &[]);
+        let p = r.paths.iter().find(|p| p.id == "X1").unwrap();
+        assert_eq!((p.kind, p.existing_kind, p.wall, p.quantity), (PathKind::Existing, Some(ExistingVentKind::SupplyFan), Some(WallId::B), Some(2)));
+        assert!((p.inflow_m3h - 10000.0).abs() < 1e-6 && r.fresh_air_m3h >= 10000.0);
+        assert!(m.validate().iter().all(|f| f.element != "X1"));
+        // On a party wall it does not count, and the model says so; without a wall it counts, with a warning.
+        m.walls.b.party_wall = true;
+        assert!(!run(&m, &sc, &[]).paths.iter().any(|p| p.id == "X1"));
+        assert!(m.validate().iter().any(|f| f.element == "X1" && f.message.key == keys::FINDING_EXISTING_SUPPLY_ON_PARTY_WALL));
+        m.existing_ventilation[0].wall = None;
+        assert!(run(&m, &sc, &[]).paths.iter().any(|p| p.id == "X1" && p.inflow_m3h > 9999.0));
+        assert!(m.validate().iter().any(|f| f.element == "X1" && f.message.key == keys::FINDING_EXISTING_SUPPLY_WALL_MISSING));
+        m.existing_ventilation[0].flow_m3h = None;
+        assert!(m.validate().iter().any(|f| f.element == "X1" && f.message.key == keys::FINDING_EXISTING_SIZE_MISSING));
+        assert_eq!(serde_json::to_value(ExistingVentKind::SupplyFan).unwrap(), "supply_fan");
     }
 }

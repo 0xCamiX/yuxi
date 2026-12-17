@@ -165,6 +165,67 @@ pub struct RoofCoating {
     pub active: bool,
 }
 
+/// One point of a fan's curve: the flow it delivers against a static pressure.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FanCurvePoint {
+    pub pressure_pa: f64,
+    pub flow_m3h: f64,
+}
+
+/// An industrial wall fan that blows outdoor air in. Its curve says how much
+/// air it delivers against the overpressure of the building: the engine finds
+/// the point where the fan and the building agree.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FanModel {
+    pub id: String,
+    pub name: String,
+    pub diameter_cm: f64,
+    /// Flow against pressure, from no pressure upwards, the flow never rising.
+    pub curve: Vec<FanCurvePoint>,
+    /// Taken from someone else's data sheet, not from the maker's of this fan.
+    #[serde(default)]
+    pub curve_provisional: bool,
+    #[serde(default)]
+    pub power_w: Option<f64>,
+    #[serde(default)]
+    pub price: Option<f64>,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default = "yes")]
+    pub active: bool,
+}
+
+impl FanModel {
+    /// Flow with nothing to push against: the figure fans are sold by.
+    pub fn rated_flow(&self) -> f64 {
+        self.curve.first().map_or(0.0, |p| p.flow_m3h.max(0.0))
+    }
+
+    /// Flow against `pressure_pa`. Below the first point it is the first flow;
+    /// beyond the last, the last stretch of the curve goes on down to zero.
+    pub fn flow_at(&self, pressure_pa: f64) -> f64 {
+        let c = &self.curve;
+        let (Some(first), Some(last)) = (c.first(), c.last()) else { return 0.0 };
+        if pressure_pa <= first.pressure_pa {
+            return first.flow_m3h.max(0.0);
+        }
+        for w in c.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if pressure_pa <= b.pressure_pa {
+                let t = if b.pressure_pa > a.pressure_pa { (pressure_pa - a.pressure_pa) / (b.pressure_pa - a.pressure_pa) } else { 1.0 };
+                return (a.flow_m3h + t * (b.flow_m3h - a.flow_m3h)).max(0.0);
+            }
+        }
+        let slope = match c.len() {
+            n if n >= 2 => (c[n - 1].flow_m3h - c[n - 2].flow_m3h) / (c[n - 1].pressure_pa - c[n - 2].pressure_pa).max(1e-9),
+            _ => 0.0,
+        };
+        (last.flow_m3h + slope.min(0.0) * (pressure_pa - last.pressure_pa)).max(0.0)
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Catalog {
@@ -172,6 +233,9 @@ pub struct Catalog {
     pub bases: Vec<TurbineBase>,
     #[serde(default)]
     pub coatings: Vec<RoofCoating>,
+    /// Wall fans that blow air in.
+    #[serde(default)]
+    pub fans: Vec<FanModel>,
 }
 
 impl Catalog {
@@ -181,6 +245,43 @@ impl Catalog {
 
     pub fn coating(&self, id: &str) -> Option<&RoofCoating> {
         self.coatings.iter().find(|c| c.id == id)
+    }
+
+    pub fn fan(&self, id: &str) -> Option<&FanModel> {
+        self.fans.iter().find(|f| f.id == id)
+    }
+
+    /// Starting fans: two direct-drive axial wall fans with the shape of curve
+    /// usual for their size. Provisional until the data sheet of the fan the
+    /// company installs replaces them.
+    pub fn initial_fans(locale: Locale) -> Vec<FanModel> {
+        let es = locale == Locale::Es;
+        let curve = |p: &[(f64, f64)]| p.iter().map(|&(pressure_pa, flow_m3h)| FanCurvePoint { pressure_pa, flow_m3h }).collect();
+        let note = if es { "Curva típica de un ventilador axial de muro de este tamaño. Reemplácela por la de la ficha del equipo." } else { "Usual curve of an axial wall fan of this size. Replace it with the one on the fan's data sheet." };
+        vec![
+            FanModel {
+                id: "fan-24".into(),
+                name: if es { "Ventilador axial de muro 24\" (60 cm)" } else { "Axial wall fan 24\" (60 cm)" }.into(),
+                diameter_cm: 60.0,
+                curve: curve(&[(0.0, 9000.0), (30.0, 7800.0), (60.0, 6000.0), (90.0, 3500.0)]),
+                curve_provisional: true,
+                power_w: Some(550.0),
+                price: None,
+                note: note.into(),
+                active: true,
+            },
+            FanModel {
+                id: "fan-36".into(),
+                name: if es { "Ventilador axial de muro 36\" (90 cm)" } else { "Axial wall fan 36\" (90 cm)" }.into(),
+                diameter_cm: 90.0,
+                curve: curve(&[(0.0, 18000.0), (30.0, 15500.0), (60.0, 12000.0), (90.0, 7000.0)]),
+                curve_provisional: true,
+                power_w: Some(1100.0),
+                price: None,
+                note: note.into(),
+                active: true,
+            },
+        ]
     }
 
     /// Starting coating: the thermal paint the company sells, with the 30 °C
@@ -297,7 +398,7 @@ impl Catalog {
                 text("Requires drilling the slab and waterproofing the collar.", "Exige perforar la losa e impermeabilizar el collarín."),
             ),
         ];
-        Catalog { turbines, bases, coatings: Self::initial_coatings(locale) }
+        Catalog { turbines, bases, coatings: Self::initial_coatings(locale), fans: Self::initial_fans(locale) }
     }
 }
 
@@ -307,6 +408,7 @@ pub enum CatalogEntity {
     Turbine,
     Base,
     Coating,
+    Fan,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -557,7 +659,8 @@ mod tests {
         assert_eq!(es.turbines[0].name, "Extractor eólico 31\" aluminio");
         assert_eq!(en.turbines[0].name, "Wind turbine ventilator 31\" aluminum");
         assert_eq!(es.bases[0].name, "Base para teja ondulada de fibrocemento");
-        assert_eq!((en.turbines.len(), en.bases.len(), en.coatings.len()), (2, 5, 1));
+        assert_eq!((en.turbines.len(), en.bases.len(), en.coatings.len(), en.fans.len()), (2, 5, 1, 2));
+        assert_eq!(es.fans[0].name, "Ventilador axial de muro 24\" (60 cm)");
         assert_eq!((en.coatings[0].surface_reduction_c, en.coatings[0].test_site.as_str(), es.coatings[0].name.as_str()), (30.0, "Cali", "Pintura térmica para cubierta"));
         for (a, b) in en.turbines.iter().zip(&es.turbines) {
             assert_eq!((&a.id, &a.curve, a.throat_cm, a.throat_cd, a.startup_wind_ms), (&b.id, &b.curve, b.throat_cm, b.throat_cd, b.startup_wind_ms));
@@ -575,5 +678,22 @@ mod tests {
         assert!(typical_loads().iter().all(|l| l.power_kw > 0.0 && l.length_m > 0.0 && l.width_m > 0.0 && l.height_m > 0.0));
         assert_eq!(serde_json::to_value(&typical_loads()[0]).unwrap(), serde_json::json!({"id": "small_industrial_oven", "powerKw": 5.0, "lengthM": 1.2, "widthM": 1.0, "heightM": 1.8}));
         assert_eq!(serde_json::to_value(&ach_ranges()[3]).unwrap(), serde_json::json!({"use": "warehouse", "min": 5.0, "max": 10.0, "suggested": 6.0}));
+    }
+
+    #[test]
+    fn a_fan_curve_gives_the_flow_against_a_pressure() {
+        let fan = Catalog::initial(Locale::En).fans[0].clone();
+        assert_eq!(fan.rated_flow(), 9000.0);
+        assert_eq!(fan.flow_at(-5.0), 9000.0);
+        assert!((fan.flow_at(15.0) - 8400.0).abs() < 1e-9);
+        assert_eq!(fan.flow_at(60.0), 6000.0);
+        // Beyond the last point the last stretch goes on to zero: 2,500 m³/h less every 30 Pa.
+        assert!((fan.flow_at(120.0) - 1000.0).abs() < 1e-9);
+        assert_eq!(fan.flow_at(500.0), 0.0);
+        let v = serde_json::to_value(&fan).unwrap();
+        assert_eq!((&v["curve"][1]["pressurePa"], &v["diameterCm"], &v["curveProvisional"]), (&serde_json::json!(30.0), &serde_json::json!(60.0), &serde_json::json!(true)));
+        // Catalogs stored before fans existed read with none.
+        let old: Catalog = serde_json::from_value(serde_json::json!({"turbines": [], "bases": []})).unwrap();
+        assert!(old.fans.is_empty());
     }
 }

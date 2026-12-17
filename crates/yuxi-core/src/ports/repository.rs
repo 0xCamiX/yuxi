@@ -4,7 +4,7 @@
 use crate::domain::ai::{ApiUsage, MonthUsage, ProjectUsage};
 use crate::domain::building::{BuildingModel, ModelOrigin, ModelVersion};
 use crate::domain::share::ShareLink;
-use crate::domain::catalog::{Catalog, CatalogChange, Measurement, TurbineBase, TurbineModel, RoofCoating};
+use crate::domain::catalog::{Catalog, CatalogChange, FanModel, Measurement, RoofCoating, TurbineBase, TurbineModel};
 use crate::domain::message::AppResult;
 use crate::domain::photo::PhotoRecord;
 use crate::domain::project::{Project, ProjectSummary, ReportRecord};
@@ -67,6 +67,7 @@ pub trait CatalogRepository: Send + Sync {
     fn save_turbine(&self, turbine: &TurbineModel, user: &str) -> AppResult<()>;
     fn save_base(&self, base: &TurbineBase, user: &str) -> AppResult<()>;
     fn save_coating(&self, coating: &RoofCoating, user: &str) -> AppResult<()>;
+    fn save_fan(&self, fan: &FanModel, user: &str) -> AppResult<()>;
     /// Newest first.
     fn history(&self, limit: u32) -> AppResult<Vec<CatalogChange>>;
 

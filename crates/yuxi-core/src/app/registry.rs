@@ -125,6 +125,8 @@ mod tests {
             ("preferences_save", MinRole::Advisor),
             ("settings_get", MinRole::Advisor),
             ("simulate", MinRole::Advisor),
+            ("supply_fans_size", MinRole::Advisor),
+            ("fan_save", MinRole::Engineer),
             ("turbine_save", MinRole::Engineer),
             ("measurement_save", MinRole::Engineer),
             ("calibration_apply", MinRole::Engineer),

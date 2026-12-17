@@ -87,7 +87,7 @@ pub struct RoofCalibration {
 pub fn calibrate(model: &BuildingModel, site: Site, loads: &InternalLoads, design: &Scenario) -> Option<RoofCalibration> {
     let measured = model.roof.measured_surface_temp_c?;
     let surface = |absorptance: f64| {
-        network::simulate(&SimInput { model, site, scenario: design, loads, turbines: &[], extra_louvers: &[], roof_absorptance: Some(absorptance) }).roof.outer_surface_temp_c
+        network::simulate(&SimInput { model, site, scenario: design, loads, turbines: &[], extra_louvers: &[], supply_fans: &[], fan_models: &[], roof_absorptance: Some(absorptance) }).roof.outer_surface_temp_c
     };
     let by_tone = catalog::absorptance(model.roof.tone);
     if design.solar_radiation_wm2 < CALIBRATION_MIN_SOLAR_WM2 {
@@ -137,7 +137,7 @@ mod tests {
     }
 
     fn run(m: &BuildingModel, sc: &Scenario, absorptance: Option<f64>) -> network::SimResult {
-        network::simulate(&SimInput { model: m, site: site(), scenario: sc, loads: &InternalLoads::default(), turbines: &[], extra_louvers: &[], roof_absorptance: absorptance })
+        network::simulate(&SimInput { model: m, site: site(), scenario: sc, loads: &InternalLoads::default(), turbines: &[], extra_louvers: &[], supply_fans: &[], fan_models: &[], roof_absorptance: absorptance })
     }
 
     #[test]

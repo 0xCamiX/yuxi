@@ -51,7 +51,7 @@ const ROOF_MATERIALS: [&str; 7] = ["fiber_cement", "metal", "pvc", "insulated_pa
 const TONES: [&str; 3] = ["light", "medium", "dark"];
 const WALL_MATERIALS: [&str; 4] = ["masonry", "concrete", "metal_sheet", "lightweight"];
 const OPENING_KINDS: [&str; 5] = ["window", "door", "gate", "louver", "lattice"];
-const VENT_KINDS: [&str; 3] = ["wind_turbine", "roof_opening", "exhaust_fan"];
+const VENT_KINDS: [&str; 4] = ["wind_turbine", "roof_opening", "exhaust_fan", "supply_fan"];
 
 pub fn photo_schema() -> Value {
     object(json!({
@@ -67,7 +67,7 @@ pub fn photo_schema() -> Value {
             "confidence": {"type": "number"}
         })),
         "elements": {"type": "array", "items": object(json!({
-            "kind": {"type": "string", "enum": ["window", "door", "gate", "louver", "lattice", "wind_turbine", "roof_opening", "exhaust_fan", "heat_source", "other"]},
+            "kind": {"type": "string", "enum": ["window", "door", "gate", "louver", "lattice", "wind_turbine", "roof_opening", "exhaust_fan", "supply_fan", "heat_source", "other"]},
             "description": {"type": "string"},
             "quantity": {"type": "integer"},
             "widthM": optional("number"),
@@ -544,6 +544,7 @@ pub fn convert(text: &str, project: &Project, photos: &[PhotoRecord], previous: 
             throat_cm: v.throat_cm.filter(|x| x.is_finite() && *x > 0.0),
             area_m2: v.area_m2.filter(|x| x.is_finite() && *x > 0.0),
             flow_m3h: None,
+            wall: None,
             confidence: confidence(v.confidence),
             photos: only_real(&v.photos),
             origin: DataOrigin::Ai,
@@ -922,7 +923,7 @@ pub(crate) mod tests {
         m.openings.push(opening("V1", OpeningKind::Window, WallId::A, 5.0, 1.0, 1.0, 1.0, 0.5));
         m.heat_sources.push(HeatSource { origin: DataOrigin::Ai, ..HeatSource::new("H1", "", None) });
         m.existing_ventilation.push(ExistingVentilation {
-            id: "X1".into(), kind: ExistingVentKind::WindTurbine, quantity: 1, description: String::new(), throat_cm: None, area_m2: None, flow_m3h: None, confidence: 1.0,
+            id: "X1".into(), kind: ExistingVentKind::WindTurbine, quantity: 1, description: String::new(), throat_cm: None, area_m2: None, flow_m3h: None, wall: None, confidence: 1.0,
             photos: vec![], origin: DataOrigin::Ai,
         });
         let model = serde_json::to_value(&m).unwrap();

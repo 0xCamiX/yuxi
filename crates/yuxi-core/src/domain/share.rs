@@ -98,6 +98,11 @@ pub struct SharedOption {
     /// Name of the roof coating, if it applies one.
     pub coating: Option<String>,
     pub coating_area_m2: f64,
+    /// Air supply fans it adds in the walls, and the air they blow in together (m³/h).
+    #[serde(default)]
+    pub supply_fans: u32,
+    #[serde(default)]
+    pub supply_flow_m3h: f64,
     pub ach: Option<f64>,
     pub indoor_temp_c: Option<f64>,
     pub roof_surface_temp_c: Option<f64>,

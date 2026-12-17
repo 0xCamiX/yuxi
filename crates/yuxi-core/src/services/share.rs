@@ -54,6 +54,9 @@ fn without_prices(mut p: ReportProposal) -> ReportProposal {
     if let Some(coating) = &mut p.coating {
         coating.price_per_m2 = None;
     }
+    for fan in &mut p.supply_fans {
+        fan.price = None;
+    }
     p.cost = None;
     p
 }
@@ -80,6 +83,8 @@ fn options(report: &ReportData, comparison: &Comparison, catalog: &Catalog, with
                     .collect(),
                 coating: p.roof_coating.as_ref().map(|c| catalog.coating(&c.coating_id).map_or_else(|| c.coating_id.clone(), |x| x.name.clone())),
                 coating_area_m2: row.coating_area_m2,
+                supply_fans: row.supply_fans,
+                supply_flow_m3h: row.supply_flow_m3h,
                 ach: design.map(|r| r.ach),
                 indoor_temp_c: design.map(|r| r.indoor_temp_c),
                 roof_surface_temp_c: row.roof_surface_temp_c,
@@ -95,7 +100,13 @@ fn options(report: &ReportData, comparison: &Comparison, catalog: &Catalog, with
 /// the files that travel with it.
 pub fn snapshot(report: &ReportData, comparison: Option<&Comparison>, catalog: &Catalog, share: &ShareOptions, attached: Vec<String>) -> Snapshot {
     let project = &report.project;
-    let proposal = active_proposal(project).cloned();
+    let mut proposal = active_proposal(project).cloned();
+    // The price the advisor quoted for a supply fan travels only with the prices.
+    if !share.include_prices {
+        for fan in proposal.iter_mut().flat_map(|p| p.supply_fans.iter_mut()) {
+            fan.price = None;
+        }
+    }
     let used: Vec<String> = proposal.iter().flat_map(|p| p.groups.iter().map(|g| g.model_id.clone())).collect();
     ShareSnapshot {
         schema_version: SNAPSHOT_SCHEMA_VERSION,
@@ -199,7 +210,13 @@ mod tests {
         project.scenarios = generate_scenarios(&climate, None);
         project.climate = Some(climate);
         project.proposals = vec![
-            Proposal { status: ProposalStatus::Final, title: "Turbines and paint".into(), roof_coating: Some(RoofCoatingUse { coating_id: "coating-thermal".into(), coverage: 1.0 }), ..turbines(&model, "P1", 6) },
+            Proposal {
+                status: ProposalStatus::Final,
+                title: "Turbines and paint".into(),
+                roof_coating: Some(RoofCoatingUse { coating_id: "coating-thermal".into(), coverage: 1.0 }),
+                supply_fans: vec![crate::domain::building::SupplyFan { id: "I1".into(), wall: crate::domain::building::WallId::D, position_m: 10.0, height_m: 2.5, diameter_cm: 60.0, flow_m3h: 8000.0, price: Some(777_777.0), model_id: None }],
+                ..turbines(&model, "P1", 6)
+            },
             turbines(&model, "P2", 10),
         ];
         project.normalize_proposals();
@@ -245,9 +262,13 @@ mod tests {
         let details = s.proposal_details.as_ref().unwrap();
         assert!(details.cost.is_none() && details.groups[0].price.is_none() && details.groups[0].base.as_ref().unwrap().price.is_none() && details.coating.as_ref().unwrap().price_per_m2.is_none());
         assert!(s.turbines[0].price.is_none() && !s.prices_included && !text.contains("900000"));
+        // The supply fans travel with their place and flow, not with the price the advisor quoted.
+        assert_eq!((details.supply_fans.len(), details.supply_fans[0].price, details.supply_fans[0].flow_m3h), (1, None, 8000.0));
+        assert!(!text.contains("777777"));
         let options = s.options.as_ref().unwrap();
         assert_eq!(options.len(), 2);
         assert_eq!((options[0].title.as_str(), options[0].status, options[0].coating.as_deref(), options[0].turbines[0].quantity), ("Turbines and paint", ProposalStatus::Final, Some("Thermal roof paint"), 6));
+        assert_eq!((options[0].supply_fans, options[0].supply_flow_m3h, options[1].supply_fans), (1, 8000.0, 0));
         assert!(options.iter().all(|o| o.cost.is_none() && o.ach.is_some() && o.indoor_temp_c.is_some()));
         assert!(options[0].roof_surface_temp_c.unwrap() < options[1].roof_surface_temp_c.unwrap());
         let v = serde_json::to_value(&s).unwrap();
@@ -261,6 +282,7 @@ mod tests {
         let priced = snapshot(&report, Some(&comparison), &catalog, &share(true, true), vec![]);
         let details = priced.proposal_details.as_ref().unwrap();
         assert!(details.cost.unwrap() > 6_000_000.0 && details.groups[0].price == Some(900_000.0) && priced.turbines[0].price == Some(900_000.0) && priced.prices_included);
+        assert_eq!(details.supply_fans[0].price, Some(777_777.0));
         assert!(priced.options.as_ref().unwrap().iter().all(|o| o.cost.is_some()));
         // The other proposals stay out unless the advisor includes them.
         let alone = snapshot(&report, Some(&comparison), &catalog, &share(true, false), vec![]);

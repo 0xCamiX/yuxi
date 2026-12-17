@@ -23,10 +23,14 @@ fn text(locale: Locale, en: &str, es: &str) -> String {
 /// whether it seeded.
 pub fn ensure_seeded(repos: &Repositories, locale: Option<Locale>) -> AppResult<bool> {
     if !repos.users.list()?.is_empty() {
-        // Installations seeded before the catalog had coatings get the starting one.
-        if repos.catalog.catalog()?.coatings.is_empty() {
-            let installed = repos.settings.install_locale()?.unwrap_or_default();
+        // Installations seeded before the catalog had coatings or fans get the starting ones.
+        let catalog = repos.catalog.catalog()?;
+        let installed = repos.settings.install_locale()?.unwrap_or_default();
+        if catalog.coatings.is_empty() {
             repos.catalog.seed(&Catalog { coatings: Catalog::initial_coatings(installed), ..Default::default() })?;
+        }
+        if catalog.fans.is_empty() {
+            repos.catalog.seed(&Catalog { fans: Catalog::initial_fans(installed), ..Default::default() })?;
         }
         return Ok(false);
     }

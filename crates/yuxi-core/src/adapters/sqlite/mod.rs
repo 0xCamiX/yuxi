@@ -49,6 +49,8 @@ CREATE TABLE coatings (id TEXT PRIMARY KEY, doc TEXT NOT NULL);
 ", "
 CREATE TABLE shares (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, created_at TEXT NOT NULL, doc TEXT NOT NULL);
 CREATE INDEX shares_by_project ON shares(project_id, created_at);
+", "
+CREATE TABLE fans (id TEXT PRIMARY KEY, doc TEXT NOT NULL);
 "];
 
 pub struct SqliteStore {
@@ -176,7 +178,7 @@ mod tests {
             let v = s.query_map([], |r| r.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap();
             v
         };
-        assert_eq!(tables, ["api_usage", "bases", "catalog_history", "coatings", "measurements", "models", "photos", "projects", "reports", "settings", "shares", "simulations", "turbines", "users"]);
+        assert_eq!(tables, ["api_usage", "bases", "catalog_history", "coatings", "fans", "measurements", "models", "photos", "projects", "reports", "settings", "shares", "simulations", "turbines", "users"]);
     }
 
     #[test]

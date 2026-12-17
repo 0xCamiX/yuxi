@@ -6,9 +6,9 @@
 //! buoyancy: it shows the path, it does not replace a CFD study.
 
 use super::layout;
-use super::network::{PathKind, SimResult};
+use super::network::{self, PathKind, PathResult, SimResult};
 use super::physics::AIR_CP;
-use crate::domain::building::{BuildingModel, CeilingConnection, CeilingGrille, WallId};
+use crate::domain::building::{BuildingModel, CeilingConnection, CeilingGrille, ExistingVentKind, Opening, SupplyFan, WallId};
 use crate::domain::message::{keys, Message};
 use crate::domain::project::{LayoutStrategy, Proposal};
 use base64::Engine;
@@ -129,10 +129,21 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
 
     let mut boundaries: Vec<Boundary> = vec![];
 
-    // Wall openings: the cells next to the wall inside the opening.
-    let all = model.openings.iter().chain(proposal.into_iter().flat_map(|p| p.inlet_louvers.iter()));
+    // Wall openings and supply fans: the cells next to the wall inside the
+    // opening, or inside the square the fan's ring takes.
+    let mut fans: Vec<_> = proposal.into_iter().flat_map(|p| p.supply_fans.iter()).map(|f| f.footprint()).collect();
+    // Supply fans already installed: their row is not recorded, so a strip in the middle of their wall.
+    for v in model.existing_ventilation.iter().filter(|v| v.kind == ExistingVentKind::SupplyFan) {
+        let wall = v.wall.unwrap_or(WallId::A);
+        let length = model.wall_length(wall);
+        let z = network::existing_supply_height(model);
+        let width = (v.quantity.max(1) as f64 * 1.0).min(length * 0.8);
+        fans.push(Opening { id: v.id.clone(), wall, position_m: length / 2.0, width_m: width, height_m: 0.6, sill_height_m: (z - 0.3).max(0.0), ..SupplyFan::footprint_like() });
+    }
+    let all = model.openings.iter().chain(proposal.into_iter().flat_map(|p| p.inlet_louvers.iter())).chain(&fans);
     for o in all {
-        let Some(t) = result.paths.iter().find(|t| t.id == o.id && (t.kind == PathKind::Opening || t.kind == PathKind::ProposedLouver)) else {
+        let blows_in = |t: &&PathResult| t.kind == PathKind::Existing && t.existing_kind == Some(ExistingVentKind::SupplyFan);
+        let Some(t) = result.paths.iter().find(|t| t.id == o.id && (matches!(t.kind, PathKind::Opening | PathKind::ProposedLouver | PathKind::SupplyFan) || blows_in(t))) else {
             continue;
         };
         let (inflow, outflow) = (t.inflow_m3h / 3600.0, t.outflow_m3h / 3600.0);
@@ -213,7 +224,8 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
                 add(&t.id, on_roof(&grid, &positions), net, &mut boundaries);
             }
             PathKind::Existing => {
-                if with_ceiling {
+                // Supply fans are in the walls, drawn with the openings.
+                if with_ceiling || t.existing_kind == Some(ExistingVentKind::SupplyFan) {
                     continue;
                 }
                 let quantity = model.existing_ventilation.iter().find(|v| v.id == t.id).map_or(1, |v| v.quantity.max(1));
@@ -225,7 +237,7 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
                 let positions = if ceiling.grilles.is_empty() { ridge(6, 100.0) } else { grille_points(&ceiling.grilles, e.length_m, e.width_m, grid.dx) };
                 add(&t.id, on_roof(&grid, &positions), net, &mut boundaries);
             }
-            PathKind::Opening | PathKind::ProposedLouver => {}
+            PathKind::Opening | PathKind::ProposedLouver | PathKind::SupplyFan => {}
         }
     }
 
@@ -604,7 +616,7 @@ mod tests {
         let cat = Catalog::initial(Locale::En);
         let turbines = vec![InstalledTurbine { model: cat.turbine("turbine-31").unwrap().clone(), quantity: 6, neck_height_m: 0.3, positions: vec![] }];
         let sc = test_scenario(0.0, 27.0, 750.0);
-        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &InternalLoads::default(), turbines: &turbines, extra_louvers: &[], roof_absorptance: None });
+        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &InternalLoads::default(), turbines: &turbines, extra_louvers: &[], supply_fans: &[], fan_models: &[], roof_absorptance: None });
         let p = Proposal {
             groups: vec![TurbineGroup {
                 model_id: "turbine-31".into(),
@@ -698,7 +710,7 @@ mod tests {
         let cat = Catalog::initial(Locale::En);
         let turbines = vec![InstalledTurbine { model: cat.turbine("turbine-31").unwrap().clone(), quantity: 6, neck_height_m: 0.3, positions: vec![] }];
         let sc = test_scenario(15.0, 27.0, 750.0);
-        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &InternalLoads::default(), turbines: &turbines, extra_louvers: &[], roof_absorptance: None });
+        let r = simulate(&SimInput { model: &m, site: site(), scenario: &sc, loads: &InternalLoads::default(), turbines: &turbines, extra_louvers: &[], supply_fans: &[], fan_models: &[], roof_absorptance: None });
         let c = compute(&m, &r, None, 12_000);
         assert!(c.notice.is_none(), "{:?}", c.notice);
         // The room ends at the ceiling, and the air that rises to the attic leaves through the grilles, where they are.
