@@ -6,7 +6,7 @@
 //! That is what lets the quantity be found by bisection, like the turbines.
 
 use super::layout::round2;
-use crate::domain::building::{BuildingModel, Opening, SupplyFan, WallId};
+use crate::domain::building::{BuildingModel, ExistingVentKind, Opening, SupplyFan, WallId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -81,6 +81,19 @@ pub fn centre_height(model: &BuildingModel, diameter_m: f64, wanted: f64) -> Opt
 /// Stretches of the exterior walls a fan whose ring spans `bottom` to `top`
 /// can take: clear of the wall ends and of every opening at that height.
 fn free_stretches(model: &BuildingModel, extra: &[Opening], bottom: f64, top: f64) -> Vec<(WallId, f64, f64)> {
+    // The fans already installed take their square of wall too.
+    let installed: Vec<Opening> = model
+        .existing_ventilation
+        .iter()
+        .filter(|v| v.kind == ExistingVentKind::SupplyFan)
+        .filter_map(|v| {
+            let wall = v.wall?;
+            let d = v.supply_diameter_m();
+            let spots = v.supply_spots(model, super::network::existing_supply_height(model));
+            Some(spots.into_iter().map(move |s| Opening { wall, position_m: s.position_m, width_m: d, height_m: d, sill_height_m: (s.height_m - d / 2.0).max(0.0), ..SupplyFan::footprint_like() }))
+        })
+        .flatten()
+        .collect();
     let mut stretches = vec![];
     for id in WallId::ALL.into_iter().filter(|id| !model.walls.get(*id).party_wall) {
         let length = model.wall_length(id);
@@ -88,6 +101,7 @@ fn free_stretches(model: &BuildingModel, extra: &[Opening], bottom: f64, top: f6
             .openings
             .iter()
             .chain(extra)
+            .chain(&installed)
             .filter(|o| o.wall == id && o.sill_height_m < top + CLEARANCE_M && o.sill_height_m + o.height_m > bottom - CLEARANCE_M)
             .map(|o| (o.position_m - o.width_m / 2.0 - CLEARANCE_M, o.position_m + o.width_m / 2.0 + CLEARANCE_M))
             .collect();
@@ -264,6 +278,35 @@ mod tests {
         }
         let ids: HashSet<&str> = fans.iter().map(|f| f.id.as_str()).collect();
         assert_eq!(ids.len(), 12);
+    }
+
+    #[test]
+    fn new_fans_dodge_the_ones_already_installed() {
+        use crate::domain::building::{DataOrigin, ExistingVentilation, WallSpot};
+        let mut m = sample_warehouse();
+        for id in [WallId::A, WallId::C, WallId::D] {
+            m.walls.get_mut(id).party_wall = true;
+        }
+        let free = capacity(&m, &[], &spec(60.0, 8000.0));
+        m.existing_ventilation.push(ExistingVentilation {
+            id: "X1".into(),
+            kind: ExistingVentKind::SupplyFan,
+            quantity: 1,
+            description: String::new(),
+            throat_cm: None,
+            area_m2: None,
+            flow_m3h: Some(5000.0),
+            wall: Some(WallId::B),
+            spots: vec![WallSpot { position_m: 10.0, height_m: 2.5 }],
+            diameter_cm: Some(60.0),
+            confidence: 1.0,
+            photos: vec![],
+            origin: DataOrigin::Advisor,
+        });
+        assert!(capacity(&m, &[], &spec(60.0, 8000.0)) < free);
+        for f in place(&m, &[], 60, &spec(60.0, 8000.0), &[]) {
+            assert!((f.position_m - 10.0).abs() >= 0.3 + 0.3 + 0.3 - 1e-9, "{f:?} hits X1");
+        }
     }
 
     #[test]

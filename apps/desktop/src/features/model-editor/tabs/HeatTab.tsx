@@ -9,8 +9,9 @@ import { ChevronDownIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Field, FieldGrid, IconButton, NumberField, QuantityField, Section, SelectField, TextField, type Option } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
-import { WALLS } from '@yuxi/ui/lib/geometry'
-import type { ExistingVentilation, HeatSource } from '@yuxi/ui/lib/types'
+import { FacadePlan } from '@yuxi/ui/features/proposal/FacadePlan'
+import { EXISTING_SUPPLY_DIAMETER_CM, existingSupplySpots, fanHeightRange, WALLS, wallLength } from '@yuxi/ui/lib/geometry'
+import type { BuildingModel, ExistingVentilation, HeatSource, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useSession } from '@/stores/session'
@@ -54,6 +55,15 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
       if (v) mutate(v)
     }, { atomic })
 
+  /** Puts one unit of an installed supply fan at `spot`: the units not placed before keep where they were counted. */
+  const placeVent = (id: string, index: number, spot: WallSpot) =>
+    updateVent(id, (v) => {
+      const spots = existingSupplySpots(model, v)
+      if (index >= spots.length) return
+      spots[index] = spot
+      v.spots = spots
+    })
+
   const addSource = (description: string, powerKw: number | null, mode: HeatMode = 'power', size: BoxSize = DEFAULT_BOX) => {
     const id = nextId(model.heatSources, 'H')
     setModes((current) => ({ ...current, [id]: mode }))
@@ -75,7 +85,7 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
   const sizeText = (size: BoxSize) => `${size.map((side) => f.num(f.toUser.length(side), 1)).join(' × ')} ${f.symbol.length}`
   const addVent = () => {
     const id = nextId(model.existingVentilation, 'X')
-    edit((m) => void m.existingVentilation.push({ id, kind: 'wind_turbine', quantity: 1, description: '', throatCm: 50, areaM2: null, flowM3h: null, wall: null, confidence: 1, photos: [], origin: 'advisor' }), { atomic: true })
+    edit((m) => void m.existingVentilation.push({ id, kind: 'wind_turbine', quantity: 1, description: '', throatCm: 50, areaM2: null, flowM3h: null, wall: null, spots: [], diameterCm: null, confidence: 1, photos: [], origin: 'advisor' }), { atomic: true })
     onSelect(id)
   }
 
@@ -205,7 +215,20 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
               <ElementFindings findings={findings} elements={[item.id]} />
               <FieldGrid>
                 <Field label={t('quantity')}>
-                  <NumberField value={item.quantity} min={1} max={500} decimals={0} onChange={(n) => n !== null && updateVent(item.id, (v) => (v.quantity = Math.round(n)))} />
+                  <NumberField
+                    value={item.quantity}
+                    min={1}
+                    max={500}
+                    decimals={0}
+                    onChange={(n) =>
+                      n !== null &&
+                      updateVent(item.id, (v) => {
+                        v.quantity = Math.round(n)
+                        // A unit taken away takes its place with it.
+                        if (v.spots && v.spots.length > v.quantity) v.spots = v.spots.slice(0, v.quantity)
+                      })
+                    }
+                  />
                 </Field>
                 {item.kind === 'wind_turbine' && (
                   <Field label={t('throat')}>
@@ -233,11 +256,50 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
                     />
                   </Field>
                 )}
+                {item.kind === 'supply_fan' && (
+                  <Field label={t('ventDiameter')} hint={t('ventDiameterHint')}>
+                    <NumberField optional value={item.diameterCm ?? null} min={20} max={200} decimals={0} unit={UNIT.throat} placeholder={String(EXISTING_SUPPLY_DIAMETER_CM)} onChange={(n) => updateVent(item.id, (v) => (v.diameterCm = n))} />
+                  </Field>
+                )}
               </FieldGrid>
+              {item.kind === 'supply_fan' && <SupplySpots model={model} item={item} onPlace={(index, spot) => placeVent(item.id, index, spot)} />}
             </div>
           ))}
         </div>
       </Section>
     </>
+  )
+}
+
+/** Where each unit of an installed supply fan is: its wall seen from outside, where they are dragged, and the centre of each one. */
+function SupplySpots({ model, item, onPlace }: { model: BuildingModel; item: ExistingVentilation; onPlace: (index: number, spot: WallSpot) => void }) {
+  const t = useT('model')
+  if (!item.wall) return <p className="text-xs text-muted-foreground">{t('ventSpotsNoWall')}</p>
+  const spots = existingSupplySpots(model, item)
+  const recorded = item.spots?.length ?? 0
+  const length = wallLength(model, item.wall)
+  const [low, high] = fanHeightRange(model, item.diameterCm ?? EXISTING_SUPPLY_DIAMETER_CM)
+  return (
+    <div className="flex flex-col gap-2" data-testid={`vent-spots-${item.id}`}>
+      <span className="text-xs font-medium text-muted-foreground">{t('ventSpots')}</span>
+      <div className="relative h-44 w-full rounded-md border bg-muted/20">
+        <FacadePlan className="absolute inset-0" model={model} wall={item.wall} selectedId={item.id} onMoveExisting={(id, index, spot) => id === item.id && onPlace(index, spot)} />
+      </div>
+      {recorded < spots.length && <p className="text-xs leading-snug text-muted-foreground">{t('ventSpotsSpread')}</p>}
+      <div className="flex flex-col gap-1.5">
+        {spots.map((spot, index) => (
+          <div key={index} className="grid grid-cols-[5.5rem_1fr_1fr] items-end gap-2">
+            <span className="pb-2 text-xs text-muted-foreground">{t('ventUnit', { number: index + 1 })}</span>
+            <Field label={t('ventSpotPosition')}>
+              <QuantityField quantity="length" value={spot.positionM} min={0} max={length} decimals={2} onChange={(v) => v !== null && onPlace(index, { ...spot, positionM: v })} />
+            </Field>
+            <Field label={t('ventSpotHeight')}>
+              <QuantityField quantity="length" value={spot.heightM} min={low} max={high} decimals={2} onChange={(v) => v !== null && onPlace(index, { ...spot, heightM: v })} />
+            </Field>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs leading-snug text-muted-foreground">{t('ventSpotsHint')}</p>
+    </div>
   )
 }

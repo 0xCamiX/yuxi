@@ -9,7 +9,7 @@ import { ChevronDownIcon, FanIcon, PlusIcon, SparklesIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { EmptyState, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
-import type { Alternative, FanSpec, LayoutStrategy, Proposal, ProposalsComparison, Recommendation, TurbineGroup } from '@yuxi/ui/lib/types'
+import type { Alternative, FanSpec, LayoutStrategy, Proposal, ProposalsComparison, Recommendation, TurbineGroup, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -244,6 +244,14 @@ export default function ProposalStep() {
       const louver = model && newLouver(model, p)
       if (louver) p.inletLouvers.push(louver)
     })
+  /** A supply fan dropped somewhere else on its facade. */
+  const moveFan = (id: string, spot: WallSpot) =>
+    changeProposal((p) => {
+      const fan = p.supplyFans.find((x) => x.id === id)
+      if (!fan) return
+      fan.positionM = spot.positionM
+      fan.heightM = spot.heightM
+    })
   const addSupplyFan = () =>
     changeProposal((p) => {
       const fan = model && newSupplyFan(model, p)
@@ -275,7 +283,7 @@ export default function ProposalStep() {
     [
       { id: 'proposal-recommend', keys: 'mod+enter', group: 'project', label: t('recommend'), run: () => live.current.recommend() },
       { id: 'proposal-redistribute', keys: 'r', group: 'project', label: t('scRedistribute'), run: () => live.current.redistributeSelected() },
-      { id: 'proposal-view', keys: 'v', group: 'project', label: t('scToggleView'), run: () => setView((v) => (v === '3d' ? 'plan' : '3d')) },
+      { id: 'proposal-view', keys: 'v', group: 'project', label: t('scToggleView'), run: () => setView((v) => (v === '3d' ? 'plan' : v === 'plan' ? 'facade' : '3d')) },
     ],
     [t],
   )
@@ -291,6 +299,7 @@ export default function ProposalStep() {
       selectedGroup={group}
       onSelectGroup={setSelectedGroup}
       onMove={move}
+      onMoveFan={moveFan}
       onApply={apply}
       onStopPreview={() => setPreviewId(null)}
     />

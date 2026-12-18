@@ -494,12 +494,50 @@ pub struct ExistingVentilation {
     /// Supply fans: the wall they are in.
     #[serde(default)]
     pub wall: Option<WallId>,
+    /// Supply fans: where each unit is on its wall. Empty when it was never
+    /// recorded (models saved before, or read from the photos): the units are
+    /// then taken as spread along the wall at the usual height.
+    #[serde(default)]
+    pub spots: Vec<WallSpot>,
+    /// Supply fans: diameter of the ring, to draw them and find where the air enters.
+    #[serde(default)]
+    pub diameter_cm: Option<f64>,
     #[serde(default = "one")]
     pub confidence: f64,
     #[serde(default)]
     pub photos: Vec<String>,
     #[serde(default = "origin_advisor")]
     pub origin: DataOrigin,
+}
+
+/// Where the centre of one fan is on its wall.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WallSpot {
+    /// Distance from the wall's left end, seen from outside, to the centre.
+    pub position_m: f64,
+    /// Height of the centre above the floor.
+    pub height_m: f64,
+}
+
+/// Diameter taken for an installed supply fan whose size was not recorded.
+pub const EXISTING_SUPPLY_DIAMETER_CM: f64 = 60.0;
+
+impl ExistingVentilation {
+    /// Where each unit of an installed supply fan is: the recorded spots, and
+    /// for the units without one, an even spread along the wall at `default_height_m`.
+    pub fn supply_spots(&self, model: &BuildingModel, default_height_m: f64) -> Vec<WallSpot> {
+        let n = self.quantity as usize;
+        let length = model.wall_length(self.wall.unwrap_or(WallId::A));
+        let mut spots: Vec<WallSpot> = self.spots.iter().take(n).map(|s| WallSpot { position_m: s.position_m.clamp(0.0, length), height_m: s.height_m.max(0.0) }).collect();
+        let missing = n - spots.len();
+        spots.extend((0..missing).map(|i| WallSpot { position_m: length * (i as f64 + 0.5) / missing as f64, height_m: default_height_m }));
+        spots
+    }
+
+    pub fn supply_diameter_m(&self) -> f64 {
+        self.diameter_cm.filter(|d| *d > 0.0).unwrap_or(EXISTING_SUPPLY_DIAMETER_CM) / 100.0
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

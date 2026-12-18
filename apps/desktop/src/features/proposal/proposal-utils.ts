@@ -2,7 +2,7 @@
 // Prices and catalog rules live in the core; these mirror only what the UI
 // needs to show a draft before it is saved.
 
-import { WALLS, wallLength } from '@yuxi/ui/lib/geometry'
+import { fanHeightRange, WALLS, wallLength } from '@yuxi/ui/lib/geometry'
 import type { BuildingModel, Catalog, FanModel, Opening, Proposal, RoofCoating, RoofCoatingUse, RoofMaterial, SupplyFan, TurbineBase, TurbineGroup, TurbineModel } from '@yuxi/ui/lib/types'
 import { roofArea } from '@/lib/proposals'
 
@@ -140,9 +140,7 @@ function nextFanId(model: BuildingModel, proposal: Proposal): string {
 
 /** Highest centre a fan of `diameterCm` can take: under the eave, or the ceiling when there is one. */
 export function maxFanHeight(model: BuildingModel, diameterCm: number): number {
-  const ceiling = model.roof.ceiling
-  const top = ceiling.exists && ceiling.heightM > 0 ? Math.min(ceiling.heightM, model.envelope.eaveHeightM) : model.envelope.eaveHeightM
-  return Math.max(diameterCm / 200 + 0.1, top - diameterCm / 200 - 0.1)
+  return fanHeightRange(model, diameterCm)[1]
 }
 
 /** A supply fan like the last one (or the usual 24" unit) in the middle of the first wall that is not a party wall; null when every wall is one. */

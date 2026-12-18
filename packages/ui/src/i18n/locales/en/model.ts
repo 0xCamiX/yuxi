@@ -259,6 +259,15 @@ const model = {
   ventWall: "Wall",
   ventWallHint: "The wall the supply fan is in: it decides the wind on it.",
   ventWallPick: "Choose the wall",
+  ventDiameter: "Diameter",
+  ventDiameterHint: "Of the fan's ring. Without it, 60 cm is taken.",
+  ventSpots: "Where each one is",
+  ventSpotsHint: "Drag them on the facade, or type the centre of each one: along the wall from its left end seen from outside, and its height.",
+  ventSpotsSpread: "Not placed yet: they count spread along the wall at the usual height.",
+  ventUnit: "Fan {number}",
+  ventSpotPosition: "Along the wall",
+  ventSpotHeight: "Height",
+  ventSpotsNoWall: "Choose the wall to place each fan on it.",
 }
 
 export default model

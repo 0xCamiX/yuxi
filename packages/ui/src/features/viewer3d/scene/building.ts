@@ -3,7 +3,7 @@
 // the model on every change.
 
 import * as THREE from 'three'
-import { pointOnWall, roofHeight, spanAndRidge, wallLength, wallNormal, WALLS } from '@yuxi/ui/lib/geometry'
+import { EXISTING_SUPPLY_DIAMETER_CM, existingSupplySpots, pointOnWall, roofHeight, spanAndRidge, wallLength, wallNormal, WALLS } from '@yuxi/ui/lib/geometry'
 import type { BuildingModel, Opening, Proposal, Scenario, SupplyFan, WallId } from '@yuxi/ui/lib/types'
 import type { RoofReadings } from '../contract'
 import { COLOR, LABEL, PALETTE, ROOF_TONE, type Ink } from './colors'
@@ -142,8 +142,8 @@ function addOpening(ctx: SceneContext, opening: Opening, proposed: boolean, scen
   }
 }
 
-/** A supply fan of the proposal: a housing on the wall, its ring and three blades. */
-function addSupplyFan({ group, model, clipping }: SceneContext, fan: SupplyFan) {
+/** A supply fan: a housing on the wall, its ring and three blades. The proposal's ring is green; an installed one's is grey. */
+function addSupplyFan({ group, model, clipping, selectables }: SceneContext, fan: Pick<SupplyFan, 'id' | 'wall' | 'positionM' | 'heightM' | 'diameterCm'>, installed = false) {
   const [nx, ny] = wallNormal(fan.wall)
   const [x, y] = pointOnWall(model, fan.wall, fan.positionM)
   const radius = Math.max(fan.diameterCm, 1) / 200
@@ -155,7 +155,7 @@ function addSupplyFan({ group, model, clipping }: SceneContext, fan: SupplyFan) 
   const material = (color: number) => new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.3, clippingPlanes: clipping })
   const housing = new THREE.Mesh(new THREE.CircleGeometry(radius, 32), material(COLOR.grilleSlat))
   fanGroup.add(housing)
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.09, 8, 40), material(COLOR.proposed))
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.09, 8, 40), material(installed ? COLOR.agedAluminium : COLOR.proposed))
   ring.position.z = 0.02
   fanGroup.add(ring)
   for (let i = 0; i < 3; i++) {
@@ -167,6 +167,11 @@ function addSupplyFan({ group, model, clipping }: SceneContext, fan: SupplyFan) 
     fanGroup.add(blade)
   }
   fanGroup.userData.id = fan.id
+  // An installed one is part of the model: a click selects it, like the openings.
+  if (installed) {
+    housing.userData.id = fan.id
+    selectables.push(housing)
+  }
   group.add(fanGroup)
 }
 
@@ -344,6 +349,12 @@ export function addBuilding(ctx: SceneContext, options: BuildingOptions) {
   for (const louver of options.proposal?.inletLouvers ?? []) addOpening(ctx, louver, true, options.scenario)
   // Proposals shared before supply fans existed come without the list.
   for (const fan of options.proposal?.supplyFans ?? []) if (!ctx.model.walls[fan.wall].partyWall) addSupplyFan(ctx, fan)
+  // Supply fans already installed, each unit where it was placed (spread along its wall when not recorded).
+  for (const v of ctx.model.existingVentilation) {
+    if (v.kind !== 'supply_fan' || !v.wall || ctx.model.walls[v.wall].partyWall) continue
+    const wall = v.wall
+    existingSupplySpots(ctx.model, v).forEach((spot) => addSupplyFan(ctx, { id: v.id, wall, ...spot, diameterCm: v.diameterCm ?? EXISTING_SUPPLY_DIAMETER_CM }, true))
+  }
   addRoof(ctx, options.roofVisible, !!options.proposal?.roofCoating, options.roof)
   if (options.roof) addRoofReadings(ctx, options.roof)
   addCeiling(ctx, !!options.movable)

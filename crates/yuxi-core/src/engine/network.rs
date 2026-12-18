@@ -486,7 +486,9 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
                     continue;
                 }
                 if let Some(q) = v.flow_m3h.filter(|q| *q > 0.0) {
-                    let z = existing_supply_height(m);
+                    // At the mean height of its units: where they were placed, or the usual height.
+                    let spots = v.supply_spots(m, existing_supply_height(m));
+                    let z = spots.iter().map(|s| s.height_m).sum::<f64>() / spots.len().max(1) as f64;
                     // Without a known wall it blows in all the same, with no wind on it.
                     let cp = wall.map_or(0.0, |w| cp_of[&w]);
                     let g = groups.len();
@@ -1145,6 +1147,8 @@ pub(crate) mod tests {
             quantity: 2,
             description: String::new(),
             wall: None,
+            spots: vec![],
+            diameter_cm: None,
             throat_cm: None,
             area_m2: None,
             flow_m3h: Some(5000.0),
@@ -1159,7 +1163,7 @@ pub(crate) mod tests {
     }
 
     fn existing(id: &str, kind: ExistingVentKind, description: &str, throat_cm: Option<f64>, area_m2: Option<f64>, flow_m3h: Option<f64>) -> ExistingVentilation {
-        ExistingVentilation { id: id.into(), kind, quantity: 2, description: description.into(), throat_cm, area_m2, flow_m3h, wall: None, confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor }
+        ExistingVentilation { id: id.into(), kind, quantity: 2, description: description.into(), throat_cm, area_m2, flow_m3h, wall: None, spots: vec![], diameter_cm: None, confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor }
     }
 
     #[test]
@@ -1362,5 +1366,31 @@ pub(crate) mod tests {
         m.existing_ventilation[0].flow_m3h = None;
         assert!(m.validate().iter().any(|f| f.element == "X1" && f.message.key == keys::FINDING_EXISTING_SIZE_MISSING));
         assert_eq!(serde_json::to_value(ExistingVentKind::SupplyFan).unwrap(), "supply_fan");
+    }
+
+    #[test]
+    fn installed_supply_fans_blow_in_where_each_one_was_placed() {
+        use crate::domain::building::WallSpot;
+        let mut m = sample_warehouse();
+        let mut x = existing("X1", ExistingVentKind::SupplyFan, "Old wall fans", None, None, Some(5000.0));
+        x.wall = Some(WallId::B);
+        // Without recorded spots: spread along the wall at the usual height.
+        let usual = existing_supply_height(&m);
+        let spread = x.supply_spots(&m, usual);
+        let length = m.wall_length(WallId::B);
+        assert_eq!(spread, vec![WallSpot { position_m: length * 0.25, height_m: usual }, WallSpot { position_m: length * 0.75, height_m: usual }]);
+        // One recorded, the other spread; a spot past the end of the wall is pulled back to it.
+        x.spots = vec![WallSpot { position_m: length + 5.0, height_m: 4.0 }];
+        assert_eq!(x.supply_spots(&m, usual), vec![WallSpot { position_m: length, height_m: 4.0 }, WallSpot { position_m: length * 0.5, height_m: usual }]);
+        // Both recorded: the path is at their mean height and still blows in all their flow.
+        x.spots = vec![WallSpot { position_m: 3.0, height_m: 3.0 }, WallSpot { position_m: 9.0, height_m: 4.0 }];
+        m.existing_ventilation = vec![x];
+        let r = run(&m, &test_scenario(0.0, 28.0, 750.0), &[]);
+        let p = r.paths.iter().find(|p| p.id == "X1").unwrap();
+        assert!((p.height_m - 3.5).abs() < 1e-9 && (p.inflow_m3h - 10000.0).abs() < 1e-6, "{p:?}");
+        // Models saved before read with no spots and no diameter.
+        let old: ExistingVentilation = serde_json::from_value(serde_json::json!({ "id": "X2", "kind": "supply_fan", "quantity": 1, "flowM3h": 4000.0, "wall": "A" })).unwrap();
+        assert_eq!((old.spots.len(), old.diameter_cm, old.supply_diameter_m()), (0, None, 0.6));
+        assert_eq!(serde_json::to_value(WallSpot { position_m: 1.0, height_m: 2.0 }).unwrap(), serde_json::json!({ "positionM": 1.0, "heightM": 2.0 }));
     }
 }

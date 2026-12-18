@@ -261,6 +261,15 @@ const model: typeof en = {
   ventWall: "Muro",
   ventWallHint: "El muro donde está el inyector: define el viento que recibe.",
   ventWallPick: "Elija el muro",
+  ventDiameter: "Diámetro",
+  ventDiameterHint: "Del aro del ventilador. Sin él se toman 60 cm.",
+  ventSpots: "Dónde está cada uno",
+  ventSpotsHint: "Arrástrelos sobre la fachada, o escriba el centro de cada uno: a lo largo del muro desde su extremo izquierdo visto desde afuera, y su altura.",
+  ventSpotsSpread: "Aún sin ubicar: cuentan repartidos a lo largo del muro a la altura habitual.",
+  ventUnit: "Inyector {number}",
+  ventSpotPosition: "A lo largo del muro",
+  ventSpotHeight: "Altura",
+  ventSpotsNoWall: "Elija el muro para ubicar cada inyector en él.",
 }
 
 export default model

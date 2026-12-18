@@ -108,6 +108,13 @@ export interface Opening {
   note: string
   pendingFields: PendingField[]
 }
+/** Where the centre of one fan is on its wall. */
+export interface WallSpot {
+  /** Distance from the wall's left end, seen from outside, to the centre. */
+  positionM: number
+  /** Height of the centre above the floor. */
+  heightM: number
+}
 /** An industrial fan in an exterior wall that blows outdoor air in at a known flow. */
 export interface SupplyFan {
   id: string
@@ -154,6 +161,10 @@ export interface ExistingVentilation {
   flowM3h: number | null
   /** Supply fans: the wall they are in. */
   wall: WallId | null
+  /** Supply fans: where each unit is on its wall. Fewer than `quantity` (or none) when not recorded: the rest are spread along the wall. */
+  spots?: WallSpot[]
+  /** Supply fans: diameter of the ring; null when unknown (60 cm is taken). */
+  diameterCm?: number | null
   confidence: number
   photos: string[]
   origin: DataOrigin
