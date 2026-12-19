@@ -265,15 +265,18 @@ const proposal = {
   phaseRedo: "Redo from {of}",
   phaseRedoHint: "Takes the equipment again from {of} as it stands now. Changes made here by hand are lost.",
   phaseRedone: "Phase 1 taken again from {of}.",
+  airShow: "Show the air the proposal moves (design scenario)",
+  airHide: "Hide the air",
+  airFigures: "{ach} changes/h · {indoor} inside",
   stageLabel: "Stage of the proposal in two phases",
   stageFirst: "Phase 1",
   stageFirstHint: "What phase 1 installs",
   stageSecond: "Phase 2",
-  stageSecondHint: "What phase 2 adds to phase 1 (read-only)",
+  stageSecondHint: "What phase 2 adds to phase 1 (read-only). Its air is that of those units alone",
   stageComplete: "Complete",
   stageCompleteHint: "Both phases together: the complete proposal",
-  phaseStray_one: "{count} unit of this phase is not in {of} at the same place: phase 2 does not account for it. Move it in {of} too, or redo the phase.",
-  phaseStray_other: "{count} units of this phase are not in {of} at the same place: phase 2 does not account for them. Move them in {of} too, or redo the phase.",
+  phaseStray_one: "{count} unit of this phase is not in {of} at the same place: the Complete stage and the report add it to {of}. If it should not stay there, move it in {of} too or redo the phase.",
+  phaseStray_other: "{count} units of this phase are not in {of} at the same place: the Complete stage and the report add them to {of}. If they should not stay there, move them in {of} too or redo the phase.",
 }
 
 export default proposal

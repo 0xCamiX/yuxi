@@ -64,6 +64,9 @@ struct FlowFieldArgs {
     /// Target number of cells; about 40,000 solve in tenths of a second.
     #[serde(default)]
     cells: Option<usize>,
+    /// With variant proposed: this proposal instead of the open one.
+    #[serde(default)]
+    proposal: Option<Proposal>,
 }
 
 #[derive(Serialize)]
@@ -77,7 +80,8 @@ fn flow_field_cmd(ctx: &Ctx, args: FlowFieldArgs) -> AppResult<FlowFieldResult> 
     let project = repos.projects.get(&args.project_id)?;
     let (_, model) = repos.models.current(&args.project_id)?.ok_or_else(|| AppError::validation(keys::ERROR_MODEL_MISSING))?;
     let scenario = project.scenarios.iter().find(|s| s.id == args.scenario_id).ok_or_else(|| AppError::not_found(keys::ERROR_NOT_FOUND_SCENARIO))?;
-    let proposal = service::active_proposal(&project).filter(|_| args.variant == Variant::Proposed);
+    // A proposal sent with the call (a stage of a proposal in two phases) is drawn instead of the open one.
+    let proposal = args.proposal.as_ref().or_else(|| service::active_proposal(&project)).filter(|_| args.variant == Variant::Proposed);
     let base = service::roof_calibration(&project, &model).map(|c| c.absorptance);
     let measures = match proposal {
         Some(p) => service::measures(&repos.catalog.catalog()?, &model, base, p)?,
@@ -162,13 +166,16 @@ struct SecondPhaseArgs {
 struct SecondPhase {
     /// What the complete proposal adds to phase 1.
     proposal: Proposal,
+    /// Both phases installed: the complete proposal plus the units of phase 1 it lacks.
+    complete: Proposal,
     /// Units of phase 1 that the complete proposal does not have in the same place.
     stray_units: usize,
 }
 
 /// Phase 2 of a proposal in two phases, as both stand in the editor.
 fn proposal_second_phase(_ctx: &Ctx, args: SecondPhaseArgs) -> AppResult<SecondPhase> {
-    Ok(SecondPhase { proposal: phases::second_phase(&args.first, &args.complete), stray_units: phases::stray_units(&args.first, &args.complete) })
+    let complete = phases::complete_stage(&args.first, &args.complete);
+    Ok(SecondPhase { proposal: phases::second_phase(&args.first, &complete), stray_units: phases::stray_units(&args.first, &args.complete), complete })
 }
 
 #[derive(Deserialize)]

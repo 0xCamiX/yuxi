@@ -267,15 +267,18 @@ const proposal: typeof en = {
   phaseRedo: "Rehacer desde {of}",
   phaseRedoHint: "Vuelve a tomar los equipos de {of} tal como está ahora. Se pierden los cambios hechos aquí a mano.",
   phaseRedone: "La fase 1 se tomó de nuevo de {of}.",
+  airShow: "Ver el aire que mueve la propuesta (escenario de diseño)",
+  airHide: "Ocultar el aire",
+  airFigures: "{ach} renov./h · {indoor} adentro",
   stageLabel: "Etapa de la propuesta en dos fases",
   stageFirst: "Fase 1",
   stageFirstHint: "Lo que instala la fase 1",
   stageSecond: "Fase 2",
-  stageSecondHint: "Lo que la fase 2 agrega a la fase 1 (solo lectura)",
+  stageSecondHint: "Lo que la fase 2 agrega a la fase 1 (solo lectura). Su aire es el de esos equipos solos",
   stageComplete: "Completa",
   stageCompleteHint: "Las dos fases juntas: la propuesta completa",
-  phaseStray_one: "{count} equipo de esta fase no está en {of} en el mismo lugar: la fase 2 no lo tiene en cuenta. Muévalo también en {of} o rehaga la fase.",
-  phaseStray_other: "{count} equipos de esta fase no están en {of} en el mismo lugar: la fase 2 no los tiene en cuenta. Muévalos también en {of} o rehaga la fase.",
+  phaseStray_one: "{count} equipo de esta fase no está en {of} en el mismo lugar: la etapa Completa y el reporte lo suman a {of}. Si no debe quedar ahí, muévalo también en {of} o rehaga la fase.",
+  phaseStray_other: "{count} equipos de esta fase no están en {of} en el mismo lugar: la etapa Completa y el reporte los suman a {of}. Si no deben quedar ahí, muévalos también en {of} o rehaga la fase.",
 }
 
 export default proposal

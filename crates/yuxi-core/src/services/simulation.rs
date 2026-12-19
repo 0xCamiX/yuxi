@@ -507,6 +507,8 @@ fn report_phases(project: &Project, model: &BuildingModel, catalog: &Catalog, fi
         roof_surface_temp_c: result.1,
         positions: p.groups.iter().flat_map(|g| g.positions.iter().copied()).collect(),
     };
+    // Units moved or added by hand in phase 1 stay: the complete stage has them too.
+    let complete = &phases::complete_stage(first, complete);
     let second = phases::second_phase(first, complete);
     let phase = first.phase.clone().unwrap_or(crate::domain::project::ProposalPhase { of: complete.id.clone(), share: 0.0, focus: PhaseFocus::default() });
     ReportPhases {

@@ -45,11 +45,20 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
     extractores, inyectores y rejillas.
   - La completa también se edita. La fase 2 se recalcula sola.
   - Si un equipo de la fase 1 queda en un lugar que la completa no tiene, la
-    app lo avisa («N equipos de esta fase no están en P1…»). La fase 2 no lo
-    tiene en cuenta: hay que moverlo también en la completa o rehacer la fase.
+    app lo avisa («N equipos de esta fase no están en P1…»). Como nada de la
+    fase 1 se retira, la etapa **Completa** es la propuesta completa más esos
+    equipos (`complete_stage`): la vista, la simulación y el informe la usan
+    así. Si no deben quedar ahí, hay que moverlos también en la completa o
+    rehacer la fase.
 - **Vista 3D, planta y fachadas:** con una propuesta dividida aparece el
   selector **Fase 1 / Fase 2 / Completa**. Solo se edita la etapa que es la
   propuesta abierta; las otras se ven en solo lectura.
+- **Aire de cada etapa:** en la vista 3D de Propuesta, el botón del viento
+  anima el aire que mueve la etapa elegida en el escenario de diseño, con sus
+  renovaciones y la temperatura interior. En Simulación, con «Con la
+  propuesta», el mismo selector elige la etapa y vale para cualquier
+  escenario. La fase 2 se simula sola, sin los equipos de la fase 1, para ver
+  dónde extraen; con las dos fases puestas la bodega queda como en Completa.
 - **Informe PDF:** la sección **«Instalación en dos fases»** trae:
   - un plano con los extractores de la fase 1 rellenos y los de la fase 2
     como anillos;

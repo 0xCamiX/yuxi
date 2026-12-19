@@ -90,7 +90,7 @@ export interface Commands {
   // --- Simulation and recommendation ---------------------------------------
   simulate: { args: { projectId: string }; result: Simulation }
   flow_field: {
-    args: { projectId: string; scenarioId: string; variant: 'current' | 'proposed'; cells?: number }
+    args: { projectId: string; scenarioId: string; variant: 'current' | 'proposed'; cells?: number; /** With variant proposed: this proposal instead of the open one. */ proposal?: Proposal }
     result: { field: FlowField; result: SimResult }
   }
   recommend: { args: { projectId: string }; result: Recommendation }
@@ -103,7 +103,7 @@ export interface Commands {
   /** First phase of `proposal` (as it stands in the editor): `share` of its equipment, in the same places, over the heat sources or spread. Not saved: the editor adds it as a new proposal. */
   proposal_first_phase: { args: { projectId: string; proposal: Proposal; share: number; focus: PhaseFocus }; result: Proposal }
   /** Phase 2: what `complete` adds to `first`, and how many units of `first` the complete proposal lacks in the same place. */
-  proposal_second_phase: { args: { first: Proposal; complete: Proposal }; result: { proposal: Proposal; strayUnits: number } }
+  proposal_second_phase: { args: { first: Proposal; complete: Proposal }; result: { proposal: Proposal; complete: Proposal; strayUnits: number } }
 
   // --- Catalog and calibration ---------------------------------------------
   /** `coatingAbsorptance`: share of the sun each coating leaves the roof absorbing, by coating id. */

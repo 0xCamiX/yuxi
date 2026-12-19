@@ -18,6 +18,7 @@ import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { call } from '@/lib/api'
 import { notify } from '@/lib/notify'
 import { activeProposal } from '@/lib/proposals'
+import { usePhaseStages, useStageField } from '@/features/proposal/stages'
 import { useDraft } from '@/lib/save-queue'
 import { useShortcuts } from '@/lib/shortcuts'
 import { useCatalog } from '@/stores/catalog'
@@ -67,6 +68,12 @@ function ScenarioBar({ scenario, canStep, onStep, result, targetAch }: { scenari
   )
 }
 
+const STAGE_TEXT = {
+  first: ['stageFirst', 'stageFirstHint'],
+  second: ['stageSecond', 'stageSecondHint'],
+  complete: ['stageComplete', 'stageCompleteHint'],
+} as const
+
 export default function SimulationStep() {
   const t = useT('simulation')
   const bundle = useBundle()
@@ -105,8 +112,12 @@ export default function SimulationStep() {
   const simulation = sim.simulation
   const projectId = project.id
   const shownScenarioId = scenario?.id
+  // A proposal in two phases: the air of phase 1, of phase 2 alone, or of both together.
+  const phases = usePhaseStages(project.proposals, activeProposal(project))
+  const staged = shownVariant === 'proposed' && !!phases
+  const stageFlow = useStageField(projectId, shownScenarioId, phases?.shown ?? null, staged && !!simulation, simulation)
   useEffect(() => {
-    if (!simulation || !shownScenarioId) return
+    if (!simulation || !shownScenarioId || staged) return
     let current = true
     setFieldLoading(true)
     call('flow_field', { projectId, scenarioId: shownScenarioId, variant: shownVariant })
@@ -116,7 +127,7 @@ export default function SimulationStep() {
     return () => {
       current = false
     }
-  }, [simulation, shownScenarioId, shownVariant, projectId])
+  }, [simulation, shownScenarioId, shownVariant, projectId, staged])
 
   const changeScenario = (mutate: (s: Scenario) => void) => {
     if (!scenario) return
@@ -161,7 +172,7 @@ export default function SimulationStep() {
     () => scenarios.map((s) => ({ value: s.id, label: s.isDesign ? t('scenarioOptionDesign', { name: scenarioName(s) }) : scenarioName(s) })),
     [scenarios, scenarioName, t],
   )
-  const shownResult = resultFor(shownVariant === 'proposed' ? simulation?.proposed : simulation?.current, scenario?.id)
+  const shownResult = staged ? stageFlow.result : resultFor(shownVariant === 'proposed' ? simulation?.proposed : simulation?.current, scenario?.id)
   // The turbines turn with the wind of the scenario shown: fast in the high wind, slower in the mean one, still in the calm.
   const spin = shownResult ? { windMs: shownResult.assumptions.turbineWindMs, fraction: shownResult.assumptions.spinFraction } : null
   // The roof as the heat source it is, and what each source inside releases, as the engine computed them.
@@ -174,9 +185,9 @@ export default function SimulationStep() {
     <>
       <Viewer3D
         model={model}
-        proposal={shownVariant === 'proposed' ? activeProposal(project) : null}
+        proposal={shownVariant === 'proposed' ? (staged ? phases.shown : activeProposal(project)) : null}
         catalog={catalog}
-        field={field}
+        field={staged ? stageFlow.field : field}
         scenario={scenario}
         spin={spin}
         colorBy={colorBy}
@@ -195,6 +206,16 @@ export default function SimulationStep() {
             ]}
           />
         </Glass>
+        {staged && (
+          <Glass>
+            <Segmented
+              label={t('stageLabel')}
+              value={phases.stage}
+              onChange={phases.setStage}
+              options={phases.options.map((s) => ({ value: s.value, label: t(STAGE_TEXT[s.value][0]), hint: t(STAGE_TEXT[s.value][1]), disabled: !s.proposal, testId: `simulation-stage-${s.value}` }))}
+            />
+          </Glass>
+        )}
         <Glass>
           <span className="px-1.5 text-muted-foreground">{t('colorBy')}</span>
           <Segmented
@@ -207,7 +228,7 @@ export default function SimulationStep() {
             ]}
           />
         </Glass>
-        {fieldLoading && (
+        {(staged ? stageFlow.loading : fieldLoading) && (
           <Glass className="gap-1.5 px-2 py-1.5 text-muted-foreground">
             <Spinner className="size-3.5" />
             {t('fieldLoading')}

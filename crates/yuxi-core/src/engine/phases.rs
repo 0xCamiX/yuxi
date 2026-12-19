@@ -176,6 +176,45 @@ pub fn stray_units(first: &Proposal, complete: &Proposal) -> usize {
     turbines + fans + louvers
 }
 
+/// The building once both phases are in: the complete proposal plus whatever
+/// phase 1 installs where the complete proposal has nothing (moved or added by
+/// hand), since nothing of phase 1 is taken down.
+pub fn complete_stage(first: &Proposal, complete: &Proposal) -> Proposal {
+    let extra = second_phase(complete, first);
+    let mut out = complete.clone();
+    for group in extra.groups {
+        match out.groups.iter_mut().find(|g| g.model_id == group.model_id && g.neck_height_m == group.neck_height_m && g.base_id == group.base_id) {
+            Some(g) => {
+                g.positions.extend(group.positions);
+                g.quantity = g.positions.len() as u32;
+                g.strategy = LayoutStrategy::Manual;
+            }
+            None => out.groups.push(group),
+        }
+    }
+    // Ids stay unique: a fan or louver moved in phase 1 keeps the id of the one it came from.
+    let unique = |id: &str, taken: &dyn Fn(&str) -> bool| (1..).map(|n| format!("{id}-{n}")).find(|c| !taken(c)).unwrap_or_default();
+    for mut fan in extra.supply_fans {
+        if out.supply_fans.iter().any(|f| f.id == fan.id) {
+            fan.id = unique(&fan.id, &|c| out.supply_fans.iter().any(|f| f.id == c));
+        }
+        out.supply_fans.push(fan);
+    }
+    for mut louver in extra.inlet_louvers {
+        if out.inlet_louvers.iter().any(|o| o.id == louver.id) {
+            louver.id = unique(&louver.id, &|c| out.inlet_louvers.iter().any(|o| o.id == c));
+        }
+        out.inlet_louvers.push(louver);
+    }
+    if let Some(paint) = extra.roof_coating {
+        match out.roof_coating.as_mut() {
+            Some(c) => c.coverage = (c.coverage + paint.coverage).min(1.0),
+            None => out.roof_coating = Some(paint),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,6 +278,28 @@ mod tests {
         let first = first_phase(&m, &p, 2.0, PhaseFocus::Spread);
         assert_eq!(first.total_turbines(), 3);
         assert_eq!(first.phase.unwrap().share, 1.0);
+    }
+
+    #[test]
+    fn the_complete_stage_keeps_every_unit_of_phase_one() {
+        let m = sample_warehouse();
+        let p = full(&m, 10);
+        let mut first = first_phase(&m, &p, 0.5, PhaseFocus::Spread);
+        // Untouched, the complete stage is the complete proposal.
+        assert_eq!(complete_stage(&first, &p), p);
+        // Two turbines and a fan of phase 1 moved by hand: they are added on top.
+        first.groups[0].positions[0][0] += 3.0;
+        first.groups[0].positions[1][1] += 2.0;
+        first.supply_fans[0].position_m += 4.0;
+        let both = complete_stage(&first, &p);
+        assert_eq!((both.total_turbines(), both.supply_fans.len(), stray_units(&first, &p)), (12, 5, 3));
+        assert!(first.groups[0].positions.iter().all(|q| both.groups[0].positions.contains(q)));
+        let mut ids: Vec<&str> = both.supply_fans.iter().map(|f| f.id.as_str()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 5, "fan ids stay unique");
+        // What phase 2 adds still goes on top of phase 1 to make the complete stage.
+        assert_eq!(second_phase(&first, &both).total_turbines() + first.total_turbines(), 12);
     }
 
     #[test]

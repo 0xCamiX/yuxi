@@ -3,6 +3,8 @@
 // drawn instead of the proposal in use and cannot be edited.
 
 import { useState } from 'react'
+import { WindIcon } from 'lucide-react'
+import { IconButton, Spinner } from '@yuxi/ui/components/fields'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Glass, ViewportOverlay } from '@yuxi/ui/components/viewport'
 import { FacadePlan } from '@yuxi/ui/features/proposal/FacadePlan'
@@ -10,19 +12,14 @@ import { RoofPlan } from '@yuxi/ui/features/proposal/RoofPlan'
 import { Viewer3D } from '@yuxi/ui/features/viewer3d/Viewer3D'
 import { useT } from '@yuxi/ui/i18n'
 import { WALLS } from '@yuxi/ui/lib/geometry'
-import type { Alternative, BuildingModel, Catalog, Proposal, WallId, WallSpot } from '@yuxi/ui/lib/types'
+import type { Alternative, BuildingModel, Catalog, Proposal, Scenario, WallId, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { Segmented } from '@/features/simulation/Segmented'
+import { useStageField, type PhaseStages } from './stages'
 
 export type ProposalView = '3d' | 'plan' | 'facade'
-/** Which stage of a proposal in two phases is drawn. */
-export type PhaseStage = 'first' | 'second' | 'complete'
-export interface StageOption {
-  value: PhaseStage
-  proposal: Proposal | null
-  /** The open proposal: the only stage that is edited on the view. */
-  editable: boolean
-}
+
+const AIR_KEY = 'yuxi.proposal.air'
 
 const STAGE_TEXT = {
   first: ['stageFirst', 'stageFirstHint'],
@@ -36,7 +33,7 @@ function firstWall(model: BuildingModel, proposal: Proposal | null): WallId {
   return WALLS.find(withFan) ?? WALLS.find((id) => !model.walls[id].partyWall) ?? 'A'
 }
 
-export function ProposalViewport({ model, catalog, proposal, preview, view, onView, selectedGroup, onSelectGroup, onMove, onMoveFan, onApply, onStopPreview, stages, stage, onStage }: {
+export function ProposalViewport({ model, catalog, proposal, preview, view, onView, selectedGroup, onSelectGroup, onMove, onMoveFan, onApply, onStopPreview, phases, projectId, scenario, canSimulate }: {
   model: BuildingModel
   catalog: Catalog | null
   /** Proposal in use (the draft being edited). */
@@ -53,15 +50,26 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   onApply: (alternative: Alternative) => void
   onStopPreview: () => void
   /** Phase 1, phase 2 and complete, when the open proposal is split in two phases. */
-  stages?: StageOption[]
-  stage?: PhaseStage
-  onStage?: (stage: PhaseStage) => void
+  phases: PhaseStages | null
+  projectId: string
+  /** Scenario whose air the 3D view animates: the design one. */
+  scenario: Scenario | null
+  /** False while the model or the scenarios keep the engine from running. */
+  canSimulate: boolean
 }) {
   const t = useT('proposal')
   const te = useT('enums')
   const f = useUnits()
-  const staged = !preview ? stages?.find((s) => s.value === stage) : undefined
+  const staged = !preview ? phases?.options.find((s) => s.value === phases.stage) : undefined
   const shown = preview ? preview.proposal : staged ? staged.proposal : proposal
+  // The air the shown proposal moves, animated over the 3D view.
+  const [air, setAir] = useState(() => localStorage.getItem(AIR_KEY) !== 'off')
+  const toggleAir = () => {
+    localStorage.setItem(AIR_KEY, air ? 'off' : 'on')
+    setAir(!air)
+  }
+  const flow = useStageField(projectId, scenario?.id, shown, air && canSimulate && view === '3d')
+  const spin = flow.result ? { windMs: flow.result.assumptions.turbineWindMs, fraction: flow.result.assumptions.spinFraction } : null
   // Only the open proposal is edited; the other stages are drawn read-only.
   const readOnly = !!preview || (!!staged && !staged.editable)
   const [wall, setWall] = useState<WallId>(() => firstWall(model, proposal))
@@ -72,7 +80,7 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   return (
     <>
       {view === '3d' || !shown ? (
-        <Viewer3D model={model} proposal={shown} catalog={catalog} />
+        <Viewer3D model={model} proposal={shown} catalog={catalog} field={flow.field} scenario={flow.field ? scenario : null} spin={spin} />
       ) : view === 'facade' ? (
         <div className="flex size-full flex-col items-center justify-center gap-3 px-10 pt-16 pb-6" data-testid="proposal-facade">
           <Glass>
@@ -140,13 +148,20 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             ]}
           />
         </Glass>
-        {stages && stage && onStage && !preview && (
+        {view === '3d' && canSimulate && shown && (
+          <Glass className="gap-1 py-1 pr-2 pl-1">
+            <IconButton icon={WindIcon} label={air ? t('airHide') : t('airShow')} side="bottom" variant={air ? 'secondary' : 'ghost'} aria-pressed={air} onClick={toggleAir} data-testid="proposal-air" />
+            {air && flow.loading ? <Spinner className="size-3.5" /> : null}
+            {air && flow.result && <span className="text-muted-foreground tabular-nums">{t('airFigures', { ach: f.num(flow.result.ach, 1), indoor: f.temp(flow.result.indoorTempC) })}</span>}
+          </Glass>
+        )}
+        {phases && !preview && (
           <Glass>
             <Segmented
               label={t('stageLabel')}
-              value={stage}
-              onChange={onStage}
-              options={stages.map((s) => ({ value: s.value, label: t(STAGE_TEXT[s.value][0]), hint: t(STAGE_TEXT[s.value][1]), disabled: !s.proposal, testId: `proposal-stage-${s.value}` }))}
+              value={phases.stage}
+              onChange={phases.setStage}
+              options={phases.options.map((s) => ({ value: s.value, label: t(STAGE_TEXT[s.value][0]), hint: t(STAGE_TEXT[s.value][1]), disabled: !s.proposal, testId: `proposal-stage-${s.value}` }))}
             />
           </Glass>
         )}
