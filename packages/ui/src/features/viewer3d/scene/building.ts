@@ -43,6 +43,8 @@ export interface BuildingOptions {
   heatLabels?: HeatLabels
   /** Heat each source releases, in kW by source id, for the warm air rising off it; null hides it. */
   heatKw?: ((id: string) => number | null) | null
+  /** The warm air is drawn as a column over each source; false where the flow field carries it as particles. */
+  heatPlume?: boolean
 }
 
 /** How the heat sources' labels show: at the size of the building, small, or only on the selected one. */
@@ -321,7 +323,7 @@ function addCeiling({ group, model, clipping, selectables, selection }: SceneCon
  * Heat sources with a known position: a red box of their own size, with their
  * name and what they release. In the editor they are dragged over the floor.
  */
-function addHeatSources({ group, model, size, selectables, selection, confidenceThreshold, clipping, animators }: SceneContext, heatLabel: BuildingOptions['heatLabel'], movable: boolean, labels: HeatLabels, heatKw: BuildingOptions['heatKw']) {
+function addHeatSources({ group, model, size, selectables, selection, confidenceThreshold, clipping, animators }: SceneContext, heatLabel: BuildingOptions['heatLabel'], movable: boolean, labels: HeatLabels, heatKw: BuildingOptions['heatKw'], plume: boolean) {
   const { lengthM: planLength, widthM: planWidth } = model.envelope
   for (const source of model.heatSources) {
     if (source.xM === null || source.yM === null) continue
@@ -337,8 +339,9 @@ function addHeatSources({ group, model, size, selectables, selection, confidence
     const kw = heatKw?.(source.id) ?? null
     if (animators && kw !== null && kw > 0) {
       // The air rises as high as the roof over the source lets it.
-      const plume = addHeatPlume(group, source, kw, roofHeight(model, source.xM, source.yM) - 0.2, clipping)
-      if (plume) animators.push(plume, pulseBox(box, Math.min(1, Math.sqrt(kw / 60))))
+      const column = plume ? addHeatPlume(group, source, kw, roofHeight(model, source.xM, source.yM) - 0.2, clipping) : null
+      if (column) animators.push(column)
+      animators.push(pulseBox(box, Math.min(1, Math.sqrt(kw / 60))))
     }
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(l, w, h)), new THREE.LineBasicMaterial({ color: COLOR.heatEdge }))
     edges.position.copy(centre)
@@ -379,5 +382,5 @@ export function addBuilding(ctx: SceneContext, options: BuildingOptions) {
   addRoof(ctx, options.roofVisible, !!options.proposal?.roofCoating, options.roof)
   if (options.roof) addRoofReadings(ctx, options.roof)
   addCeiling(ctx, !!options.movable)
-  addHeatSources(ctx, options.heatLabel, !!options.movable, options.heatLabels ?? 'small', options.heatKw)
+  addHeatSources(ctx, options.heatLabel, !!options.movable, options.heatLabels ?? 'small', options.heatKw, options.heatPlume ?? true)
 }

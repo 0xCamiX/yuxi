@@ -39,7 +39,7 @@ const viewer: typeof en = {
   heatAir: "Aire caliente sobre los equipos",
   heatAirOn: "Animado",
   heatAirOff: "Quieto",
-  heatAirHint: "Cuanto más calor da un equipo, más densa y alta es su columna. Es ilustrativo.",
+  heatAirHint: "Cuanto más calor da un equipo, más aire caliente sale de él. Con la simulación, sale como flechas rojas que suben y el aire se lleva hasta que se mezclan o salen por los extractores. Es ilustrativo.",
   heatUnit: "Calor en",
   heatPower: "{power} kW",
   legendRoof: "El techo toma su color de su temperatura; las flechas son el calor que emite hacia abajo.",
