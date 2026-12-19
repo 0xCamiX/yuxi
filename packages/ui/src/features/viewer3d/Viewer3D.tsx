@@ -19,7 +19,20 @@ import { createStage, sceneSize, type Stage } from './scene/stage'
 import { addTurbines, type RotorSpin } from './scene/turbine'
 import { spinRadPerS, toRpm } from './spin'
 import { useViewportTheme } from './useViewportTheme'
-import { DEFAULT_VIEW, ViewerControls, ViewerLegend, type ViewOptions } from './ViewerOverlays'
+import { DEFAULT_VIEW, HEAT_LABELS, ViewerControls, ViewerLegend, type ViewOptions } from './ViewerOverlays'
+import type { HeatLabels } from './scene/building'
+
+const HEAT_LABELS_KEY = 'yuxi.viewer.heatLabels'
+
+/** The size of the heat labels chosen last, kept on this computer. */
+function savedHeatLabels(): HeatLabels {
+  try {
+    const saved = localStorage.getItem(HEAT_LABELS_KEY)
+    return HEAT_LABELS.find((x) => x === saved) ?? DEFAULT_VIEW.heatLabels
+  } catch {
+    return DEFAULT_VIEW.heatLabels
+  }
+}
 
 export * from './contract'
 export { temperatureRange } from './scene/particles'
@@ -50,7 +63,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   const te = useT('enums')
   const f = useUnits()
   const theme = useViewportTheme(bare)
-  const [view, setView] = useState<ViewOptions>(DEFAULT_VIEW)
+  const [view, setView] = useState<ViewOptions>(() => ({ ...DEFAULT_VIEW, heatLabels: savedHeatLabels() }))
   const [paused, setPaused] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
   // Offered where the host can show the view on the whole screen.
@@ -128,6 +141,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
         return source?.surfaceTempC != null ? f.temp(source.surfaceTempC) : null
       },
       movable,
+      heatLabels: view.heatLabels,
     })
     s.rotors = addTurbines(ctx, proposal, catalog)
     if (view.person) addPerson(ctx, f.length(PERSON_HEIGHT_M, 2))
@@ -141,7 +155,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       s.frame(model)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, theme.ink, f, t, te, roofKey, heatKey, movable])
+  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, view.heatLabels, theme.ink, f, t, te, roofKey, heatKey, movable])
 
   // After the building effect, which makes the heads: each kind of turbine is told how fast the wind turns it.
   useEffect(() => {
@@ -188,6 +202,15 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   }, [paused, colorBy, field])
 
   const patchView = (patch: Partial<ViewOptions>) => setView((current) => ({ ...current, ...patch }))
+  useEffect(() => {
+    try {
+      localStorage.setItem(HEAT_LABELS_KEY, view.heatLabels)
+    } catch {
+      // Without storage the choice lasts while the view is open.
+    }
+  }, [view.heatLabels])
+  const hasHeat = model.heatSources.some((h) => h.xM !== null && h.yM !== null)
+  const cycleHeatLabels = () => setView((current) => ({ ...current, heatLabels: HEAT_LABELS[(HEAT_LABELS.indexOf(current.heatLabels) + 1) % HEAT_LABELS.length] }))
   const toggle = (key: 'roof' | 'dimensions' | 'person') => setView((current) => ({ ...current, [key]: !current[key] }))
   const togglePause = () => setPaused((current) => !current)
 
@@ -199,11 +222,12 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
           { id: 'viewer.roof', keys: 'r', label: t('roof'), run: unlessInTransientUi(() => toggle('roof')) },
           { id: 'viewer.dimensions', keys: 'm', label: t('dimensions'), run: unlessInTransientUi(() => toggle('dimensions')) },
           { id: 'viewer.person', keys: 'h', label: t('personShortcut'), run: unlessInTransientUi(() => toggle('person')) },
+          ...(hasHeat ? [{ id: 'viewer.heatLabels', keys: 'l', label: t('heatLabelsShortcut'), run: unlessInTransientUi(cycleHeatLabels) }] : []),
           // Space also presses the focused button, so the key is handled below and only listed here.
           ...(hasParticles ? [{ id: 'viewer.pause', keys: 'space', label: t('pauseResume'), passive: true, run: togglePause }] : []),
           ...(expandable ? [{ id: 'viewer.fullscreen', keys: 'shift+f', label: t('fullscreen'), run: unlessInTransientUi(() => toggleExpanded.current?.()) }] : []),
         ],
-    [bare, hasParticles, expandable, t],
+    [bare, hasParticles, expandable, hasHeat, t],
   )
 
   useEffect(() => {
@@ -223,7 +247,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       {unavailable && <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">{t('unavailable')}</div>}
       {!bare && !unavailable && (
         <>
-          <ViewerControls view={view} onChange={patchView} onFit={fit} particles={hasParticles} paused={paused} onTogglePause={togglePause} expansion={expansion} />
+          <ViewerControls view={view} onChange={patchView} onFit={fit} particles={hasParticles} paused={paused} onTogglePause={togglePause} expansion={expansion} heat={hasHeat} />
           {field && <ViewerLegend field={field} colorBy={colorBy} />}
         </>
       )}

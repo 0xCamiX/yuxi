@@ -36,7 +36,13 @@ export interface BuildingOptions {
   heatLabel?: (id: string) => string | null
   /** Heat sources and ceiling grilles answer to a drag over the plan. */
   movable?: boolean
+  /** Heat sources' labels: full, short (id and heat; the selected one in full) or only on the selected source. */
+  heatLabels?: HeatLabels
 }
+
+/** How the heat sources' labels show: at the size of the building, small, or only on the selected one. */
+export type HeatLabels = 'large' | 'small' | 'hidden'
+
 
 /** Temperature rise of the roof over the outdoor air that reads as the hot end of the scale. */
 const ROOF_SCALE_SPAN_C = 35
@@ -310,7 +316,7 @@ function addCeiling({ group, model, clipping, selectables, selection }: SceneCon
  * Heat sources with a known position: a red box of their own size, with their
  * name and what they release. In the editor they are dragged over the floor.
  */
-function addHeatSources({ group, model, size, selectables, selection, confidenceThreshold }: SceneContext, heatLabel: BuildingOptions['heatLabel'], movable: boolean) {
+function addHeatSources({ group, model, size, selectables, selection, confidenceThreshold }: SceneContext, heatLabel: BuildingOptions['heatLabel'], movable: boolean, labels: HeatLabels) {
   const { lengthM: planLength, widthM: planWidth } = model.envelope
   for (const source of model.heatSources) {
     if (source.xM === null || source.yM === null) continue
@@ -333,9 +339,13 @@ function addHeatSources({ group, model, size, selectables, selection, confidence
       halo.position.copy(centre)
       group.add(halo)
     }
+    if (labels === 'hidden' && !selected) continue
     const detail = heatLabel?.(source.id)
-    const name = makeLabel([source.description || source.id, detail].filter(Boolean).join(' · '), LABEL.heat, size * 0.032)
-    name.position.set(source.xM, source.yM, centre.z + h / 2 + Math.max(0.5, size * 0.03))
+    // Small labels carry only the id and the heat, so neighbours do not cover each other; the selected source keeps its full name.
+    const short = labels === 'small' && !selected
+    const height = short ? Math.min(size * 0.032, Math.max(0.45, size * 0.022)) : size * 0.032
+    const name = makeLabel([short ? source.id : source.description || source.id, detail].filter(Boolean).join(' · '), LABEL.heat, height)
+    name.position.set(source.xM, source.yM, centre.z + h / 2 + Math.max(0.3, height))
     group.add(name)
   }
 }
@@ -358,5 +368,5 @@ export function addBuilding(ctx: SceneContext, options: BuildingOptions) {
   addRoof(ctx, options.roofVisible, !!options.proposal?.roofCoating, options.roof)
   if (options.roof) addRoofReadings(ctx, options.roof)
   addCeiling(ctx, !!options.movable)
-  addHeatSources(ctx, options.heatLabel, !!options.movable)
+  addHeatSources(ctx, options.heatLabel, !!options.movable, options.heatLabels ?? 'small')
 }
