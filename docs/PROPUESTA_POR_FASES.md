@@ -116,3 +116,7 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
   de 1,5 m quedan en la misma fila, y uno que quedó solo se une a la fila más
   cercana. A lo largo de cada fila, los vecinos quedan con la misma
   separación; uno muy apartado conserva su lugar a lo largo de la fila.
+- Debajo de la planta de cubierta, arriba en la vista 3D y al lado de la
+  planta en el PDF hay una nota con la separación entre extractores en la
+  fila, la distancia entre filas y la de los dos más cercanos. Al arrastrar
+  un extractor se ve la distancia al más cercano.

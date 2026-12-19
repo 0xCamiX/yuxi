@@ -92,3 +92,48 @@ export function alignInRows(positions: Point[], axis: 0 | 1, gap = ROW_GAP_M): P
   }
   return result
 }
+
+/** How far apart the turbines are, for a note beside the roof plan (m). */
+export interface Spacing {
+  /** Usual distance between neighbours in a row: the least and the most over the rows. */
+  inRow: [number, number] | null
+  /** Distance between the lines of neighbouring rows: the least and the most. */
+  betweenRows: [number, number] | null
+  /** The two turbines closest to each other, centre to centre. */
+  closest: number | null
+}
+
+/** The rows `alignInRows` would see, each with its line, before any change. */
+function rowsOf(positions: Point[], axis: 0 | 1, gap: number): { line: number; along: number[] }[] {
+  const across: 0 | 1 = axis === 0 ? 1 : 0
+  const sorted = [...positions].sort((a, b) => a[across] - b[across])
+  const rows: Point[][] = []
+  for (const p of sorted) {
+    const row = rows[rows.length - 1]
+    const last = row?.[row.length - 1]
+    if (row && last && p[across] - last[across] <= gap) row.push(p)
+    else rows.push([p])
+  }
+  return rows.map((r) => ({ line: r.reduce((s, p) => s + p[across], 0) / r.length, along: r.map((p) => p[axis]).sort((a, b) => a - b) }))
+}
+
+const span = (values: number[]): [number, number] | null => (values.length === 0 ? null : [Math.min(...values), Math.max(...values)])
+
+export function spacingOf(positions: Point[], axis: 0 | 1, gap = ROW_GAP_M): Spacing {
+  if (positions.length < 2) return { inRow: null, betweenRows: null, closest: null }
+  const rows = rowsOf(positions, axis, gap)
+  // The usual gap of each row: its median, so one turbine set apart does not count.
+  const usual = rows.flatMap((r) => {
+    const gaps = r.along.slice(1).map((v, k) => v - r.along[k]!).sort((a, b) => a - b)
+    return gaps.length === 0 ? [] : [gaps[Math.floor(gaps.length / 2)]!]
+  })
+  const between = rows.slice(1).map((r, k) => r.line - rows[k]!.line)
+  let closest = Infinity
+  for (let i = 0; i < positions.length; i++)
+    for (let j = i + 1; j < positions.length; j++) closest = Math.min(closest, Math.hypot(positions[i]![0] - positions[j]![0], positions[i]![1] - positions[j]![1]))
+  return { inRow: span(usual), betweenRows: span(between), closest: round(closest) }
+}
+
+/** Distance from `point` to the nearest of `others`, centre to centre (m). */
+export const nearestDistance = (point: Point, others: Point[]): number | null =>
+  others.length === 0 ? null : round(Math.min(...others.map((o) => Math.hypot(o[0] - point[0], o[1] - point[1]))))

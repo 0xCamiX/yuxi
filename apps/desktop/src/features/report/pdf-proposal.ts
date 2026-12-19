@@ -2,6 +2,7 @@
 // the inlet check, the louvers and supply fans it adds, the thermal paint and
 // the quote in the organization's currency.
 
+import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
 import { spanAndRidge } from '@yuxi/ui/lib/geometry'
 import type { ReportPhase, StageItem } from '@yuxi/ui/lib/types'
 import { CONTENT_WIDTH, INK, MARGIN, MUTED, type Cell } from './pdf-kit'
@@ -11,6 +12,21 @@ import { resultOf, wording, type ReportContext } from './pdf-sections'
 interface PlanDots {
   positions: [number, number][]
   hollow?: boolean
+}
+
+/** How far apart the turbines are: in the row, between rows and the closest pair. */
+function spacingNote(ctx: ReportContext, positions: [number, number][]): string | null {
+  const { t, f } = ctx.text
+  const spacing = spacingOf(positions, rowAxis(ctx.d.model))
+  if (spacing.closest === null) return null
+  const range = ([a, b]: [number, number]) => (Math.abs(b - a) < 0.05 ? f.length(a, 1) : `${f.length(a, 1)} – ${f.length(b, 1)}`)
+  return [
+    spacing.inRow && t('pdfSpacingInRow', { value: range(spacing.inRow) }),
+    spacing.betweenRows && t('pdfSpacingBetweenRows', { value: range(spacing.betweenRows) }),
+    t('pdfSpacingClosest', { value: f.length(spacing.closest, 2) }),
+  ]
+    .filter(Boolean)
+    .join('. ') + '.'
 }
 
 /** Roof seen from above with every turbine, wall A at the bottom. */
@@ -43,8 +59,11 @@ function roofPlan(ctx: ReportContext, dots: PlanDots[] = [{ positions: (ctx.d.pr
   sheet.text('B', x0 + planW + 2, y0 + planH / 2 + 1)
   sheet.text('D', x0 - 4.5, y0 + planH / 2 + 1)
   sheet.font(8.5, MUTED)
-  doc.text(sheet.lines(caption, CONTENT_WIDTH - planW - 16), x0 + planW + 9, y0 + 4)
-  sheet.y = y0 + planH + 9
+  const note = spacingNote(ctx, dots.flatMap((group) => group.positions))
+  const captionLines = sheet.lines(note ? `${caption}\n${note}` : caption, CONTENT_WIDTH - planW - 16)
+  doc.text(captionLines, x0 + planW + 9, y0 + 4)
+  // The caption may run longer than the plan: the next text starts below both.
+  sheet.y = Math.max(y0 + planH + 9, y0 + 4 + captionLines.length * doc.getLineHeight() / doc.internal.scaleFactor + 4)
 }
 
 /** Whether the proposal has anything to show the client: turbines, supply fans or paint. */

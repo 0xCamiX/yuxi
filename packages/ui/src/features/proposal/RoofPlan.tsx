@@ -5,7 +5,7 @@
 import { useRef, useState } from 'react'
 import { cn } from 'cn'
 import { useT } from '@yuxi/ui/i18n'
-import { snapToGuides } from '@yuxi/ui/lib/align'
+import { nearestDistance, snapToGuides } from '@yuxi/ui/lib/align'
 import { pointOnWall, spanAndRidge } from '@yuxi/ui/lib/geometry'
 import type { BuildingModel, Proposal } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
@@ -34,7 +34,7 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
   const radius = size * 0.014 + 0.25
   const stroke = size * 0.006
   const svg = useRef<SVGSVGElement>(null)
-  const [drag, setDrag] = useState<{ group: number; index: number; x: number; y: number; guideX: number | null; guideY: number | null } | null>(null)
+  const [drag, setDrag] = useState<{ group: number; index: number; x: number; y: number; guideX: number | null; guideY: number | null; nearest?: number | null } | null>(null)
   // SVG y grows downwards: flipped so wall A is at the bottom.
   const y = (v: number) => W - v
 
@@ -65,7 +65,7 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
         // Close to the row or the column of another turbine, it snaps to it and the guide shows.
         const others = proposal.groups.flatMap((g, gi) => g.positions.filter((_, i) => gi !== drag.group || i !== drag.index))
         const snapped = snapToGuides(p, others)
-        setDrag({ ...drag, x: snapped.point[0], y: snapped.point[1], guideX: snapped.guideX, guideY: snapped.guideY })
+        setDrag({ ...drag, x: snapped.point[0], y: snapped.point[1], guideX: snapped.guideX, guideY: snapped.guideY, nearest: nearestDistance(snapped.point, others) })
       }}
       onPointerUp={() => {
         if (!drag) return
@@ -134,6 +134,12 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
             />
           )
         }),
+      )}
+      {/* While dragging: how far it is from the nearest turbine. */}
+      {drag?.nearest != null && (
+        <text x={drag.x} y={y(drag.y) - radius * 2.2} fontSize={margin * 0.42} fontWeight={600} textAnchor="middle" strokeWidth={margin * 0.08} paintOrder="stroke" className="pointer-events-none fill-foreground stroke-background tabular-nums" data-testid="plan-distance">
+          {f.length(drag.nearest, 2)}
+        </text>
       )}
       <g fontSize={margin * 0.62} fontWeight={600} textAnchor="middle" className="pointer-events-none fill-muted-foreground">
         <text x={L / 2} y={W + margin * 0.75}>A</text>

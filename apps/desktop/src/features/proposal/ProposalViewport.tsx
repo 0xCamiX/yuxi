@@ -2,7 +2,7 @@
 // roof plan where they are dragged. While an alternative is previewed, it is
 // drawn instead of the proposal in use and cannot be edited.
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { WindIcon } from 'lucide-react'
 import { IconButton, Spinner } from '@yuxi/ui/components/fields'
 import { Button } from '@yuxi/ui/components/ui/button'
@@ -11,6 +11,7 @@ import { FacadePlan } from '@yuxi/ui/features/proposal/FacadePlan'
 import { RoofPlan } from '@yuxi/ui/features/proposal/RoofPlan'
 import { Viewer3D } from '@yuxi/ui/features/viewer3d/Viewer3D'
 import { useT } from '@yuxi/ui/i18n'
+import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
 import { WALLS } from '@yuxi/ui/lib/geometry'
 import type { Alternative, BuildingModel, Catalog, Proposal, Scenario, WallId, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
@@ -62,6 +63,19 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   const f = useUnits()
   const staged = !preview ? phases?.options.find((s) => s.value === phases.stage) : undefined
   const shown = preview ? preview.proposal : staged ? staged.proposal : proposal
+  // How far apart the turbines are, noted under the plan and over the 3D view.
+  const spacingNote = useMemo(() => {
+    const spacing = spacingOf(shown?.groups.flatMap((g) => g.positions) ?? [], rowAxis(model))
+    if (spacing.closest === null) return null
+    const range = ([a, b]: [number, number]) => (Math.abs(b - a) < 0.05 ? f.length(a, 1) : `${f.length(a, 1)} – ${f.length(b, 1)}`)
+    return [
+      spacing.inRow && t('spacingInRow', { value: range(spacing.inRow) }),
+      spacing.betweenRows && t('spacingBetweenRows', { value: range(spacing.betweenRows) }),
+      t('spacingClosest', { value: f.length(spacing.closest, 2) }),
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }, [shown, model, f, t])
   // The air the shown proposal moves, animated over the 3D view.
   const [air, setAir] = useState(() => localStorage.getItem(AIR_KEY) !== 'off')
   const toggleAir = () => {
@@ -133,6 +147,11 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             </li>
             <li className="tabular-nums">{t('legendSize', { length: f.length(model.envelope.lengthM, 1), width: f.length(model.envelope.widthM, 1) })}</li>
           </ul>
+          {spacingNote && (
+            <p className="text-center text-xs text-muted-foreground tabular-nums" data-testid="plan-spacing">
+              {spacingNote}
+            </p>
+          )}
         </div>
       )}
       <ViewportOverlay corner="top-right">
@@ -153,6 +172,13 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             <IconButton icon={WindIcon} label={air ? t('airHide') : t('airShow')} side="bottom" variant={air ? 'secondary' : 'ghost'} aria-pressed={air} onClick={toggleAir} data-testid="proposal-air" />
             {air && flow.loading ? <Spinner className="size-3.5" /> : null}
             {air && flow.result && <span className="text-muted-foreground tabular-nums">{t('airFigures', { ach: f.num(flow.result.ach, 1), indoor: f.temp(flow.result.indoorTempC) })}</span>}
+          </Glass>
+        )}
+        {view === '3d' && spacingNote && (
+          <Glass className="px-2.5 py-1">
+            <span className="text-muted-foreground tabular-nums" data-testid="viewer-spacing">
+              {spacingNote}
+            </span>
           </Glass>
         )}
         {phases && !preview && (
