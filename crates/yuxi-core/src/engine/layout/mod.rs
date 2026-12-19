@@ -42,6 +42,29 @@ pub fn place(model: &BuildingModel, n: u32, throat_cm: f64, strategy: LayoutStra
     for_strategy(strategy).place(model, n, throat_cm)
 }
 
+/// Like [`place`], leaving out spots too close to the turbines in `taken`
+/// (those of an earlier phase): the layout is asked for more units until `n`
+/// fall clear of them, or the roof runs out.
+pub fn place_around(model: &BuildingModel, n: u32, throat_cm: f64, strategy: LayoutStrategy, taken: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    if taken.is_empty() || n == 0 {
+        return place(model, n, throat_cm, strategy);
+    }
+    let clear = spacing(throat_cm) * 0.75;
+    let free = |p: &[f64; 2]| taken.iter().all(|t| (t[0] - p[0]).hypot(t[1] - p[1]) >= clear);
+    let most = roof_capacity(model, throat_cm).max(n);
+    let mut best = vec![];
+    for ask in n..=(n + taken.len() as u32).min(most.max(n) + taken.len() as u32) {
+        let found: Vec<[f64; 2]> = place(model, ask, throat_cm, strategy).into_iter().filter(free).collect();
+        if found.len() >= n as usize {
+            return found.into_iter().take(n as usize).collect();
+        }
+        if found.len() > best.len() {
+            best = found;
+        }
+    }
+    best
+}
+
 /// Spacing between turbines of that throat (m).
 fn spacing(throat_cm: f64) -> f64 {
     (SPACING_DIAMETERS * throat_cm / 100.0).max(1.5)
@@ -66,6 +89,17 @@ mod tests {
     use super::*;
     use crate::domain::building::tests::sample_warehouse;
     use crate::domain::building::HeatSource;
+
+    #[test]
+    fn a_later_phase_keeps_clear_of_the_turbines_already_there() {
+        let m = sample_warehouse();
+        let first = place(&m, 4, 50.0, LayoutStrategy::Ridge);
+        let second = place_around(&m, 4, 50.0, LayoutStrategy::Ridge, &first);
+        assert_eq!(second.len(), 4);
+        for p in &second {
+            assert!(first.iter().all(|t| (t[0] - p[0]).hypot(t[1] - p[1]) >= 1.5 * 0.75 - 1e-9), "{p:?} near {first:?}");
+        }
+    }
 
     #[test]
     fn spreads_inside_the_roof_and_near_the_ridge() {

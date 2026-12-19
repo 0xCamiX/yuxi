@@ -120,3 +120,24 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
   planta en el PDF hay una nota con la separación entre extractores en la
   fila, la distancia entre filas y la de los dos más cercanos. Al arrastrar
   un extractor se ve la distancia al más cercano.
+
+## Pestañas Fase 1 y Fase 2
+
+- Con una propuesta en dos fases, las pestañas son **Recomendación · Fase 1 ·
+  Fase 2**. La comparación de opciones queda en el menú «Nueva opción» →
+  «Comparar las opciones».
+- Cada fase se edita por su lado: cantidad, modelo y reparto (sobre la
+  cumbrera, sobre las fuentes de calor, a mano…). Los equipos de una fase se
+  ubican sin encimarse con los de la otra.
+- La propuesta completa se guarda siempre como fase 1 más fase 2, así la
+  simulación, el reporte y el enlace compartido coinciden.
+- Al dividir, «Una mitad de la bodega» hace que, con el 50 %, la fase 1 cubra
+  una mitad de la bodega (la del lado de las fuentes de calor) y la fase 2 la
+  otra.
+- El reporte presenta la fase 1, la fase 2 y el proyecto completo, cada uno con
+  su plano y la temperatura interior esperada frente a la de hoy.
+- El reporte y el enlace compartido siempre presentan el proyecto completo,
+  aunque esté abierta la fase 1: resumen, imágenes, propuesta y cotización.
+  Las tres etapas (fase 1, fase 2 y completo) van en su propia sección, cada
+  una con su plano y la baja de temperatura frente a hoy. En el enlace, los
+  costos de cada etapa solo aparecen con «Precios y cotización» encendido.

@@ -91,6 +91,7 @@ export function PhaseDialog({ proposal, title, model, onClose, onCreate }: {
         <Field label={t('phaseFocus')}>
           <div className="grid gap-2 sm:grid-cols-2">
             {option('heat_sources', t('focusHeat'), heatPlaced ? t('focusHeatHint') : t('focusHeatMissing'), !heatPlaced)}
+            {option('half', t('focusHalf'), t('focusHalfHint'))}
             {option('spread', t('focusSpread'), t('focusSpreadHint'))}
           </div>
         </Field>

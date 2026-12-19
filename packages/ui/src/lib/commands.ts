@@ -97,7 +97,7 @@ export interface Commands {
   /** Every proposal of the project simulated side by side, to choose the final one. */
   proposals_compare: { args: { projectId: string }; result: ProposalsComparison }
   /** Public. Plan positions for `quantity` turbines under a layout strategy. */
-  turbines_layout: { args: { model: BuildingModel; quantity: number; throatCm: number; strategy?: LayoutStrategy }; result: [number, number][] }
+  turbines_layout: { args: { model: BuildingModel; quantity: number; throatCm: number; strategy?: LayoutStrategy; /** Turbines of an earlier phase the new ones keep clear of. */ avoid?: [number, number][] }; result: [number, number][] }
   /** Fewest supply fans of `fan` that bring `proposal` (as it stands in the editor) to the target in the design scenario, placed on the free walls. Its own supply fans are the ones replaced. */
   supply_fans_size: { args: { projectId: string; proposal: Proposal; fan: FanSpec }; result: SupplySizing }
   /** First phase of `proposal` (as it stands in the editor): `share` of its equipment, in the same places, over the heat sources or spread. Not saved: the editor adds it as a new proposal. */

@@ -7,11 +7,11 @@ use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::share::{files, ShareOptions, ShareSnapshot, SharedItem, SharedOption, SharedProject, MAX_FILE_BYTES, SNAPSHOT_SCHEMA_VERSION};
 use crate::engine::network::SimResult;
 use crate::ports::share::ShareFile;
-use crate::services::simulation::{active_proposal, Comparison, ReportData, ReportProposal};
+use crate::services::simulation::{active_proposal, Comparison, ReportData, ReportPhases, ReportProposal};
 use base64::Engine;
 
 /// The snapshot with the engine's results and the report's view of the proposal.
-pub type Snapshot = ShareSnapshot<SimResult, ReportProposal>;
+pub type Snapshot = ShareSnapshot<SimResult, ReportProposal, ReportPhases>;
 
 /// Cells of the flow fields a link carries: enough to see the air path on a
 /// phone, light enough to load on mobile data.
@@ -132,6 +132,18 @@ pub fn snapshot(report: &ReportData, comparison: Option<&Comparison>, catalog: &
         proposed: report.simulation.proposed.clone(),
         proposal,
         proposal_details: report.proposal.clone().map(|p| if share.include_prices { p } else { without_prices(p) }),
+        phases: report.phases.clone().map(|mut phases| {
+            // Costs and prices of each stage travel only with the prices.
+            if !share.include_prices {
+                for stage in [&mut phases.first, &mut phases.second, &mut phases.complete] {
+                    stage.cost = None;
+                    for item in &mut stage.items {
+                        item.unit_price = None;
+                    }
+                }
+            }
+            phases
+        }),
         turbines: catalog
             .turbines
             .iter()
@@ -239,6 +251,42 @@ mod tests {
 
     fn share(include_prices: bool, include_options: bool) -> ShareOptions {
         ShareOptions { expires_in_days: 30, pin: None, include_prices, include_options, include_report: false, locale: Locale::Es }
+    }
+
+    #[test]
+    fn a_link_shows_the_three_stages_and_their_prices_only_when_asked() {
+        let (report, catalog, model) = report_and_catalog();
+        let mut project = report.project.clone();
+        let complete = project.proposals.iter().find(|p| p.id == "P2").unwrap().clone();
+        let mut first = crate::engine::phases::first_phase(&model, &complete, 0.5, crate::domain::project::PhaseFocus::Spread);
+        first.id = "P3".into();
+        project.proposals.push(first);
+        project.active_proposal_id = Some("P3".into());
+        project.normalize_proposals();
+        let simulation = run(&project, &model, 1, &catalog, "now").unwrap();
+        let report = build_report(ReportInput {
+            branding: Branding::default(),
+            currency: "COP".into(),
+            project,
+            model: model.clone(),
+            model_version: ModelVersion { version: 1, origin: ModelOrigin::Manual, note: String::new(), author: "ana".into(), created_at: "now".into() },
+            model_versions: 1,
+            photos: &[],
+            catalog: &catalog,
+            simulation,
+            author: "Ana".into(),
+            generated_at: "now".into(),
+        });
+        let priced = snapshot(&report, None, &catalog, &share(true, false), vec![]);
+        let phases = priced.phases.as_ref().expect("phases");
+        assert_eq!((phases.first.turbines, phases.second.turbines, phases.complete.turbines), (5, 5, 10));
+        assert!(phases.complete.cost.is_some());
+        // The page presents the whole project, not phase 1 alone.
+        assert_eq!(priced.proposal.as_ref().map(|p| p.id.as_str()), Some("P2"));
+        let bare = snapshot(&report, None, &catalog, &share(false, false), vec![]);
+        let phases = bare.phases.as_ref().unwrap();
+        assert!([&phases.first, &phases.second, &phases.complete].iter().all(|s| s.cost.is_none() && s.items.iter().all(|i| i.unit_price.is_none())));
+        assert!(!serde_json::to_string(&bare).unwrap().contains("900000"));
     }
 
     #[test]

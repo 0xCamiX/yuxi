@@ -111,12 +111,12 @@ pub struct SharedOption {
     pub cost: Option<f64>,
 }
 
-/// Everything the page of the client shows. `T` and `P` are the engine's
-/// results and the report's view of the proposal, kept generic so this module
-/// stays free of the engine.
+/// Everything the page of the client shows. `T`, `P` and `F` are the engine's
+/// results, the report's view of the proposal and of its phases, kept generic
+/// so this module stays free of the engine.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct ShareSnapshot<T, P> {
+pub struct ShareSnapshot<T, P, F> {
     pub schema_version: u32,
     pub app_version: String,
     pub engine_version: String,
@@ -136,6 +136,8 @@ pub struct ShareSnapshot<T, P> {
     pub proposal: Option<Proposal>,
     /// The same proposal as the report describes it.
     pub proposal_details: Option<P>,
+    /// Phase 1, phase 2 and the complete project, when it is installed in two phases.
+    pub phases: Option<F>,
     /// Catalog data of the turbine models the proposal uses.
     pub turbines: Vec<TurbineModel>,
     /// The building today in the design scenario, to compare the options with.

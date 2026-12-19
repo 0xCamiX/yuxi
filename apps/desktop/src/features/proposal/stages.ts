@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import type { FlowField, Proposal, SimResult } from '@yuxi/ui/lib/types'
 import { call } from '@/lib/api'
+import { secondPhase } from '@/lib/phase-split'
 import { firstPhaseOf } from '@/lib/proposals'
 
 /** Which stage of a proposal in two phases is drawn. */
@@ -55,11 +56,11 @@ export function usePhaseStages(proposals: Proposal[], proposal: Proposal | null)
   const fresh = derived?.key === key ? derived : null
   const own: PhaseStage = proposal.phase ? 'first' : 'complete'
   const strayUnits = fresh?.strayUnits ?? 0
+  // Phase 1 and phase 2 are each edited on the view; the complete stage, their sum, is only drawn.
   const options: StageOption[] = [
-    { value: 'first', proposal: first, editable: own === 'first' },
-    { value: 'second', proposal: fresh?.proposal ?? null, editable: false },
-    // With units of phase 1 out of place, the complete stage has more than the open proposal: it is only drawn.
-    { value: 'complete', proposal: fresh?.complete ?? complete, editable: own === 'complete' && strayUnits === 0 },
+    { value: 'first', proposal: first, editable: true },
+    { value: 'second', proposal: secondPhase(first, complete), editable: true },
+    { value: 'complete', proposal: fresh?.complete ?? complete, editable: false },
   ]
   const stage = choice && choice.id === proposal.id ? choice.stage : own
   return {

@@ -2,7 +2,7 @@
 //! complete proposal's equipment, in the same places, so the second phase only
 //! adds the rest: nothing installed in the first phase moves or is wasted.
 
-use crate::domain::building::BuildingModel;
+use crate::domain::building::{BuildingModel, RidgeAxis};
 use crate::domain::project::{LayoutStrategy, PhaseFocus, Project, Proposal, ProposalPhase, ProposalStatus, RoofCoatingUse, TurbineGroup};
 
 /// How many of `total` units a phase with `share` installs: at least one when
@@ -16,14 +16,31 @@ pub fn units_for(total: usize, share: f64) -> usize {
 }
 
 /// Which of `points` a phase keeps: `keep` of them, the closest to the heat
-/// sources or spread evenly in the order they were laid out.
-fn pick(points: &[(f64, f64)], keep: usize, focus: PhaseFocus, sources: &[(f64, f64)]) -> Vec<bool> {
+/// sources, those of one end of the building (along `along`, 0 for x and 1
+/// for y), or spread evenly in the order they were laid out.
+fn pick(points: &[(f64, f64)], keep: usize, focus: PhaseFocus, sources: &[(f64, f64)], along: usize) -> Vec<bool> {
     let n = points.len();
     if keep >= n {
         return vec![true; n];
     }
     let mut chosen = vec![false; n];
-    if focus == PhaseFocus::HeatSources && !sources.is_empty() {
+    if focus == PhaseFocus::Half {
+        let at = |&(x, y): &(f64, f64)| if along == 0 { x } else { y };
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by(|&a, &b| at(&points[a]).total_cmp(&at(&points[b])).then(a.cmp(&b)));
+        // The end nearest the heat sources goes first; without them, the start of the axis.
+        if !sources.is_empty() {
+            let heat = sources.iter().map(at).sum::<f64>() / sources.len() as f64;
+            let low = order.iter().take(keep).map(|&i| at(&points[i])).sum::<f64>() / keep.max(1) as f64;
+            let high = order.iter().rev().take(keep).map(|&i| at(&points[i])).sum::<f64>() / keep.max(1) as f64;
+            if (high - heat).abs() < (low - heat).abs() {
+                order.reverse();
+            }
+        }
+        for &i in order.iter().take(keep) {
+            chosen[i] = true;
+        }
+    } else if focus == PhaseFocus::HeatSources && !sources.is_empty() {
         let distance = |&(x, y): &(f64, f64)| sources.iter().map(|&(sx, sy)| (x - sx).hypot(y - sy)).fold(f64::INFINITY, f64::min);
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| distance(&points[a]).total_cmp(&distance(&points[b])).then(a.cmp(&b)));
@@ -50,11 +67,12 @@ fn heat_spots(model: &BuildingModel) -> Vec<(f64, f64)> {
 pub fn first_phase(model: &BuildingModel, full: &Proposal, share: f64, focus: PhaseFocus) -> Proposal {
     let share = share.clamp(0.0, 1.0);
     let sources = heat_spots(model);
+    let along = if model.roof.ridge_axis == RidgeAxis::Width { 1 } else { 0 };
 
     // Turbines of every group are chosen together: the closest to the heat wins, whatever its model.
     let turbines: Vec<(usize, [f64; 2])> = full.groups.iter().enumerate().flat_map(|(g, group)| group.positions.iter().map(move |p| (g, *p))).collect();
     let points: Vec<(f64, f64)> = turbines.iter().map(|(_, p)| (p[0], p[1])).collect();
-    let kept = pick(&points, units_for(points.len(), share), focus, &sources);
+    let kept = pick(&points, units_for(points.len(), share), focus, &sources, along);
     let mut groups = vec![];
     for (g, group) in full.groups.iter().enumerate() {
         let positions: Vec<[f64; 2]> = turbines.iter().zip(&kept).filter(|((owner, _), keep)| *owner == g && **keep).map(|((_, p), _)| *p).collect();
@@ -70,11 +88,11 @@ pub fn first_phase(model: &BuildingModel, full: &Proposal, share: f64, focus: Ph
     }
 
     let fan_points: Vec<(f64, f64)> = full.supply_fans.iter().map(|f| model.point_on_wall(f.wall, f.position_m)).collect();
-    let kept = pick(&fan_points, units_for(fan_points.len(), share), focus, &sources);
+    let kept = pick(&fan_points, units_for(fan_points.len(), share), focus, &sources, along);
     let supply_fans = full.supply_fans.iter().zip(&kept).filter(|(_, k)| **k).map(|(f, _)| f.clone()).collect();
 
     let louver_points: Vec<(f64, f64)> = full.inlet_louvers.iter().map(|o| model.point_on_wall(o.wall, o.position_m)).collect();
-    let kept = pick(&louver_points, units_for(louver_points.len(), share), focus, &sources);
+    let kept = pick(&louver_points, units_for(louver_points.len(), share), focus, &sources, along);
     let inlet_louvers = full.inlet_louvers.iter().zip(&kept).filter(|(_, k)| **k).map(|(o, _)| o.clone()).collect();
 
     let roof_coating = full.roof_coating.as_ref().filter(|_| share > 0.0).map(|c| RoofCoatingUse { coating_id: c.coating_id.clone(), coverage: c.coverage * share });
@@ -238,6 +256,20 @@ mod tests {
 
     fn oven_at(x: f64, y: f64) -> HeatSource {
         HeatSource { x_m: Some(x), y_m: Some(y), ..HeatSource::new("F1", "Oven", Some(40.0)) }
+    }
+
+    #[test]
+    fn half_of_the_units_is_one_half_of_the_building() {
+        let m = sample_warehouse();
+        let full = Proposal { id: "P1".into(), groups: vec![TurbineGroup { model_id: "turbine-31".into(), quantity: 8, neck_height_m: 0.3, strategy: LayoutStrategy::Uniform, positions: layout::place(&m, 8, 50.0, LayoutStrategy::Uniform), base_id: None }], ..Default::default() };
+        let first = first_phase(&m, &full, 0.5, PhaseFocus::Half);
+        let xs: Vec<f64> = first.groups[0].positions.iter().map(|p| p[0]).collect();
+        let rest: Vec<f64> = second_phase(&first, &full).groups[0].positions.iter().map(|p| p[0]).collect();
+        assert_eq!((xs.len(), rest.len()), (4, 4));
+        // One side of the building each: every unit of one phase is past every unit of the other.
+        let (a, b) = (xs.iter().cloned().fold(f64::MIN, f64::max), rest.iter().cloned().fold(f64::MAX, f64::min));
+        let (c, d) = (rest.iter().cloned().fold(f64::MIN, f64::max), xs.iter().cloned().fold(f64::MAX, f64::min));
+        assert!(a <= b || c <= d, "{xs:?} {rest:?}");
     }
 
     #[test]

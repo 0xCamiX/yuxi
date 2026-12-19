@@ -162,10 +162,7 @@ export function phasesSection(ctx: ReportContext) {
   const ach = (v: number) => t('pdfPhaseAch', { ach: f.num(v, 1) })
 
   sheet.heading(t('pdfPhasesTitle'), 60)
-  sheet.paragraph(t('pdfPhasesIntro', { share: f.num(phases.share * 100, 0), focus: t(phases.focus === 'heat_sources' ? 'pdfPhasesFocusHeat' : 'pdfPhasesFocusSpread') }))
-  if (phases.complete.positions.length > 0) {
-    roofPlan(ctx, [{ positions: phases.first.positions }, { positions: phases.second.positions, hollow: true }], t('pdfPhasesPlanCaption'))
-  }
+  sheet.paragraph(t('pdfPhasesIntro', { share: f.num(phases.share * 100, 0), focus: t(phases.focus === 'heat_sources' ? 'pdfPhasesFocusHeat' : phases.focus === 'half' ? 'pdfPhasesFocusHalf' : 'pdfPhasesFocusSpread') }))
   const today = resultOf(d.simulation.current, ctx.design?.id)
   // Phase 2 leaves the building as the complete proposal does: its row shows the building with both phases in.
   const row = (name: string, stage: ReportPhase | null, cost: string | null, after: ReportPhase | null = stage): Cell[] => {
@@ -194,8 +191,52 @@ export function phasesSection(ctx: ReportContext) {
   sheet.paragraph(t(ctx.prices ? 'pdfPhasesNote' : 'pdfPhasesNoteNoPrices'), { size: 8.5, color: MUTED })
   if (phases.strayUnits > 0) sheet.paragraph(wording(ctx).count('pdfPhasesStray_one', 'pdfPhasesStray_other', phases.strayUnits), { size: 8.5, color: MUTED })
   phaseScenarios(ctx)
+  stageDetails(ctx)
   phaseItems(ctx, t('pdfPhaseItemsFirst'), phases.first.items ?? [])
   phaseItems(ctx, t('pdfPhaseItemsSecond'), phases.second.items ?? [])
+}
+
+/**
+ * Each stage on its own: phase 1, what phase 2 adds and the finished project,
+ * with its plan and how much cooler the building gets than today in the
+ * design scenario.
+ */
+function stageDetails(ctx: ReportContext) {
+  const { d, sheet } = ctx
+  const { t, f } = ctx.text
+  const phases = d.phases
+  if (!phases) return
+  const today = resultOf(d.simulation.current, ctx.design?.id)
+  const outcome = (stage: ReportPhase) => {
+    const design = stage.design
+    if (!design) return null
+    const lines = [t('pdfStageAch', { after: f.num(design.ach, 1), today: today ? f.num(today.ach, 1) : '-' })]
+    if (today) {
+      const drop = today.indoorTempC - design.indoorTempC
+      lines.push(t(drop > 0.05 ? 'pdfStageDrop' : 'pdfStageNoDrop', { after: f.temp(design.indoorTempC), today: f.temp(today.indoorTempC), drop: f.num(Math.abs(drop), 1) }))
+      if (stage.roofSurfaceTempC !== null) {
+        const roofDrop = today.roof.outerSurfaceTempC - stage.roofSurfaceTempC
+        if (roofDrop > 0.05) lines.push(t('pdfStageRoofDrop', { after: f.temp(stage.roofSurfaceTempC), drop: f.num(roofDrop, 1) }))
+      }
+    }
+    return lines.join(' ')
+  }
+  const stage = (title: string, contents: string, dots: PlanDots[], caption: string, result: string | null) => {
+    sheet.ensure(70)
+    sheet.paragraph(title, { size: 10.5, bold: true })
+    sheet.paragraph(contents)
+    if (dots.some((g) => g.positions.length > 0)) roofPlan(ctx, dots, caption)
+    if (result) sheet.paragraph(result, { bold: true })
+  }
+  stage(t('pdfStageFirstTitle'), t('pdfStageInstalls', { what: stageContents(ctx, phases.first) }), [{ positions: phases.first.positions }], t('pdfStageFirstCaption'), outcome(phases.first))
+  stage(
+    t('pdfStageSecondTitle'),
+    t('pdfStageAdds', { what: stageContents(ctx, phases.second) }),
+    [{ positions: phases.first.positions }, { positions: phases.second.positions, hollow: true }],
+    t('pdfPhasesPlanCaption'),
+    outcome(phases.complete) && t('pdfStageWithBoth', { result: outcome(phases.complete) }),
+  )
+  stage(t('pdfStageCompleteTitle'), t('pdfStageInstalls', { what: stageContents(ctx, phases.complete) }), [{ positions: phases.complete.positions }], t('pdfStageCompleteCaption'), outcome(phases.complete))
 }
 
 /** Every scenario today, with phase 1 and with both phases: air changes, inside and the roof. */

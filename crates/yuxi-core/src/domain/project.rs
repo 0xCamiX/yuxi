@@ -283,6 +283,10 @@ pub enum PhaseFocus {
     HeatSources,
     /// Every other unit, spread over the whole building.
     Spread,
+    /// One end of the building first: with half the units, phase 1 does one
+    /// half of the building and phase 2 the other. It starts at the end with
+    /// the heat sources, if any are placed.
+    Half,
 }
 
 /// A proposal installed in two phases: this one holds `share` of the complete

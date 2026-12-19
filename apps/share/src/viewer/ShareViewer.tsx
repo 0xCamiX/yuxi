@@ -11,7 +11,7 @@ import { RoofPlan } from '@yuxi/ui/features/proposal/RoofPlan'
 import { useScenarioName } from '@yuxi/ui/features/simulation/labels'
 import { LOCALE_NAMES, LOCALES, useMessage, useT } from '@yuxi/ui/i18n'
 import { formatDate } from '@yuxi/ui/lib/format'
-import { SHARE_FILES, type Locale, type ShareSnapshot, type SharedOption, type SimResult } from '@yuxi/ui/lib/types'
+import { SHARE_FILES, type BuildingModel, type Locale, type Proposal, type ReportPhase, type ReportPhases, type ShareSnapshot, type SharedOption, type SimResult } from '@yuxi/ui/lib/types'
 import { METRIC, useUnits } from '@yuxi/ui/lib/units'
 import { usePreferences } from '@yuxi/ui/stores/preferences'
 import type { Variant } from './Scene'
@@ -43,6 +43,69 @@ function Figure({ label, value, foot, tone }: { label: string; value: ReactNode;
       <span className={cn('text-2xl leading-tight font-semibold tabular-nums', tone === 'good' && 'text-success', tone === 'short' && 'text-warning')}>{value}</span>
       {foot && <span className="text-xs leading-snug text-muted-foreground">{foot}</span>}
     </div>
+  )
+}
+
+/** A plan of turbines: the stage's own, and dimmed, those already there from phase 1. */
+const planOf = (own: [number, number][], before: [number, number][] = []): Proposal => {
+  const group = (positions: [number, number][]) => ({ modelId: '', quantity: positions.length, neckHeightM: 0, strategy: 'manual' as const, positions, baseId: null })
+  return { id: '', title: '', status: 'draft', groups: before.length > 0 ? [group(before), group(own)] : [group(own)], inletLouvers: [], supplyFans: [], roofCoating: null, note: '' }
+}
+
+/** Phase 1, what phase 2 adds and the finished project: each with its plan and how much cooler the building gets. */
+function PhasesSection({ phases, model, today, prices, money }: { phases: ReportPhases; model: BuildingModel; today: SimResult | null; prices: boolean; money: (v: number | null) => string }) {
+  const t = useT('share')
+  const f = useUnits()
+  const outcome = (stage: ReportPhase) => {
+    const design = stage.design
+    if (!design) return null
+    const drop = today ? today.indoorTempC - design.indoorTempC : null
+    return (
+      <div className="grid grid-cols-2 gap-2">
+        <Figure label={t('pagePhaseAch')} value={f.num(design.ach, 1)} foot={today ? t('pagePhaseToday', { value: f.num(today.ach, 1) }) : undefined} />
+        <Figure
+          label={t('pagePhaseIndoor')}
+          value={f.temp(design.indoorTempC)}
+          tone={drop !== null && drop > 0.05 ? 'good' : undefined}
+          foot={drop === null ? undefined : drop > 0.05 ? t('pagePhaseDrop', { drop: f.num(drop, 1), today: f.temp(today!.indoorTempC) }) : t('pagePhaseNoDrop', { today: f.temp(today!.indoorTempC) })}
+        />
+      </div>
+    )
+  }
+  const stage = (title: string, what: string, plan: Proposal, cost: number | null, result: ReactNode, testId: string) => (
+    <div className="flex flex-col gap-2.5 rounded-xl border bg-card p-3" data-testid={testId}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-base font-semibold">{title}</h3>
+        {prices && <span className="text-sm text-muted-foreground tabular-nums">{money(cost)}</span>}
+      </div>
+      <p className="text-sm">{what}</p>
+      {plan.groups.some((g) => g.positions.length > 0) && (
+        <div className="relative h-40 rounded-lg border bg-background p-2 sm:h-52">
+          <RoofPlan className="absolute inset-2" model={model} proposal={plan} selectedGroup={plan.groups.length - 1} />
+        </div>
+      )}
+      {result}
+    </div>
+  )
+  const count = (s: ReportPhase) => t.n('pagePhaseTurbines', s.turbines)
+  return (
+    <Section title={t('pagePhasesTitle')} hint={t('pagePhasesHint', { share: f.num(phases.share * 100, 0) })} testId="share-phases">
+      {stage(t('pagePhaseFirst'), count(phases.first), planOf(phases.first.positions), phases.first.cost, outcome(phases.first), 'share-phase-first')}
+      {stage(
+        t('pagePhaseSecond'),
+        t('pagePhaseAdds', { what: count(phases.second) }),
+        planOf(phases.second.positions, phases.first.positions),
+        phases.second.cost,
+        phases.complete.design && (
+          <>
+            <p className="text-xs text-muted-foreground">{t('pagePhaseWithBoth')}</p>
+            {outcome(phases.complete)}
+          </>
+        ),
+        'share-phase-second',
+      )}
+      {stage(t('pagePhaseComplete'), count(phases.complete), planOf(phases.complete.positions), phases.complete.cost, outcome(phases.complete), 'share-phase-complete')}
+    </Section>
   )
 }
 
@@ -221,6 +284,8 @@ export default function ShareViewer({ token }: { token: string }) {
               </>
             )}
           </Section>
+
+          {snapshot.phases && <PhasesSection phases={snapshot.phases} model={snapshot.model} today={today} prices={snapshot.pricesIncluded} money={money} />}
 
           <Section title={t('pageResultsTitle')} hint={t('pageResultsHint')} testId="share-results">
             <div className="overflow-x-auto rounded-xl border bg-card">

@@ -285,7 +285,7 @@ export interface Proposal {
   phase?: ProposalPhase | null
 }
 /** Where a phase's equipment goes first: over the heat sources, or spread over the building. */
-export type PhaseFocus = 'heat_sources' | 'spread'
+export type PhaseFocus = 'heat_sources' | 'spread' | 'half'
 /** First phase of the complete proposal `of`: `share` (0 to 1) of its equipment, in the same places. */
 export interface ProposalPhase { of: string; share: number; focus: PhaseFocus }
 export interface Parameters { targetAch: number; maxIndoorTempC: number | null; loads: InternalLoads; designMonth: number | null }
@@ -925,6 +925,8 @@ export interface ShareSnapshot {
   proposal: Proposal | null
   /** The same proposal as the report describes it; prices are null unless `pricesIncluded`. */
   proposalDetails: ReportData['proposal']
+  /** Phase 1, phase 2 and the complete project; missing in links published before phases were shared. */
+  phases?: ReportPhases | null
   /** Catalog data of the turbine models the proposal uses. */
   turbines: TurbineModel[]
   options: SharedOption[] | null

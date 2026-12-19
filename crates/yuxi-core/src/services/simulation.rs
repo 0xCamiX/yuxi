@@ -51,9 +51,17 @@ pub fn installed(catalog: &Catalog, proposal: &Proposal) -> AppResult<Vec<Instal
         .collect()
 }
 
-/// The proposal open in the editor, if it changes anything in the building.
+/// The proposal the simulation, the report and a shared link present: the one
+/// open in the editor, if it changes anything in the building. With phase 1 of
+/// a proposal in two phases open, it is the complete proposal: the report
+/// always shows the whole project, and each phase in its own section.
 pub fn active_proposal(project: &Project) -> Option<&Proposal> {
-    project.proposal().filter(|p| p.has_measures())
+    let open = project.proposal()?;
+    let shown = match &open.phase {
+        Some(phase) => project.proposals.iter().find(|p| p.id == phase.of).unwrap_or(open),
+        None => open,
+    };
+    shown.has_measures().then_some(shown)
 }
 
 /// What a proposal changes in the building, ready for the engine.
@@ -944,6 +952,8 @@ mod tests {
         // The same stages whichever of the two is open.
         p.active_proposal_id = Some("P2".into());
         assert_eq!(build_report(input(p.clone(), simulation.clone())).phases.map(|x| x.first.id), Some("P2".to_string()));
+        // With phase 1 open, the report, the simulation and a shared link present the whole project.
+        assert_eq!(active_proposal(&p).map(|x| x.id.as_str()), Some("P1"));
         // A proposal that is not split has none.
         p.proposals.truncate(1);
         p.active_proposal_id = Some("P1".into());
