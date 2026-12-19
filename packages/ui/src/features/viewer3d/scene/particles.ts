@@ -25,8 +25,14 @@ export interface HeatEmitter {
 }
 
 /** Real seconds a particle takes to leave through an outlet, and how far it goes out (m). */
-const EXIT_S = 1.4
-const EXIT_M = 1.8
+const EXIT_S = 2
+const EXIT_M = 1.6
+/** Real seconds the air takes to cross the building at its mean speed; the particles live about as long. */
+const CROSSING_S = 18
+/** How much the air wanders off its path (m per square root of a second), so it fills the room instead of running in lanes. */
+const WANDER_M = 0.55
+/** At most this share of the particles is air warmed by the roof, starting just under it. */
+const MAX_ROOF_SHARE = 0.12
 
 /** How far around a heat source (m, beyond its box) the air passing by is warmed, and in how many seconds it cools down again. */
 const WARM_REACH_M = 1.5
@@ -46,6 +52,9 @@ export function temperatureRange(field: FlowField): [number, number] {
 export function speedScaleMax(field: FlowField): number {
   return Math.max(2.5 * field.meanSpeedMs, 1e-4)
 }
+
+/** A random number around 0, mostly between -1 and 1. */
+const jitter = () => Math.random() + Math.random() - 1
 
 function decodeBytes(base64: string): Uint8Array {
   return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
@@ -82,6 +91,8 @@ export class Particles {
   private heatFlow: number[] = []
   /** Particles from this index on rise off the heat sources. */
   private firstHot = COUNT
+  /** Particles from this index up to `firstHot` start under the roof, warmed by it. */
+  private firstRoof = COUNT
   /** Speed of a hot particle's own climb at birth, in the units particles are drawn with. */
   private lift = new Float32Array(COUNT)
   private hot = new THREE.Color(PALETTE[PALETTE.length - 1])
@@ -94,7 +105,7 @@ export class Particles {
   private color = new THREE.Color()
 
   /** `bounds` is the box (x, y, z) the particles may occupy, in metres. */
-  constructor(private field: FlowField, private bounds: [number, number, number], colorBy: ColorBy, private heat: HeatEmitter[] = []) {
+  constructor(private field: FlowField, private bounds: [number, number, number], colorBy: ColorBy, private heat: HeatEmitter[] = [], private roofWarmth = 0) {
     this.velocity = decodeFloats(field.velocityB64)
     this.temperature = decodeFloats(field.temperatureB64)
     this.fluid = decodeBytes(field.fluidB64)
@@ -115,9 +126,12 @@ export class Particles {
     for (const h of this.heat) this.heatFlow.push((heatSum += h.kw))
     // More heat, more hot air: a square root so a lamp still shows beside an oven.
     if (heatSum > 0) this.firstHot = COUNT - Math.round(COUNT * Math.min(MAX_HEAT_SHARE, 0.03 + 0.012 * Math.sqrt(heatSum)))
-    // Real air crosses the building in minutes: it is sped up to show in a few seconds.
+    // The hotter the roof, the more of the air under it starts warm, spread over the whole roof.
+    this.roofWarmth = Math.min(Math.max(roofWarmth, 0), 1)
+    this.firstRoof = this.firstHot - Math.round(COUNT * MAX_ROOF_SHARE * this.roofWarmth)
+    // Real air crosses the building in minutes: it is sped up to show in some fifteen seconds.
     this.referenceSpeed = Math.max(field.meanSpeedMs, 1e-6)
-    this.timeScale = Math.max(...bounds) / this.referenceSpeed / 9
+    this.timeScale = Math.max(...bounds) / this.referenceSpeed / CROSSING_S
 
     const trailGeometry = new THREE.BufferGeometry()
     trailGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COUNT * 6), 3))
@@ -134,6 +148,8 @@ export class Particles {
       this.spawn(i)
       // Spread ages, so the flow looks continuous from the first frame.
       this.age[i] = Math.random() * this.lifetime[i]
+      // The air of the inlets starts already spread over the room, as if it had been flowing for a while.
+      if (i < this.firstRoof && field.sources.length > 0) this.scatter(i)
     }
     if (field.sources.length > 0) for (let k = 0; k < 90; k++) this.advance(1 / 30)
   }
@@ -194,6 +210,34 @@ export class Particles {
     this.position[3 * i + 2] = inside(h.topM + 0.1 + Math.random() * 0.3, lz)
   }
 
+  /** Moves particle `i` to a random spot in the air of the room. */
+  private scatter(i: number) {
+    const [lx, ly, lz] = this.bounds
+    for (let tries = 0; tries < 12; tries++) {
+      const [x, y, z] = [Math.random() * lx, Math.random() * ly, Math.random() * lz]
+      if (this.fluid[this.cell(x, y, z)] !== 1) continue
+      this.position[3 * i] = x
+      this.position[3 * i + 1] = y
+      this.position[3 * i + 2] = z
+      return
+    }
+  }
+
+  /** (Re)starts particle `i` in the air just under the roof, anywhere over the plan, warm. */
+  private spawnUnderRoof(i: number) {
+    const { nx, ny, nz, cellSizeM: d } = this.field
+    const [lx, ly] = this.bounds
+    this.lifetime[i] = CROSSING_S * (0.5 + Math.random() * 0.5)
+    const [x, y] = [Math.min(Math.random() * lx, lx - 0.04), Math.min(Math.random() * ly, ly - 0.04)]
+    const [ci, cj] = [Math.min(Math.floor(x / d), nx - 1), Math.min(Math.floor(y / d), ny - 1)]
+    let k = nz - 1
+    while (k > 0 && this.fluid[ci + nx * (cj + ny * k)] === 0) k--
+    this.position[3 * i] = x
+    this.position[3 * i + 1] = y
+    this.position[3 * i + 2] = (k + 0.2 + Math.random() * 0.5) * d
+    this.warmth[i] = 0.45 + 0.5 * this.roofWarmth
+  }
+
   /** (Re)starts particle `i` at an inlet picked in proportion to its flow, or over a heat source. */
   private spawn(i: number) {
     const sources = this.field.sources
@@ -202,7 +246,8 @@ export class Particles {
     this.exiting[i] = 0
     this.warmth[i] = 0
     if (i >= this.firstHot) return this.spawnHot(i)
-    this.lifetime[i] = 5 + Math.random() * 8
+    if (i >= this.firstRoof) return this.spawnUnderRoof(i)
+    this.lifetime[i] = CROSSING_S * (0.9 + Math.random() * 0.9)
     if (sources.length === 0) {
       this.position[3 * i + 2] = -100
       return
@@ -213,9 +258,10 @@ export class Particles {
     const d = this.field.cellSizeM
     const [lx, ly, lz] = this.bounds
     const inside = (value: number, max: number) => Math.min(Math.max(value, 0.04), max - 0.04)
-    this.position[3 * i] = inside(source.x + (Math.random() - 0.5) * d, lx)
-    this.position[3 * i + 1] = inside(source.y + (Math.random() - 0.5) * d, ly)
-    this.position[3 * i + 2] = inside(source.z + (Math.random() - 0.5) * d, lz)
+    // Over a little more than the opening, so the air coming in fans out.
+    this.position[3 * i] = inside(source.x + (Math.random() - 0.5) * 2 * d, lx)
+    this.position[3 * i + 1] = inside(source.y + (Math.random() - 0.5) * 2 * d, ly)
+    this.position[3 * i + 2] = inside(source.z + (Math.random() - 0.5) * 2 * d, lz)
   }
 
   /** Air passing close to a heat source picks up its heat, the more the more heat it gives off; away from them it cools. */
@@ -243,9 +289,9 @@ export class Particles {
     if (isHot) color.lerp(this.hot, Math.max(0, 1 - this.age[i] / this.lifetime[i]))
     // Air that passed by a heat source carries some of its heat for a while.
     else if (this.warmth[i] > 0.01) color.lerp(this.hot, 0.85 * this.warmth[i])
-    // Trail against the drawn velocity, with a bounded length.
+    // Trail against the drawn velocity, with a bounded length: long enough to read as an arrow even when the air is slow.
     const drawn = Math.hypot(vis[0], vis[1], vis[2])
-    const trail = drawn > 1e-12 ? Math.min(Math.max(drawn * this.timeScale * 0.2, 0.12), 1.4) / drawn : 0
+    const trail = drawn > 1e-12 ? Math.min(Math.max(drawn * this.timeScale * 0.4, 0.25), 1.4) / drawn : 0
     trailPosition.setXYZ(2 * i, x, y, z)
     trailPosition.setXYZ(2 * i + 1, x - vis[0] * trail, y - vis[1] * trail, z - vis[2] * trail)
     trailColor.setXYZ(2 * i, color.r, color.g, color.b)
@@ -310,6 +356,10 @@ export class Particles {
         if (isHot && (z > lz - 0.04 || (x >= 0 && y >= 0 && x <= lx && y <= ly && this.fluid[this.cell(x, y, z)] === 0))) z = before
         if (s < steps - 1) visual(i, x, y, z)
       }
+      // Air does not run in lanes: each particle wanders a little off its path, more sideways than up and down.
+      const wander = WANDER_M * Math.sqrt(Math.min(realSeconds, 0.05))
+      const [wx, wy, wz] = [x + jitter() * wander, y + jitter() * wander, z + jitter() * wander * 0.4]
+      if (wx > 0 && wy > 0 && wz > 0 && wx < lx && wy < ly && wz < lz && this.fluid[this.cell(wx, wy, wz)] === 1) [x, y, z] = [wx, wy, wz]
       speed = visual(i, x, y, z)
       this.age[i] += Math.min(realSeconds, 0.05)
       if (!isHot) this.warm(i, x, y, z, Math.min(realSeconds, 0.05))

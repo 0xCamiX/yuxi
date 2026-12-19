@@ -222,14 +222,14 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
             return h.xM === null || h.yM === null || !(kw > 0) ? [] : [{ x: h.xM, y: h.yM, topM: Math.max(h.zM, 0) + Math.max(h.heightM, 0.1), lengthM: Math.max(h.lengthM, 0.1), widthM: Math.max(h.widthM, 0.1), kw }]
           })
         : []
-      s.particles = new Particles(field, [Math.min(nx * cellSizeM, model.envelope.lengthM), Math.min(ny * cellSizeM, model.envelope.widthM), nz * cellSizeM], colorBy, heat)
+      s.particles = new Particles(field, [Math.min(nx * cellSizeM, model.envelope.lengthM), Math.min(ny * cellSizeM, model.envelope.widthM), nz * cellSizeM], colorBy, heat, roof?.heatFluxWm2 ? roof.heatFluxWm2 / 150 : 0)
       s.flow.add(s.particles.object)
     } catch {
       // A field that cannot be decoded is simply not animated.
       s.particles = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [field, view.heatAir, heatKey])
+  }, [field, view.heatAir, heatKey, roofKey])
 
   useEffect(() => {
     const s = stage.current
