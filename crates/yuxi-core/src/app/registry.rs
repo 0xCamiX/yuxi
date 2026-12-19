@@ -127,6 +127,7 @@ mod tests {
             ("simulate", MinRole::Advisor),
             ("supply_fans_size", MinRole::Advisor),
             ("proposal_first_phase", MinRole::Advisor),
+            ("proposal_second_phase", MinRole::Advisor),
             ("fan_save", MinRole::Engineer),
             ("turbine_save", MinRole::Engineer),
             ("measurement_save", MinRole::Engineer),

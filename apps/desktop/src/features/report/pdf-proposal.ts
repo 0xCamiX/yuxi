@@ -3,13 +3,19 @@
 // the quote in the organization's currency.
 
 import { spanAndRidge } from '@yuxi/ui/lib/geometry'
+import type { ReportPhase } from '@yuxi/ui/lib/types'
 import { CONTENT_WIDTH, INK, MARGIN, MUTED, type Cell } from './pdf-kit'
-import { wording, type ReportContext } from './pdf-sections'
+import { resultOf, wording, type ReportContext } from './pdf-sections'
+
+/** Turbines drawn on the plan: filled, or as rings (the ones a later phase adds). */
+interface PlanDots {
+  positions: [number, number][]
+  hollow?: boolean
+}
 
 /** Roof seen from above with every turbine, wall A at the bottom. */
-function roofPlan(ctx: ReportContext) {
+function roofPlan(ctx: ReportContext, dots: PlanDots[] = [{ positions: (ctx.d.proposal?.groups ?? []).flatMap((g) => g.positions) }], caption = ctx.text.t('pdfPlanCaption')) {
   const { d, sheet } = ctx
-  const { t } = ctx.text
   const { doc } = sheet
   const m = d.model
   const { lengthM: L, widthM: W } = m.envelope
@@ -27,8 +33,9 @@ function roofPlan(ctx: ReportContext) {
     else doc.line(x0 + ridge * scale, y0, x0 + ridge * scale, y0 + planH)
     doc.setLineDashPattern([], 0)
   }
-  doc.setFillColor(...sheet.accent)
-  for (const group of d.proposal?.groups ?? []) for (const [px, py] of group.positions) doc.circle(x0 + px * scale, y0 + (W - py) * scale, Math.max(0.9, 0.5 * scale), 'F')
+  doc.setFillColor(...sheet.accent).setDrawColor(...sheet.accent).setLineWidth(0.35)
+  const radius = Math.max(0.9, 0.5 * scale)
+  for (const set of dots) for (const [px, py] of set.positions) doc.circle(x0 + px * scale, y0 + (W - py) * scale, radius, set.hollow ? 'S' : 'F')
 
   sheet.font(8, INK, true)
   sheet.text('A', x0 + planW / 2, y0 + planH + 4, 'center')
@@ -36,7 +43,7 @@ function roofPlan(ctx: ReportContext) {
   sheet.text('B', x0 + planW + 2, y0 + planH / 2 + 1)
   sheet.text('D', x0 - 4.5, y0 + planH / 2 + 1)
   sheet.font(8.5, MUTED)
-  doc.text(sheet.lines(t('pdfPlanCaption'), CONTENT_WIDTH - planW - 16), x0 + planW + 9, y0 + 4)
+  doc.text(sheet.lines(caption, CONTENT_WIDTH - planW - 16), x0 + planW + 9, y0 + 4)
   sheet.y = y0 + planH + 9
 }
 
@@ -111,6 +118,59 @@ export function proposalSection(ctx: ReportContext) {
     sheet.paragraph(t('pdfSupplyNote'), { size: 8.5, color: MUTED })
   }
   if (proposal.note.trim()) sheet.paragraph(proposal.note.trim())
+}
+
+/** What a stage installs, in words: "23 turbines + 2 supply fans + 1 louver + 2,133 m2 of paint". */
+function stageContents(ctx: ReportContext, stage: ReportPhase): string {
+  const { t, f } = ctx.text
+  const w = wording(ctx)
+  const parts = [
+    stage.turbines > 0 && w.count('pdfPhaseTurbines_one', 'pdfPhaseTurbines_other', stage.turbines),
+    stage.supplyFans > 0 && w.count('pdfPhaseFans_one', 'pdfPhaseFans_other', stage.supplyFans),
+    stage.louvers > 0 && w.count('pdfPhaseLouvers_one', 'pdfPhaseLouvers_other', stage.louvers),
+    stage.coatingAreaM2 > 0 && t('pdfPhasePaint', { area: f.area(stage.coatingAreaM2, 0) }),
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(' + ') : t('pdfPhaseNothing')
+}
+
+/** Phase 1, phase 2 and the complete proposal: what each installs, what it costs and how the building ends up. */
+export function phasesSection(ctx: ReportContext) {
+  const { d, sheet } = ctx
+  const { t, f } = ctx.text
+  const phases = d.phases
+  if (!phases) return
+  const money = (v: number | null) => (v === null ? t('pdfToBeDefined') : f.money(v, d.currency))
+  const ach = (v: number) => t('pdfPhaseAch', { ach: f.num(v, 1) })
+
+  sheet.heading(t('pdfPhasesTitle'), 60)
+  sheet.paragraph(t('pdfPhasesIntro', { share: f.num(phases.share * 100, 0), focus: t(phases.focus === 'heat_sources' ? 'pdfPhasesFocusHeat' : 'pdfPhasesFocusSpread') }))
+  if (phases.complete.positions.length > 0) {
+    roofPlan(ctx, [{ positions: phases.first.positions }, { positions: phases.second.positions, hollow: true }], t('pdfPhasesPlanCaption'))
+  }
+  const today = resultOf(d.simulation.current, ctx.design?.id)
+  const row = (name: string, stage: ReportPhase | null, cost: string): Cell[] => {
+    const design = stage?.design
+    const results: Cell[] = design
+      ? [ach(design.ach), f.temp(design.indoorTempC), stage.roofSurfaceTempC === null ? '-' : f.temp(stage.roofSurfaceTempC)]
+      : [{ content: t('pdfPhaseLikeComplete'), colSpan: 3, styles: { textColor: MUTED, fontStyle: 'italic' } }]
+    return [{ content: name, styles: { fontStyle: 'bold' } }, stage ? stageContents(ctx, stage) : t('pdfPhaseNothing'), cost, ...results]
+  }
+  const body: Cell[][] = [
+    [
+      { content: t('pdfPhaseToday'), styles: { fontStyle: 'bold' } },
+      t('pdfPhaseNothing'),
+      '-',
+      today ? ach(today.ach) : '-',
+      today ? f.temp(today.indoorTempC) : '-',
+      today ? f.temp(today.roof.outerSurfaceTempC) : '-',
+    ],
+    row(t('pdfPhaseFirst'), phases.first, money(phases.first.cost)),
+    row(t('pdfPhaseSecond'), phases.second, money(phases.second.cost)),
+    row(t('pdfPhaseComplete'), phases.complete, money(phases.complete.cost)),
+  ]
+  sheet.table([t('pdfColStage'), t('pdfColIncludes'), t('pdfColCost'), t('pdfColAirChanges'), t('pdfColIndoor'), t('pdfColRoofTop')], body, { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } })
+  sheet.paragraph(t('pdfPhasesNote'), { size: 8.5, color: MUTED })
+  if (phases.strayUnits > 0) sheet.paragraph(wording(ctx).count('pdfPhasesStray_one', 'pdfPhasesStray_other', phases.strayUnits), { size: 8.5, color: MUTED })
 }
 
 export function quoteSection(ctx: ReportContext) {

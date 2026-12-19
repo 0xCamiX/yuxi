@@ -3,7 +3,7 @@
 //! adds the rest: nothing installed in the first phase moves or is wasted.
 
 use crate::domain::building::BuildingModel;
-use crate::domain::project::{LayoutStrategy, PhaseFocus, Proposal, ProposalPhase, ProposalStatus, RoofCoatingUse};
+use crate::domain::project::{LayoutStrategy, PhaseFocus, Project, Proposal, ProposalPhase, ProposalStatus, RoofCoatingUse, TurbineGroup};
 
 /// How many of `total` units a phase with `share` installs: at least one when
 /// there is any and the share is not zero, never more than all of them.
@@ -92,12 +92,95 @@ pub fn first_phase(model: &BuildingModel, full: &Proposal, share: f64, focus: Ph
     }
 }
 
+/// Two units closer than this (in plan, along the wall or in height) are the same unit.
+const SAME_SPOT_M: f64 = 0.25;
+
+/// The phases of the project that `active` belongs to: its first phase and the
+/// complete proposal, whether `active` is one or the other.
+pub fn pair<'a>(project: &'a Project, active: &Proposal) -> Option<(&'a Proposal, &'a Proposal)> {
+    match &active.phase {
+        Some(phase) => {
+            let first = project.proposals.iter().find(|p| p.id == active.id)?;
+            let complete = project.proposals.iter().find(|p| p.id == phase.of)?;
+            Some((first, complete))
+        }
+        None => {
+            let first = project.proposals.iter().find(|p| p.phase.as_ref().is_some_and(|x| x.of == active.id))?;
+            let complete = project.proposals.iter().find(|p| p.id == active.id)?;
+            Some((first, complete))
+        }
+    }
+}
+
+/// Which of `all` are not matched, one to one, by a unit of `taken`.
+fn unmatched<T>(all: &[T], taken: &[T], same: impl Fn(&T, &T) -> bool) -> Vec<bool> {
+    let mut used = vec![false; taken.len()];
+    all.iter()
+        .map(|unit| match taken.iter().enumerate().position(|(i, t)| !used[i] && same(unit, t)) {
+            Some(i) => {
+                used[i] = true;
+                false
+            }
+            None => true,
+        })
+        .collect()
+}
+
+fn turbines_of(p: &Proposal) -> Vec<(&str, [f64; 2])> {
+    p.groups.iter().flat_map(|g| g.positions.iter().map(move |q| (g.model_id.as_str(), *q))).collect()
+}
+
+fn same_turbine(a: &(&str, [f64; 2]), b: &(&str, [f64; 2])) -> bool {
+    a.0 == b.0 && (a.1[0] - b.1[0]).hypot(a.1[1] - b.1[1]) < SAME_SPOT_M
+}
+
+/// The second phase: what `complete` adds to `first`. Units of the complete
+/// proposal that phase 1 already installs in the same place are left out.
+pub fn second_phase(first: &Proposal, complete: &Proposal) -> Proposal {
+    let all = turbines_of(complete);
+    let rest = unmatched(&all, &turbines_of(first), same_turbine);
+    // `all` lists the units group after group, so each group takes its own slice.
+    let mut groups = vec![];
+    let mut offset = 0;
+    for group in &complete.groups {
+        let n = group.positions.len();
+        let positions: Vec<[f64; 2]> = group.positions.iter().zip(&rest[offset..offset + n]).filter(|(_, r)| **r).map(|(q, _)| *q).collect();
+        offset += n;
+        if !positions.is_empty() {
+            groups.push(TurbineGroup { quantity: positions.len() as u32, positions, strategy: LayoutStrategy::Manual, ..group.clone() });
+        }
+    }
+    let fans = unmatched(&complete.supply_fans, &first.supply_fans, |a, b| a.wall == b.wall && (a.position_m - b.position_m).abs() < SAME_SPOT_M && (a.height_m - b.height_m).abs() < SAME_SPOT_M);
+    let louvers = unmatched(&complete.inlet_louvers, &first.inlet_louvers, |a, b| a.wall == b.wall && (a.position_m - b.position_m).abs() < SAME_SPOT_M);
+    let coverage = |p: &Proposal| p.roof_coating.as_ref().map_or(0.0, |c| c.coverage.clamp(0.0, 1.0));
+    let paint = coverage(complete) - coverage(first);
+    Proposal {
+        id: String::new(),
+        title: String::new(),
+        status: ProposalStatus::Draft,
+        groups,
+        inlet_louvers: complete.inlet_louvers.iter().zip(&louvers).filter(|(_, r)| **r).map(|(o, _)| o.clone()).collect(),
+        supply_fans: complete.supply_fans.iter().zip(&fans).filter(|(_, r)| **r).map(|(f, _)| f.clone()).collect(),
+        roof_coating: complete.roof_coating.as_ref().filter(|_| paint > 1e-6).map(|c| RoofCoatingUse { coating_id: c.coating_id.clone(), coverage: paint }),
+        note: String::new(),
+        phase: None,
+    }
+}
+
+/// Units of phase 1 that the complete proposal does not have in the same
+/// place: moved or added by hand. Phase 2 does not account for them.
+pub fn stray_units(first: &Proposal, complete: &Proposal) -> usize {
+    let turbines = unmatched(&turbines_of(first), &turbines_of(complete), same_turbine).into_iter().filter(|x| *x).count();
+    let fans = unmatched(&first.supply_fans, &complete.supply_fans, |a, b| a.wall == b.wall && (a.position_m - b.position_m).abs() < SAME_SPOT_M && (a.height_m - b.height_m).abs() < SAME_SPOT_M).into_iter().filter(|x| *x).count();
+    let louvers = unmatched(&first.inlet_louvers, &complete.inlet_louvers, |a, b| a.wall == b.wall && (a.position_m - b.position_m).abs() < SAME_SPOT_M).into_iter().filter(|x| *x).count();
+    turbines + fans + louvers
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::building::tests::{opening, sample_warehouse};
     use crate::domain::building::{HeatSource, OpeningKind, SupplyFan, WallId};
-    use crate::domain::project::TurbineGroup;
     use crate::engine::layout;
 
     fn full(model: &BuildingModel, turbines: u32) -> Proposal {
@@ -156,5 +239,29 @@ mod tests {
         let first = first_phase(&m, &p, 2.0, PhaseFocus::Spread);
         assert_eq!(first.total_turbines(), 3);
         assert_eq!(first.phase.unwrap().share, 1.0);
+    }
+
+    #[test]
+    fn phase_two_is_what_the_complete_proposal_adds() {
+        let mut m = sample_warehouse();
+        m.heat_sources = vec![oven_at(27.0, 5.0)];
+        let complete = full(&m, 10);
+        let mut first = first_phase(&m, &complete, 0.5, PhaseFocus::HeatSources);
+        first.id = "P2".into();
+        let second = second_phase(&first, &complete);
+        assert_eq!((second.total_turbines(), second.supply_fans.len(), second.inlet_louvers.len()), (5, 2, 2));
+        assert!(second.groups[0].positions.iter().all(|q| !first.groups[0].positions.contains(q)));
+        assert_eq!(second.roof_coating.as_ref().map(|c| c.coverage), Some(0.5));
+        assert_eq!(stray_units(&first, &complete), 0);
+        // A unit of phase 1 moved by hand is not in the complete proposal: phase 2 still installs its original.
+        first.groups[0].positions[0][0] += 3.0;
+        assert_eq!(stray_units(&first, &complete), 1);
+        assert_eq!(second_phase(&first, &complete).total_turbines(), 6);
+        // The pair is found from either proposal.
+        let mut project = crate::domain::project::tests::test_project();
+        project.proposals = vec![complete.clone(), first.clone()];
+        assert_eq!(pair(&project, &complete).map(|(a, b)| (a.id.as_str(), b.id.as_str())), Some(("P2", "P1")));
+        assert_eq!(pair(&project, &first).map(|(a, b)| (a.id.as_str(), b.id.as_str())), Some(("P2", "P1")));
+        assert!(pair(&project, &Proposal { id: "P9".into(), ..Default::default() }).is_none());
     }
 }

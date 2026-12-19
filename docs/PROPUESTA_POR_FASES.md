@@ -34,10 +34,34 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
 - Si se borra la propuesta completa, la fase 1 queda como una propuesta
   normal.
 
+## Fase 1, fase 2 y completa
+
+- **Fase 2** es lo que la propuesta completa agrega a la fase 1. El núcleo la
+  calcula (`second_phase`, comando `proposal_second_phase`): toma las unidades
+  de la completa que la fase 1 no tiene en el mismo lugar (menos de 0,25 m).
+  La pintura de la fase 2 es la cobertura que falta.
+- **La distribución de cada fase se define así:**
+  - La fase 1 se edita como cualquier propuesta: se mueven, agregan o quitan
+    extractores, inyectores y rejillas.
+  - La completa también se edita. La fase 2 se recalcula sola.
+  - Si un equipo de la fase 1 queda en un lugar que la completa no tiene, la
+    app lo avisa («N equipos de esta fase no están en P1…»). La fase 2 no lo
+    tiene en cuenta: hay que moverlo también en la completa o rehacer la fase.
+- **Vista 3D, planta y fachadas:** con una propuesta dividida aparece el
+  selector **Fase 1 / Fase 2 / Completa**. Solo se edita la etapa que es la
+  propuesta abierta; las otras se ven en solo lectura.
+- **Informe PDF:** la sección **«Instalación en dos fases»** trae:
+  - un plano con los extractores de la fase 1 rellenos y los de la fase 2
+    como anillos;
+  - una tabla Hoy / Fase 1 / Fase 2 (agrega) / Completa con lo que instala
+    cada una, su costo y las renovaciones, la temperatura interior y la de la
+    cubierta en el escenario de diseño. La fase 2 deja la bodega como la
+    completa.
+  La sección aparece cuando la propuesta abierta es la fase 1 o la completa.
+
 ## Límites
 
-- El informe PDF trata la propuesta abierta, como antes. Todavía no presenta
-  las dos fases juntas.
+- La cotización del informe sigue siendo la de la propuesta abierta.
 - Los inyectores que ya existen tienen caudal fijo. En una bodega presurizada
   por ellos, las turbinas no cambian el aire nuevo que entra: la fase 1 puede
   dar las mismas renovaciones que hoy.

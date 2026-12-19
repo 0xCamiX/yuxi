@@ -25,6 +25,7 @@ pub fn register(r: &mut Registry) {
     r.register("turbines_layout", MinRole::Public, turbines_layout);
     r.register("supply_fans_size", MinRole::Advisor, supply_fans_size);
     r.register("proposal_first_phase", MinRole::Advisor, proposal_first_phase);
+    r.register("proposal_second_phase", MinRole::Advisor, proposal_second_phase);
 }
 
 /// Simulates every scenario of the project, stores the result and moves the
@@ -147,6 +148,27 @@ struct PhaseArgs {
 fn proposal_first_phase(ctx: &Ctx, args: PhaseArgs) -> AppResult<Proposal> {
     let (_, model) = ctx.repos().models.current(&args.project_id)?.ok_or_else(|| AppError::validation(keys::ERROR_MODEL_MISSING))?;
     Ok(phases::first_phase(&model, &args.proposal, args.share, args.focus))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SecondPhaseArgs {
+    first: Proposal,
+    complete: Proposal,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SecondPhase {
+    /// What the complete proposal adds to phase 1.
+    proposal: Proposal,
+    /// Units of phase 1 that the complete proposal does not have in the same place.
+    stray_units: usize,
+}
+
+/// Phase 2 of a proposal in two phases, as both stand in the editor.
+fn proposal_second_phase(_ctx: &Ctx, args: SecondPhaseArgs) -> AppResult<SecondPhase> {
+    Ok(SecondPhase { proposal: phases::second_phase(&args.first, &args.complete), stray_units: phases::stray_units(&args.first, &args.complete) })
 }
 
 #[derive(Deserialize)]

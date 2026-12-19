@@ -972,6 +972,30 @@ export interface Lists {
   confidenceThreshold: number
 }
 
+/** One stage of a proposal in two phases. */
+export interface ReportPhase {
+  /** Proposal it is; empty for phase 2, which is what the complete one adds. */
+  id: string
+  turbines: number
+  supplyFans: number
+  louvers: number
+  coatingAreaM2: number
+  /** At catalog prices; null while a price is missing. */
+  cost: number | null
+  /** The building once the stage is installed, in the design scenario; null for phase 2 (it ends as the complete one). */
+  design: ScenarioSummary | null
+  roofSurfaceTempC: number | null
+  positions: [number, number][]
+}
+export interface ReportPhases {
+  share: number
+  focus: PhaseFocus
+  first: ReportPhase
+  second: ReportPhase
+  complete: ReportPhase
+  /** Units of phase 1 the complete proposal lacks in the same place. */
+  strayUnits: number
+}
 export interface ReportData {
   branding: Branding
   currency: string
@@ -1036,6 +1060,8 @@ export interface ReportData {
     /** At catalog prices; null while a price is missing. */
     cost: number | null
   } | null
+  /** Set when the proposal is installed in two phases. Missing in reports made before phases. */
+  phases?: ReportPhases | null
   warnings: Message[]
   versions: { app: string; engine: string }
   generatedAt: string

@@ -102,6 +102,8 @@ export interface Commands {
   supply_fans_size: { args: { projectId: string; proposal: Proposal; fan: FanSpec }; result: SupplySizing }
   /** First phase of `proposal` (as it stands in the editor): `share` of its equipment, in the same places, over the heat sources or spread. Not saved: the editor adds it as a new proposal. */
   proposal_first_phase: { args: { projectId: string; proposal: Proposal; share: number; focus: PhaseFocus }; result: Proposal }
+  /** Phase 2: what `complete` adds to `first`, and how many units of `first` the complete proposal lacks in the same place. */
+  proposal_second_phase: { args: { first: Proposal; complete: Proposal }; result: { proposal: Proposal; strayUnits: number } }
 
   // --- Catalog and calibration ---------------------------------------------
   /** `coatingAbsorptance`: share of the sun each coating leaves the roof absorbing, by coating id. */

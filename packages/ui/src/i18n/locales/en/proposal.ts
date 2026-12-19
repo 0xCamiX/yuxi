@@ -265,6 +265,15 @@ const proposal = {
   phaseRedo: "Redo from {of}",
   phaseRedoHint: "Takes the equipment again from {of} as it stands now. Changes made here by hand are lost.",
   phaseRedone: "Phase 1 taken again from {of}.",
+  stageLabel: "Stage of the proposal in two phases",
+  stageFirst: "Phase 1",
+  stageFirstHint: "What phase 1 installs",
+  stageSecond: "Phase 2",
+  stageSecondHint: "What phase 2 adds to phase 1 (read-only)",
+  stageComplete: "Complete",
+  stageCompleteHint: "Both phases together: the complete proposal",
+  phaseStray_one: "{count} unit of this phase is not in {of} at the same place: phase 2 does not account for it. Move it in {of} too, or redo the phase.",
+  phaseStray_other: "{count} units of this phase are not in {of} at the same place: phase 2 does not account for them. Move them in {of} too, or redo the phase.",
 }
 
 export default proposal

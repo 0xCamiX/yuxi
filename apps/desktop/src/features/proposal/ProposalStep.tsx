@@ -20,7 +20,7 @@ import { InspectorBody, StepSplit } from '@/features/workspace/layout'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { call } from '@/lib/api'
 import { attempt, notify } from '@/lib/notify'
-import { activeProposal, addProposal, hasMeasures, removeProposal, setFinalProposal } from '@/lib/proposals'
+import { activeProposal, addProposal, firstPhaseOf, hasMeasures, removeProposal, setFinalProposal } from '@/lib/proposals'
 import { useDraft } from '@/lib/save-queue'
 import { useShortcuts } from '@/lib/shortcuts'
 import { useCatalog } from '@/stores/catalog'
@@ -30,7 +30,7 @@ import { ProposalEditor } from './ProposalEditor'
 import { PhaseDialog } from './PhaseDialog'
 import { ProposalOptions } from './ProposalOptions'
 import { newGroup, newLouver, newSupplyFan, proposalTitle, throatOf } from './proposal-utils'
-import { ProposalViewport, type ProposalView } from './ProposalViewport'
+import { ProposalViewport, type PhaseStage, type ProposalView, type StageOption } from './ProposalViewport'
 import { RecommendationPanel } from './RecommendationPanel'
 
 export default function ProposalStep() {
@@ -211,6 +211,34 @@ export default function ProposalStep() {
       setSelectedGroup(0)
       notify.success(t('phaseRedone', { of: full.id }))
     })
+  // A proposal in two phases: the view shows phase 1, what phase 2 adds, or the complete one.
+  const phaseFirst = proposal?.phase ? proposal : proposal ? firstPhaseOf(proposals, proposal) : null
+  const phaseComplete = proposal?.phase ? (proposals.find((p) => p.id === proposal.phase?.of) ?? null) : phaseFirst ? proposal : null
+  const phasePairKey = phaseFirst && phaseComplete ? JSON.stringify([phaseFirst, phaseComplete]) : ''
+  const [phaseSecond, setPhaseSecond] = useState<{ proposal: Proposal; strayUnits: number } | null>(null)
+  useEffect(() => {
+    if (!phasePairKey) return setPhaseSecond(null)
+    const [first, complete] = JSON.parse(phasePairKey) as [Proposal, Proposal]
+    let current = true
+    call('proposal_second_phase', { first, complete })
+      .then((r) => current && setPhaseSecond(r))
+      .catch(() => current && setPhaseSecond(null))
+    return () => {
+      current = false
+    }
+  }, [phasePairKey])
+  const ownStage: PhaseStage = proposal?.phase ? 'first' : 'complete'
+  const [stageChoice, setStageChoice] = useState<{ id: string; stage: PhaseStage } | null>(null)
+  // Opening another proposal shows its own stage again.
+  const stage: PhaseStage = stageChoice && stageChoice.id === proposal?.id ? stageChoice.stage : ownStage
+  const stages: StageOption[] | undefined =
+    phaseFirst && phaseComplete
+      ? [
+          { value: 'first', proposal: phaseFirst, editable: ownStage === 'first' },
+          { value: 'second', proposal: phaseSecond?.proposal ?? null, editable: false },
+          { value: 'complete', proposal: phaseComplete, editable: ownStage === 'complete' },
+        ]
+      : undefined
   const open = (id: string) => {
     draft.change((p) => void (p.activeProposalId = id))
     setSelectedGroup(0)
@@ -335,6 +363,9 @@ export default function ProposalStep() {
       onMoveFan={moveFan}
       onApply={apply}
       onStopPreview={() => setPreviewId(null)}
+      stages={stages}
+      stage={stage}
+      onStage={(next) => proposal && setStageChoice({ id: proposal.id, stage: next })}
     />
   ) : (
     <div className="flex h-full items-center justify-center p-6">
@@ -453,6 +484,7 @@ export default function ProposalStep() {
           {proposal?.phase && (
             <Notice className="mb-3" title={t('phaseFirst', { share: Math.round(proposal.phase.share * 100), of: proposal.phase.of })}>
               <p>{t('phaseNotice', { of: proposal.phase.of, share: Math.round(proposal.phase.share * 100), focus: t(proposal.phase.focus === 'heat_sources' ? 'phaseNoticeHeat' : 'phaseNoticeSpread') })}</p>
+              {phaseSecond && phaseSecond.strayUnits > 0 && <p className="mt-1.5 text-warning-foreground">{t.n('phaseStray', phaseSecond.strayUnits, { of: proposal.phase.of })}</p>}
               <Tip label={t('phaseRedoHint', { of: proposal.phase.of })}>
                 <Button size="sm" variant="outline" className="mt-2" onClick={() => void redoPhase()} data-testid="phase-redo">
                   <RefreshCwIcon data-icon="inline-start" />

@@ -15,6 +15,20 @@ import { useUnits } from '@yuxi/ui/lib/units'
 import { Segmented } from '@/features/simulation/Segmented'
 
 export type ProposalView = '3d' | 'plan' | 'facade'
+/** Which stage of a proposal in two phases is drawn. */
+export type PhaseStage = 'first' | 'second' | 'complete'
+export interface StageOption {
+  value: PhaseStage
+  proposal: Proposal | null
+  /** The open proposal: the only stage that is edited on the view. */
+  editable: boolean
+}
+
+const STAGE_TEXT = {
+  first: ['stageFirst', 'stageFirstHint'],
+  second: ['stageSecond', 'stageSecondHint'],
+  complete: ['stageComplete', 'stageCompleteHint'],
+} as const
 
 /** The wall to show first: the first one with a supply fan, else the first that is not a party wall. */
 function firstWall(model: BuildingModel, proposal: Proposal | null): WallId {
@@ -22,7 +36,7 @@ function firstWall(model: BuildingModel, proposal: Proposal | null): WallId {
   return WALLS.find(withFan) ?? WALLS.find((id) => !model.walls[id].partyWall) ?? 'A'
 }
 
-export function ProposalViewport({ model, catalog, proposal, preview, view, onView, selectedGroup, onSelectGroup, onMove, onMoveFan, onApply, onStopPreview }: {
+export function ProposalViewport({ model, catalog, proposal, preview, view, onView, selectedGroup, onSelectGroup, onMove, onMoveFan, onApply, onStopPreview, stages, stage, onStage }: {
   model: BuildingModel
   catalog: Catalog | null
   /** Proposal in use (the draft being edited). */
@@ -38,11 +52,18 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   onMoveFan: (id: string, spot: WallSpot) => void
   onApply: (alternative: Alternative) => void
   onStopPreview: () => void
+  /** Phase 1, phase 2 and complete, when the open proposal is split in two phases. */
+  stages?: StageOption[]
+  stage?: PhaseStage
+  onStage?: (stage: PhaseStage) => void
 }) {
   const t = useT('proposal')
   const te = useT('enums')
   const f = useUnits()
-  const shown = preview ? preview.proposal : proposal
+  const staged = !preview ? stages?.find((s) => s.value === stage) : undefined
+  const shown = preview ? preview.proposal : staged ? staged.proposal : proposal
+  // Only the open proposal is edited; the other stages are drawn read-only.
+  const readOnly = !!preview || (!!staged && !staged.editable)
   const [wall, setWall] = useState<WallId>(() => firstWall(model, proposal))
   const unplaced = model.existingVentilation.filter((v) => v.kind === 'supply_fan' && !v.wall).reduce((sum, v) => sum + v.quantity, 0)
   const fansOn = (id: WallId) =>
@@ -66,7 +87,7 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             />
           </Glass>
           <div className="relative min-h-0 w-full flex-1">
-            <FacadePlan className="absolute inset-0" model={model} wall={wall} proposed={shown.supplyFans ?? []} louvers={shown.inletLouvers} onMoveProposed={preview ? undefined : onMoveFan} />
+            <FacadePlan className="absolute inset-0" model={model} wall={wall} proposed={shown.supplyFans ?? []} louvers={shown.inletLouvers} onMoveProposed={readOnly ? undefined : onMoveFan} />
           </div>
           <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <li className="flex items-center gap-1.5">
@@ -75,7 +96,7 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             </li>
             <li className="flex items-center gap-1.5">
               <span className="size-2.5 rounded-full bg-primary" />
-              {preview ? t('legendProposedFan') : t('legendProposedFanDrag')}
+              {readOnly ? t('legendProposedFan') : t('legendProposedFanDrag')}
             </li>
             <li className="flex items-center gap-1.5">
               <span className="h-2 w-3 rounded-xs bg-muted ring-1 ring-muted-foreground/70" />
@@ -87,12 +108,12 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
       ) : (
         <div className="flex size-full flex-col items-center justify-center gap-3 px-10 pt-16 pb-6" data-testid="proposal-plan">
           <div className="relative min-h-0 w-full flex-1">
-            <RoofPlan className="absolute inset-0" model={model} proposal={shown} selectedGroup={preview ? null : selectedGroup} onSelectGroup={preview ? undefined : onSelectGroup} onMove={preview ? undefined : onMove} />
+            <RoofPlan className="absolute inset-0" model={model} proposal={shown} selectedGroup={readOnly ? null : selectedGroup} onSelectGroup={readOnly ? undefined : onSelectGroup} onMove={readOnly ? undefined : onMove} />
           </div>
           <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <li className="flex items-center gap-1.5">
               <span className="size-2.5 rounded-full bg-primary" />
-              {preview ? t('legendTurbine') : t('legendTurbineDrag')}
+              {readOnly ? t('legendTurbine') : t('legendTurbineDrag')}
             </li>
             <li className="flex items-center gap-1.5">
               <span className="h-1 w-3.5 rounded-full bg-foreground/75" />
@@ -119,6 +140,16 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             ]}
           />
         </Glass>
+        {stages && stage && onStage && !preview && (
+          <Glass>
+            <Segmented
+              label={t('stageLabel')}
+              value={stage}
+              onChange={onStage}
+              options={stages.map((s) => ({ value: s.value, label: t(STAGE_TEXT[s.value][0]), hint: t(STAGE_TEXT[s.value][1]), disabled: !s.proposal, testId: `proposal-stage-${s.value}` }))}
+            />
+          </Glass>
+        )}
         {preview && (
           <Glass className="gap-2 py-1 pr-1 pl-2.5">
             <span>{t('previewing', { count: preview.quantity, model: preview.modelName })}</span>
