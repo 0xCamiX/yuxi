@@ -1,6 +1,6 @@
 // Controls and legends drawn over the 3D view. Hidden in `bare` mode.
 
-import { FlameIcon, HouseIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PersonStandingIcon, PlayIcon, RulerIcon, ScanIcon, SliceIcon, type LucideIcon } from 'lucide-react'
+import { FlameIcon, HouseIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PersonStandingIcon, PlayIcon, RulerIcon, ScanIcon, SliceIcon, ZoomInIcon, ZoomOutIcon, type LucideIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@yuxi/ui/components/ui/popover'
 import { Slider } from '@yuxi/ui/components/ui/slider'
@@ -27,6 +27,9 @@ export interface ViewOptions {
   heatAir: boolean
 }
 
+/** How much one press of a zoom button changes the camera's distance. */
+const ZOOM_STEP = 1.35
+
 export const DEFAULT_VIEW: ViewOptions = { roof: false, dimensions: true, person: true, cut: 0, heatLabels: 'small', heatAir: true }
 export const HEAT_LABELS: HeatLabels[] = ['large', 'small', 'hidden']
 export const MAX_CUT = 0.95
@@ -35,7 +38,7 @@ function ToggleButton({ icon, label, keys, pressed, onToggle, testId }: { icon: 
   return <IconButton icon={icon} label={label} keys={keys} side="bottom" variant={pressed ? 'secondary' : 'ghost'} aria-pressed={pressed} onClick={onToggle} data-testid={testId} />
 }
 
-export function ViewerControls({ view, onChange, onFit, particles, paused, onTogglePause, expansion, heat }: {
+export function ViewerControls({ view, onChange, onFit, particles, paused, onTogglePause, expansion, heat, onZoom }: {
   view: ViewOptions
   onChange: (patch: Partial<ViewOptions>) => void
   onFit: () => void
@@ -47,6 +50,8 @@ export function ViewerControls({ view, onChange, onFit, particles, paused, onTog
   expansion: ViewportExpansion | null
   /** The building has heat sources on the plan: offers the size of their labels. */
   heat: boolean
+  /** Offers to come closer and move away; the factor scales the camera's distance. */
+  onZoom?: (factor: number) => void
 }) {
   const heatUnit = useHeatUnit((x) => x.unit)
   const setHeatUnit = useHeatUnit((x) => x.setUnit)
@@ -57,6 +62,12 @@ export function ViewerControls({ view, onChange, onFit, particles, paused, onTog
     <ViewportOverlay corner="top-left">
       <Glass>
         <IconButton icon={ScanIcon} label={t('fit')} keys="f" side="bottom" onClick={onFit} data-testid="viewer-fit" />
+        {onZoom && (
+          <>
+            <IconButton icon={ZoomInIcon} label={t('zoomIn')} side="bottom" onClick={() => onZoom(1 / ZOOM_STEP)} data-testid="viewer-zoom-in" />
+            <IconButton icon={ZoomOutIcon} label={t('zoomOut')} side="bottom" onClick={() => onZoom(ZOOM_STEP)} data-testid="viewer-zoom-out" />
+          </>
+        )}
         <ToggleButton icon={HouseIcon} label={t('roof')} keys="r" pressed={view.roof} onToggle={() => onChange({ roof: !view.roof })} testId="viewer-roof" />
         <ToggleButton icon={RulerIcon} label={t('dimensions')} keys="m" pressed={view.dimensions} onToggle={() => onChange({ dimensions: !view.dimensions })} testId="viewer-dimensions" />
         <ToggleButton icon={PersonStandingIcon} label={t('person', { height: f.length(PERSON_HEIGHT_M, 2) })} keys="h" pressed={view.person} onToggle={() => onChange({ person: !view.person })} testId="viewer-person" />

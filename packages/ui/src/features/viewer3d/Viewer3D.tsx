@@ -54,7 +54,7 @@ const NO_CUT = 1e6
 const ZOOM_HINT_MS = 2200
 
 export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewer3D(props, ref) {
-  const { model, proposal, catalog, field, scenario, selection, spin, roof, heatPowerKw, bare = false, scrollsWithPage = false, colorBy = 'temperature', confidenceThreshold = 0.6, labelScale = 1 } = props
+  const { model, proposal, catalog, field, scenario, selection, spin, roof, heatPowerKw, bare = false, scrollsWithPage = false, colorBy = 'temperature', confidenceThreshold = 0.6, labelScale = 1, zoomButtons = false } = props
   const host = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
@@ -117,6 +117,10 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   useEffect(() => {
     stage.current?.setBackground(theme.background)
   }, [theme.background])
+
+  useEffect(() => {
+    stage.current?.setScrollsWithPage(scrollsWithPage)
+  }, [scrollsWithPage])
 
   useEffect(() => {
     if (stage.current) stage.current.onDrag = movable ? (id, x, y) => onMoveElement.current?.(id, x, y) : null
@@ -278,7 +282,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       {unavailable && <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground">{t('unavailable')}</div>}
       {!bare && !unavailable && (
         <>
-          <ViewerControls view={view} onChange={patchView} onFit={fit} particles={hasParticles} paused={paused} onTogglePause={togglePause} expansion={expansion} heat={hasHeat} />
+          <ViewerControls view={view} onChange={patchView} onFit={fit} particles={hasParticles} paused={paused} onTogglePause={togglePause} expansion={expansion} heat={hasHeat} onZoom={zoomButtons ? (factor) => stage.current?.zoom(factor) : undefined} />
           {field && <ViewerLegend field={field} colorBy={colorBy} />}
         </>
       )}

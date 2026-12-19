@@ -8,7 +8,7 @@ import { SHARE_FILES, type Catalog, type FlowField, type ShareSnapshot } from '@
 
 export type Variant = 'current' | 'proposed'
 
-export default function Scene({ snapshot, token, variant }: { snapshot: ShareSnapshot; token: string; variant: Variant }) {
+export default function Scene({ snapshot, token, variant, expanded = false }: { snapshot: ShareSnapshot; token: string; variant: Variant; expanded?: boolean }) {
   const [fields, setFields] = useState<Partial<Record<Variant, FlowField>>>({})
 
   useEffect(() => {
@@ -45,8 +45,10 @@ export default function Scene({ snapshot, token, variant }: { snapshot: ShareSna
       heatPowerKw={result ? Object.fromEntries(result.heatSources.map((h) => [h.id, h.powerKw])) : null}
       // Small labels: on a wide page the plates would cover the building.
       labelScale={0.6}
-      // The page is a document: a wheel turn or a swipe on the view keeps scrolling it.
-      scrollsWithPage
+      // The page is a document: a wheel turn or a swipe on the view keeps scrolling it,
+      // except on the whole screen, where there is nothing to scroll and the wheel zooms.
+      scrollsWithPage={!expanded}
+      zoomButtons
     />
   )
 }

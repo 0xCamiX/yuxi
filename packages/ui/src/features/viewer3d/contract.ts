@@ -78,9 +78,12 @@ export interface Viewer3DProps {
    * The view sits in a page that scrolls (a shared link): the wheel and a
    * vertical swipe that start on it move the page, not the camera. Zoom is then
    * a pinch, or the wheel with Ctrl (Cmd on a Mac) held; dragging still turns
-   * the building. Read once, when the view is mounted.
+   * the building. It can change while the view is shown (a page that puts the
+   * view on the whole screen gives the wheel back to it).
    */
   scrollsWithPage?: boolean
+  /** Offers buttons to come closer and move away: for a page where the wheel scrolls. */
+  zoomButtons?: boolean
   /** Size of every text label in the view, relative to the usual one (1). */
   labelScale?: number
   className?: string
