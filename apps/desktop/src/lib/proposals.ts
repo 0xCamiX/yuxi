@@ -76,3 +76,15 @@ export function roofArea(m: BuildingModel): number {
     }
   }
 }
+
+/** How many of `total` units a phase with `share` installs, mirroring the core's `units_for`: at least one, never more than all. */
+export function unitsFor(total: number, share: number): number {
+  const s = Math.min(Math.max(share, 0), 1)
+  if (total <= 0 || s <= 0) return 0
+  return Math.min(Math.max(Math.round(total * s), 1), total)
+}
+
+/** The first phase that takes its equipment from `proposal`, if one was split from it. */
+export function firstPhaseOf(proposals: Proposal[], proposal: Proposal): Proposal | null {
+  return proposals.find((p) => p.phase?.of === proposal.id) ?? null
+}

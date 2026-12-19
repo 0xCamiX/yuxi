@@ -281,7 +281,13 @@ export interface Proposal {
   supplyFans: SupplyFan[]
   roofCoating: RoofCoatingUse | null
   note: string
+  /** Set when the proposal is the first phase of a complete one. Missing in proposals saved before phases. */
+  phase?: ProposalPhase | null
 }
+/** Where a phase's equipment goes first: over the heat sources, or spread over the building. */
+export type PhaseFocus = 'heat_sources' | 'spread'
+/** First phase of the complete proposal `of`: `share` (0 to 1) of its equipment, in the same places. */
+export interface ProposalPhase { of: string; share: number; focus: PhaseFocus }
 export interface Parameters { targetAch: number; maxIndoorTempC: number | null; loads: InternalLoads; designMonth: number | null }
 
 export type WeatherProviderId = 'open_meteo' | 'nasa_power'

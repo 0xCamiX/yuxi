@@ -5,11 +5,11 @@
 // turbines are dragged.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDownIcon, FanIcon, PlusIcon, SparklesIcon } from 'lucide-react'
+import { ChevronDownIcon, FanIcon, PlusIcon, RefreshCwIcon, SparklesIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
-import { EmptyState, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
+import { EmptyState, Notice, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
-import type { Alternative, FanSpec, LayoutStrategy, Proposal, ProposalsComparison, Recommendation, TurbineGroup, WallSpot } from '@yuxi/ui/lib/types'
+import type { Alternative, FanSpec, LayoutStrategy, PhaseFocus, Proposal, ProposalsComparison, Recommendation, TurbineGroup, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -20,13 +20,14 @@ import { InspectorBody, StepSplit } from '@/features/workspace/layout'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { call } from '@/lib/api'
 import { attempt, notify } from '@/lib/notify'
-import { activeProposal, addProposal, removeProposal, setFinalProposal } from '@/lib/proposals'
+import { activeProposal, addProposal, hasMeasures, removeProposal, setFinalProposal } from '@/lib/proposals'
 import { useDraft } from '@/lib/save-queue'
 import { useShortcuts } from '@/lib/shortcuts'
 import { useCatalog } from '@/stores/catalog'
 import { useBundle, useProject } from '@/stores/project'
 import { useSession } from '@/stores/session'
 import { ProposalEditor } from './ProposalEditor'
+import { PhaseDialog } from './PhaseDialog'
 import { ProposalOptions } from './ProposalOptions'
 import { newGroup, newLouver, newSupplyFan, proposalTitle, throatOf } from './proposal-utils'
 import { ProposalViewport, type ProposalView } from './ProposalViewport'
@@ -178,6 +179,38 @@ export default function ProposalStep() {
       // Duplicating from the list does not change which one is open.
       p.activeProposalId = openId
     })
+  // Two phases: the core picks phase 1's units from the complete proposal; the complete one stays as phase 2.
+  const [splitting, setSplitting] = useState<Proposal | null>(null)
+  const split = (id: string) => setSplitting(draft.value.proposals.find((p) => p.id === id) ?? null)
+  const createPhase = async (share: number, focus: PhaseFocus) => {
+    const full = splitting
+    if (!full) return
+    const phase = await attempt(() => call('proposal_first_phase', { projectId, proposal: full, share, focus }))
+    if (!phase) return
+    let id = ''
+    draft.change((p) => void (id = addProposal(p, phase)))
+    setSplitting(null)
+    setSelectedGroup(0)
+    setTab('proposal')
+    notify.success(t('phaseCreated', { id, of: full.id }))
+  }
+  /** Takes phase 1's equipment again from its complete proposal as it stands now. */
+  const redoPhase = () =>
+    attempt(async () => {
+      const open = latest.current
+      const full = open?.phase ? draft.value.proposals.find((p) => p.id === open.phase?.of) : null
+      if (!open?.phase || !full) return
+      const phase = await call('proposal_first_phase', { projectId, proposal: full, share: open.phase.share, focus: open.phase.focus })
+      changeProposal((p) => {
+        p.groups = phase.groups
+        p.inletLouvers = phase.inletLouvers
+        p.supplyFans = phase.supplyFans
+        p.roofCoating = phase.roofCoating
+        p.phase = phase.phase
+      })
+      setSelectedGroup(0)
+      notify.success(t('phaseRedone', { of: full.id }))
+    })
   const open = (id: string) => {
     draft.change((p) => void (p.activeProposalId = id))
     setSelectedGroup(0)
@@ -325,7 +358,7 @@ export default function ProposalStep() {
               className="min-w-0 flex-1"
               aria-label={t('pickerLabel')}
               value={proposal?.id ?? null}
-              options={proposals.map((p) => ({ value: p.id, label: t(p.status === 'final' ? 'pickerOptionFinal' : 'pickerOption', { id: p.id, title: titleOf(p) }) }))}
+              options={proposals.map((p) => ({ value: p.id, label: t(p.status === 'final' ? 'pickerOptionFinal' : 'pickerOption', { id: p.id, title: p.phase ? `${t('phaseFirst', { share: Math.round(p.phase.share * 100), of: p.phase.of })} · ${titleOf(p)}` : titleOf(p) }) }))}
               onChange={open}
               data-testid="proposal-picker"
             />
@@ -340,6 +373,9 @@ export default function ProposalStep() {
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuItem onSelect={() => newOption(false)} data-testid="proposal-new-blank">{t('newBlank')}</DropdownMenuItem>
                 <DropdownMenuItem disabled={!proposal} onSelect={() => newOption(true)} data-testid="proposal-new-copy">{t('newDuplicate')}</DropdownMenuItem>
+                <DropdownMenuItem disabled={!proposal || !!proposal.phase || !hasMeasures(proposal)} onSelect={() => proposal && split(proposal.id)} data-testid="proposal-new-phase">
+                  {t('phaseSplit')}
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={startPaint}>{t('startPaint')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={startSupply} data-testid="proposal-new-supply">{t('startSupply')}</DropdownMenuItem>
               </DropdownMenuContent>
@@ -406,6 +442,7 @@ export default function ProposalStep() {
               }}
               onFinal={setFinal}
               onDuplicate={duplicate}
+              onSplit={split}
               onRemove={(id) => void remove(id)}
             />
           )}
@@ -413,6 +450,17 @@ export default function ProposalStep() {
       </TabsContent>
       <TabsContent value="proposal" className="flex min-h-0 flex-col">
         <InspectorBody>
+          {proposal?.phase && (
+            <Notice className="mb-3" title={t('phaseFirst', { share: Math.round(proposal.phase.share * 100), of: proposal.phase.of })}>
+              <p>{t('phaseNotice', { of: proposal.phase.of, share: Math.round(proposal.phase.share * 100), focus: t(proposal.phase.focus === 'heat_sources' ? 'phaseNoticeHeat' : 'phaseNoticeSpread') })}</p>
+              <Tip label={t('phaseRedoHint', { of: proposal.phase.of })}>
+                <Button size="sm" variant="outline" className="mt-2" onClick={() => void redoPhase()} data-testid="phase-redo">
+                  <RefreshCwIcon data-icon="inline-start" />
+                  {t('phaseRedo', { of: proposal.phase.of })}
+                </Button>
+              </Tip>
+            </Notice>
+          )}
           {proposal && model ? (
             <ProposalEditor
               // One editor per proposal: which sections start open depends on what each one holds.
@@ -460,6 +508,7 @@ export default function ProposalStep() {
   return (
     <div className="h-full" data-testid="proposal-step">
       <StepSplit viewport={viewport} inspector={inspector} inspectorLabel={t('inspectorLabel')} />
+      {model && <PhaseDialog key={splitting?.id ?? 'closed'} proposal={splitting} title={splitting ? titleOf(splitting) : ''} model={model} onClose={() => setSplitting(null)} onCreate={createPhase} />}
     </div>
   )
 }

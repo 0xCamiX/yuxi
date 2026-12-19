@@ -3,20 +3,20 @@
 // to edit, duplicated, removed or marked as the final one for the client.
 
 import { cn } from 'cn'
-import { CheckIcon, CopyIcon, Trash2Icon } from 'lucide-react'
+import { CheckIcon, CopyIcon, LayersIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { EmptyState, IconButton, KeyValue, LoadingState, Notice, Pill } from '@yuxi/ui/components/fields'
 import { useMessage, useT } from '@yuxi/ui/i18n'
 import type { BuildingModel, Catalog, Proposal, ProposalComparison, ProposalsComparison, ScenarioSummary } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
-import { turbineCount } from '@/lib/proposals'
+import { firstPhaseOf, hasMeasures, turbineCount } from '@/lib/proposals'
 import { coatedArea, proposalTitle } from './proposal-utils'
 
 function designOf(results: ScenarioSummary[] | undefined, designScenarioId: string | null | undefined): ScenarioSummary | null {
   return results?.find((r) => r.scenarioId === designScenarioId) ?? results?.find((r) => r.isDesign) ?? null
 }
 
-export function ProposalOptions({ proposals, activeId, model, catalog, currency, comparison, loading, error, onOpen, onFinal, onDuplicate, onRemove }: {
+export function ProposalOptions({ proposals, activeId, model, catalog, currency, comparison, loading, error, onOpen, onFinal, onDuplicate, onSplit, onRemove }: {
   /** The draft on screen: what is listed, even before the core has simulated it. */
   proposals: Proposal[]
   activeId: string | null
@@ -30,6 +30,8 @@ export function ProposalOptions({ proposals, activeId, model, catalog, currency,
   onOpen: (id: string) => void
   onFinal: (id: string, final: boolean) => void
   onDuplicate: (id: string) => void
+  /** Splits a complete proposal in two phases. */
+  onSplit: (id: string) => void
   onRemove: (id: string) => void
 }) {
   const t = useT('proposal')
@@ -74,6 +76,10 @@ export function ProposalOptions({ proposals, activeId, model, catalog, currency,
         const row: ProposalComparison | undefined = comparison?.proposals.find((x) => x.id === p.id)
         const open = p.id === activeId
         const final = p.status === 'final'
+        const first = firstPhaseOf(proposals, p)
+        const firstRow = first ? comparison?.proposals.find((x) => x.id === first.id) : undefined
+        // What phase 2 costs on top of phase 1: the complete proposal less what phase 1 already installed.
+        const adds = row && firstRow && row.cost !== null && firstRow.cost !== null ? row.cost - firstRow.cost : null
         return (
           <section key={p.id} data-testid={`proposal-option-${p.id}`} className={cn('flex flex-col gap-2.5 rounded-xl border bg-card p-3', open && 'border-primary/60 ring-1 ring-primary/40')}>
             <header className="flex flex-wrap items-center justify-between gap-2">
@@ -82,6 +88,8 @@ export function ProposalOptions({ proposals, activeId, model, catalog, currency,
                 {proposalTitle(p, catalog, t('untitled', { id: p.id }), (count) => t.n('titleSupplyFans', count))}
               </h4>
               <div className="flex flex-wrap gap-1">
+                {p.phase && <Pill tone="accent">{t('phaseFirst', { share: Math.round(p.phase.share * 100), of: p.phase.of })}</Pill>}
+                {first && <Pill tone="accent" title={t('phaseSecondOf', { first: first.id })}>{t('phaseSecond')}</Pill>}
                 <Pill tone={final ? 'success' : 'neutral'}>{final ? t('statusFinal') : t('statusDraft')}</Pill>
                 {open && <Pill tone="accent">{t('optionOpened')}</Pill>}
               </div>
@@ -94,10 +102,12 @@ export function ProposalOptions({ proposals, activeId, model, catalog, currency,
                   [t('optionContents'), contents(p)],
                   ...(row && comparison ? figures(designOf(row.results, comparison.designScenarioId), row.roofSurfaceTempC, comparison.targetAch) : [[t('optionAch'), loading ? t('optionPending') : tc('emptyValue')] as [string, string]]),
                   [t('optionCost'), row ? (row.cost === null ? tc('toBeDefined') : f.money(row.cost, currency)) : tc('emptyValue')],
+                  ...(first && adds !== null ? [[t('phaseAdds'), f.money(adds, currency)] as [string, string]] : []),
                 ]}
               />
             )}
             <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {!p.phase && hasMeasures(p) && <IconButton icon={LayersIcon} label={t('phaseSplit')} data-testid={`proposal-option-split-${p.id}`} onClick={() => onSplit(p.id)} />}
               <IconButton icon={CopyIcon} label={t('optionDuplicate')} onClick={() => onDuplicate(p.id)} />
               <IconButton icon={Trash2Icon} label={t('optionRemove')} className="text-destructive hover:text-destructive" onClick={() => onRemove(p.id)} />
               <Button size="sm" variant="ghost" data-testid={`proposal-option-final-${p.id}`} onClick={() => onFinal(p.id, !final)}>

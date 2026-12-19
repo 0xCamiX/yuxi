@@ -6,9 +6,10 @@ use crate::app::registry::{MinRole, Registry};
 use crate::clock;
 use crate::domain::building::{BuildingModel, WallId};
 use crate::domain::message::{keys, AppError, AppResult};
-use crate::domain::project::{LayoutStrategy, ProjectStatus, Proposal};
+use crate::domain::project::{LayoutStrategy, PhaseFocus, ProjectStatus, Proposal};
 use crate::engine::flow_field::{self, FlowField};
 use crate::engine::network::{self, SimInput, SimResult, ENGINE_VERSION};
+use crate::engine::phases;
 use crate::engine::physics;
 use crate::engine::recommend::{self, Recommendation};
 use crate::engine::layout;
@@ -23,6 +24,7 @@ pub fn register(r: &mut Registry) {
     r.register("proposals_compare", MinRole::Advisor, proposals_compare);
     r.register("turbines_layout", MinRole::Public, turbines_layout);
     r.register("supply_fans_size", MinRole::Advisor, supply_fans_size);
+    r.register("proposal_first_phase", MinRole::Advisor, proposal_first_phase);
 }
 
 /// Simulates every scenario of the project, stores the result and moves the
@@ -125,6 +127,26 @@ struct LayoutArgs {
 /// the proposal editor calls it while the advisor changes quantities.
 fn turbines_layout(_ctx: &Ctx, args: LayoutArgs) -> AppResult<Vec<[f64; 2]>> {
     Ok(layout::place(&args.model, args.quantity.min(300), args.throat_cm, args.strategy.unwrap_or_default()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PhaseArgs {
+    project_id: String,
+    /// The complete proposal, as it stands in the editor.
+    proposal: Proposal,
+    /// Share of its equipment the first phase installs (0 to 1).
+    share: f64,
+    #[serde(default)]
+    focus: PhaseFocus,
+}
+
+/// The first phase of a proposal: part of its equipment, in the same places,
+/// chosen over the heat sources or spread over the building. The editor adds
+/// it to the project as a new proposal; the complete one is the second phase.
+fn proposal_first_phase(ctx: &Ctx, args: PhaseArgs) -> AppResult<Proposal> {
+    let (_, model) = ctx.repos().models.current(&args.project_id)?.ok_or_else(|| AppError::validation(keys::ERROR_MODEL_MISSING))?;
+    Ok(phases::first_phase(&model, &args.proposal, args.share, args.focus))
 }
 
 #[derive(Deserialize)]

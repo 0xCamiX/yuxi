@@ -8,7 +8,7 @@
 
 import type {
   AppInfo, BuildingModel, Catalog, CatalogChange, Estimate, FanModel, FanSpec, Finding, FlowField, JobState, LayoutStrategy, Lists, Measurement,
-  ModelCalibration, ModelVersion, Photo, Preferences, Project, ProjectBundle, ProjectSummary, Proposal, ProposalsComparison, Recommendation, ReportData,
+  ModelCalibration, ModelVersion, PhaseFocus, Photo, Preferences, Project, ProjectBundle, ProjectSummary, Proposal, ProposalsComparison, Recommendation, ReportData,
   RoofCoating, Settings, ShareLink, ShareOptions, SimResult, Simulation, SupplySizing, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
 } from './types'
 
@@ -100,6 +100,8 @@ export interface Commands {
   turbines_layout: { args: { model: BuildingModel; quantity: number; throatCm: number; strategy?: LayoutStrategy }; result: [number, number][] }
   /** Fewest supply fans of `fan` that bring `proposal` (as it stands in the editor) to the target in the design scenario, placed on the free walls. Its own supply fans are the ones replaced. */
   supply_fans_size: { args: { projectId: string; proposal: Proposal; fan: FanSpec }; result: SupplySizing }
+  /** First phase of `proposal` (as it stands in the editor): `share` of its equipment, in the same places, over the heat sources or spread. Not saved: the editor adds it as a new proposal. */
+  proposal_first_phase: { args: { projectId: string; proposal: Proposal; share: number; focus: PhaseFocus }; result: Proposal }
 
   // --- Catalog and calibration ---------------------------------------------
   /** `coatingAbsorptance`: share of the sun each coating leaves the roof absorbing, by coating id. */

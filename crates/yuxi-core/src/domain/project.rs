@@ -268,6 +268,34 @@ pub struct Proposal {
     pub roof_coating: Option<RoofCoatingUse>,
     #[serde(default)]
     pub note: String,
+    /// Set when the proposal is the first phase of a complete one: it installs
+    /// part of that proposal's equipment, in the same places.
+    #[serde(default)]
+    pub phase: Option<ProposalPhase>,
+}
+
+/// Where a phase's equipment goes first.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PhaseFocus {
+    /// The units closest to the heat sources: the hot air is caught where it rises.
+    #[default]
+    HeatSources,
+    /// Every other unit, spread over the whole building.
+    Spread,
+}
+
+/// A proposal installed in two phases: this one holds `share` of the complete
+/// proposal `of`, and the complete proposal is the second phase.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposalPhase {
+    /// Id of the complete proposal.
+    pub of: String,
+    /// Share of its equipment this phase installs (0 to 1).
+    pub share: f64,
+    #[serde(default)]
+    pub focus: PhaseFocus,
 }
 
 impl Proposal {
@@ -406,6 +434,16 @@ impl Project {
             let keep = finals.iter().copied().find(|i| Some(&self.proposals[*i].id) == self.active_proposal_id.as_ref()).unwrap_or(finals[0]);
             for i in finals.into_iter().filter(|i| *i != keep) {
                 self.proposals[i].status = ProposalStatus::Draft;
+            }
+        }
+        // A phase of a proposal that is gone, or of itself, stands on its own.
+        for i in 0..self.proposals.len() {
+            let own = self.proposals[i].id.clone();
+            if let Some(phase) = &mut self.proposals[i].phase {
+                phase.share = phase.share.clamp(0.0, 1.0);
+                if phase.of == own || !taken.contains(&phase.of) {
+                    self.proposals[i].phase = None;
+                }
             }
         }
     }
@@ -557,6 +595,25 @@ pub(crate) mod tests {
         v.as_object_mut().unwrap().insert("proposal".into(), serde_json::Value::Null);
         let p = Project::from_stored(v).unwrap();
         assert!(p.proposals.is_empty() && p.active_proposal_id.is_none() && p.proposal().is_none());
+    }
+
+    #[test]
+    fn a_phase_points_at_a_proposal_that_exists() {
+        let phase = |of: &str| Some(ProposalPhase { of: of.into(), share: 1.5, focus: PhaseFocus::HeatSources });
+        let mut p = test_project();
+        p.proposals = vec![
+            Proposal { id: "P1".into(), ..Default::default() },
+            Proposal { id: "P2".into(), phase: phase("P1"), ..Default::default() },
+            Proposal { id: "P3".into(), phase: phase("P9"), ..Default::default() },
+            Proposal { id: "P4".into(), phase: phase("P4"), ..Default::default() },
+        ];
+        p.normalize_proposals();
+        assert_eq!(p.proposals[1].phase.as_ref().map(|x| (x.of.as_str(), x.share)), Some(("P1", 1.0)));
+        assert!(p.proposals[2].phase.is_none() && p.proposals[3].phase.is_none());
+        // Proposals saved before phases existed open as whole proposals.
+        let old: Proposal = serde_json::from_value(serde_json::json!({ "id": "P1", "groups": [] })).unwrap();
+        assert!(old.phase.is_none());
+        assert_eq!(serde_json::to_value(&p.proposals[1]).unwrap()["phase"], serde_json::json!({ "of": "P1", "share": 1.0, "focus": "heat_sources" }));
     }
 
     #[test]
