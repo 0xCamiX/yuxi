@@ -54,7 +54,7 @@ const NO_CUT = 1e6
 const ZOOM_HINT_MS = 2200
 
 export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewer3D(props, ref) {
-  const { model, proposal, catalog, field, scenario, selection, spin, roof, heatPowerKw, bare = false, scrollsWithPage = false, colorBy = 'temperature', confidenceThreshold = 0.6 } = props
+  const { model, proposal, catalog, field, scenario, selection, spin, roof, heatPowerKw, bare = false, scrollsWithPage = false, colorBy = 'temperature', confidenceThreshold = 0.6, labelScale = 1 } = props
   const host = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const stage = useRef<Stage | null>(null)
@@ -167,6 +167,11 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
     if (view.dimensions) addDimensions(ctx, f.length)
     addNorth(ctx, te('compassShort.n'))
     if (scenario) addWind(ctx, scenario, t('windLabel', { speed: f.wind(scenario.windKmh) }))
+    if (labelScale !== 1) {
+      s.building.traverse((o) => {
+        if (o.userData.label) o.scale.multiplyScalar(labelScale)
+      })
+    }
     // The camera is re-framed only when the building changes size, so editing does not move the view.
     const size = `${model.envelope.lengthM}|${model.envelope.widthM}|${maxHeight(model).toFixed(1)}`
     if (s.framedFor !== size) {
@@ -174,7 +179,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       s.frame(model)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, view.heatLabels, view.heatAir, heatUnit, theme.ink, f, t, te, roofKey, heatKey, movable])
+  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, view.heatLabels, view.heatAir, heatUnit, theme.ink, f, t, te, roofKey, heatKey, movable, labelScale])
 
   // After the building effect, which makes the heads: each kind of turbine is told how fast the wind turns it.
   useEffect(() => {

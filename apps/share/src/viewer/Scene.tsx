@@ -43,6 +43,8 @@ export default function Scene({ snapshot, token, variant }: { snapshot: ShareSna
       spin={result ? { windMs: result.assumptions.turbineWindMs, fraction: result.assumptions.spinFraction } : null}
       roof={result ? { aboveC: result.roof.outerSurfaceTempC, belowC: result.roof.innerSurfaceTempC, heatFluxWm2: result.roof.heatFluxWm2, outdoorC: result.outdoorTempC, measured: false } : null}
       heatPowerKw={result ? Object.fromEntries(result.heatSources.map((h) => [h.id, h.powerKw])) : null}
+      // Small labels: on a wide page the plates would cover the building.
+      labelScale={0.6}
       // The page is a document: a wheel turn or a swipe on the view keeps scrolling it.
       scrollsWithPage
     />

@@ -2,11 +2,12 @@
 // phone first. It only draws the snapshot the desktop app published; every
 // figure was computed there, by the engine.
 
-import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { FileDownIcon } from 'lucide-react'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@yuxi/ui/components/ui/table'
 import { TooltipProvider } from '@yuxi/ui/components/ui/tooltip'
+import { listenOnWindow, ViewportHostProvider, type ViewportHost } from '@yuxi/ui/components/viewport'
 import { RoofPlan } from '@yuxi/ui/features/proposal/RoofPlan'
 import { useScenarioName } from '@yuxi/ui/features/simulation/labels'
 import { LOCALE_NAMES, LOCALES, useMessage, useT } from '@yuxi/ui/i18n'
@@ -128,6 +129,30 @@ export default function ShareViewer({ token }: { token: string }) {
   const { branding, project, proposalDetails: details } = snapshot
   const hasProposal = !!snapshot.proposed && !!details
   const [variant, setVariant] = useState<Variant>(hasProposal ? 'proposed' : 'current')
+  // The simulation can fill the whole screen: the browser's full screen where it allows it, else the window.
+  const [expanded, setExpanded] = useState(false)
+  const sceneBox = useRef<HTMLDivElement>(null)
+  const toggleExpanded = () => {
+    const next = !expanded
+    setExpanded(next)
+    if (next) sceneBox.current?.requestFullscreen?.().catch(() => undefined)
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined)
+  }
+  useEffect(() => {
+    if (!expanded) return
+    // Leaving the browser's full screen (Esc) leaves it here too; without it, Esc closes the expanded view.
+    const onChange = () => !document.fullscreenElement && setExpanded(false)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.fullscreenElement && setExpanded(false)
+    document.addEventListener('fullscreenchange', onChange)
+    window.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange)
+      window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = ''
+    }
+  }, [expanded])
+  const host = useMemo<ViewportHost>(() => ({ expansion: { expanded, toggle: toggleExpanded }, bindKeys: listenOnWindow }), [expanded])
 
   const design = snapshot.scenarios.find((s) => s.id === snapshot.designScenarioId) ?? snapshot.scenarios[0]
   const today = resultOf(snapshot.current, design?.id)
@@ -213,6 +238,7 @@ export default function ShareViewer({ token }: { token: string }) {
           )}
 
           <Section title={t('pageSceneTitle')} hint={t('pageSceneHint')} testId="share-scene">
+            <div ref={sceneBox} className={cn('flex flex-col gap-3', expanded && 'fixed inset-0 z-50 bg-background p-3')} data-testid="share-scene-box">
             {hasProposal && (
               <div role="group" aria-label={t('pageSceneShow')} className="flex gap-1 self-start rounded-lg border bg-card p-1 text-sm">
                 {(['current', 'proposed'] as const).map((v) => (
@@ -229,10 +255,13 @@ export default function ShareViewer({ token }: { token: string }) {
                 ))}
               </div>
             )}
-            <div className="h-[62vh] min-h-80 overflow-hidden rounded-xl border">
-              <Suspense fallback={<p className="flex h-full items-center justify-center text-sm text-muted-foreground">{t('pageSceneLoading')}</p>}>
-                <Scene snapshot={snapshot} token={token} variant={variant} />
-              </Suspense>
+            <div className={cn('overflow-hidden rounded-xl border', expanded ? 'min-h-0 flex-1' : 'h-[62vh] min-h-80')}>
+              <ViewportHostProvider value={host}>
+                <Suspense fallback={<p className="flex h-full items-center justify-center text-sm text-muted-foreground">{t('pageSceneLoading')}</p>}>
+                  <Scene snapshot={snapshot} token={token} variant={variant} />
+                </Suspense>
+              </ViewportHostProvider>
+            </div>
             </div>
           </Section>
 
