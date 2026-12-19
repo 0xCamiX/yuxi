@@ -41,6 +41,10 @@ export interface Stage {
   setBackground: (color: THREE.ColorRepresentation) => void
   /** Frames the whole building from the default three-quarter view. */
   frame: (model: BuildingModel) => void
+  /** Brings the camera closer (below 1) or farther (above 1) from what it looks at. */
+  zoom: (factor: number) => void
+  /** Whether the wheel and a vertical swipe are left to the page; see `StageOptions.scrollsWithPage`. */
+  setScrollsWithPage: (on: boolean) => void
   /** JPEG data URL of a freshly rendered frame. */
   capture: () => string
   dispose: () => void
@@ -99,18 +103,19 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
   // In a page that scrolls, the wheel belongs to the page unless Ctrl or Cmd is
   // held, which is also what a pinch on a trackpad sends. The listener goes in
   // before the controls add theirs, so they never see the turns left to the page.
+  let pageScroll = !!options.scrollsWithPage
   const onWheel = (event: WheelEvent) => {
-    if (event.ctrlKey || event.metaKey) return
+    if (!pageScroll || event.ctrlKey || event.metaKey) return
     event.stopImmediatePropagation()
     options.onWheelLeftToPage?.()
   }
-  if (options.scrollsWithPage) canvas.addEventListener('wheel', onWheel, { capture: true, passive: true })
+  canvas.addEventListener('wheel', onWheel, { capture: true, passive: true })
   const controls = new OrbitControls(camera, canvas)
   controls.enableDamping = true
   controls.maxPolarAngle = Math.PI / 2 - 0.03
   // The controls claim every touch. Here a vertical swipe scrolls the page;
   // a sideways drag and a pinch still reach them.
-  if (options.scrollsWithPage) canvas.style.touchAction = 'pan-y'
+  canvas.style.touchAction = pageScroll ? 'pan-y' : 'none'
 
   const sky = new THREE.HemisphereLight(COLOR.skyLight, COLOR.groundLight, 0.85)
   sky.position.set(0, 0, 1)
@@ -258,6 +263,16 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
       camera.far = size * 40
       camera.updateProjectionMatrix()
       controls.update()
+    },
+    zoom: (factor) => {
+      const offset = camera.position.clone().sub(controls.target)
+      const distance = THREE.MathUtils.clamp(offset.length() * factor, camera.near * 4, camera.far / 4)
+      camera.position.copy(controls.target).add(offset.setLength(distance))
+      controls.update()
+    },
+    setScrollsWithPage: (on) => {
+      pageScroll = on
+      canvas.style.touchAction = on ? 'pan-y' : 'none'
     },
     capture: () => {
       renderer.render(scene, camera)

@@ -18,6 +18,8 @@ const viewer = {
   pause: "Pause the particles",
   resume: "Resume the particles",
   pauseResume: "Pause or resume the particles",
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
   zoomHint: "Hold {key} and scroll to zoom",
   partyWallLabel: "{wall} · party wall",
   windLabel: "Wind {speed}",

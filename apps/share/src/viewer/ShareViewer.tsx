@@ -258,7 +258,7 @@ export default function ShareViewer({ token }: { token: string }) {
             <div className={cn('overflow-hidden rounded-xl border', expanded ? 'min-h-0 flex-1' : 'h-[62vh] min-h-80')}>
               <ViewportHostProvider value={host}>
                 <Suspense fallback={<p className="flex h-full items-center justify-center text-sm text-muted-foreground">{t('pageSceneLoading')}</p>}>
-                  <Scene snapshot={snapshot} token={token} variant={variant} />
+                  <Scene snapshot={snapshot} token={token} variant={variant} expanded={expanded} />
                 </Suspense>
               </ViewportHostProvider>
             </div>
