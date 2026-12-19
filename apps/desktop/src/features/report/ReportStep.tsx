@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { FileDownIcon, Share2Icon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
-import { Field, LoadingState, Notice, Section, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
+import { Field, LoadingState, Notice, Section, SelectField, Spinner, SwitchField, Tip } from '@yuxi/ui/components/fields'
 import { Viewer3D, type Viewer3DHandle } from '@yuxi/ui/features/viewer3d/Viewer3D'
 import { LOCALE_NAMES, LOCALES, useLocale, useMessage, useT } from '@yuxi/ui/i18n'
 import type { FlowField, Locale, ProjectBundle, ReportData } from '@yuxi/ui/lib/types'
@@ -31,6 +31,9 @@ function reportSignature(bundle: ProjectBundle): string {
 }
 
 /** A viewer that is not ready yet must not fail the report: it just goes without that image. */
+/** Whether the client report shows prices, kept on this computer. */
+const PRICES_KEY = 'yuxi.report.prices'
+
 function captureOf(viewer: RefObject<Viewer3DHandle | null>): string | undefined {
   try {
     return viewer.current?.capture() || undefined
@@ -63,6 +66,12 @@ export default function ReportStep() {
   const [fields, setFields] = useState<{ before: FlowField | null; after: FlowField | null }>({ before: null, after: null })
   const [generating, setGenerating] = useState(false)
   const [reportLocale, setReportLocale] = useState<Locale>(locale)
+  // Whether the PDF shows prices; kept on this computer.
+  const [prices, setPrices] = useState(() => localStorage.getItem(PRICES_KEY) !== 'off')
+  const changePrices = (on: boolean) => {
+    localStorage.setItem(PRICES_KEY, on ? 'on' : 'off')
+    setPrices(on)
+  }
   const [tick, setTick] = useState(0)
   const before = useRef<Viewer3DHandle>(null)
   const after = useRef<Viewer3DHandle>(null)
@@ -118,8 +127,8 @@ export default function ReportStep() {
       async () => {
         // The PDF generator is heavy: it is loaded only when needed.
         const { generatePdf } = await import('./pdf')
-        const pdfBase64 = generatePdf(shown, { before: captureOf(before), after: shown.proposal ? captureOf(after) : undefined }, reportText(reportLocale, units))
-        const saved = await call('report_save', { projectId, pdfBase64 })
+        const pdfBase64 = generatePdf(shown, { before: captureOf(before), after: shown.proposal ? captureOf(after) : undefined }, reportText(reportLocale, units), prices)
+        const saved = await call('report_save', { projectId, pdfBase64, prices })
         await refresh()
         await openFile(saved.path)
       },
@@ -157,6 +166,7 @@ export default function ReportStep() {
             <p className="max-w-2xl text-sm leading-snug text-muted-foreground">{t('description')}</p>
           </div>
           <div className="flex items-end gap-2">
+            <SwitchField className="mb-1.5" checked={prices} onChange={changePrices} label={t('pricesSwitch')} description={t('pricesSwitchHint')} />
             <Field label={t('language')} className="w-36">
               <SelectField value={reportLocale} options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l] }))} onChange={setReportLocale} aria-label={t('languageHint')} />
             </Field>
@@ -232,7 +242,7 @@ export default function ReportStep() {
           </div>
 
           <div className="flex min-w-0 flex-col gap-4">
-            <ReportContents data={shown} />
+            <ReportContents data={shown} prices={prices} />
             <ReportHistory projectId={projectId} reports={bundle.reports} />
             {shown && <ReportSummary data={shown} />}
           </div>

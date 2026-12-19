@@ -50,6 +50,18 @@ Lo que la primera dejó fuera, ya construido:
 | Muro según el viento | En «Compensar al objetivo», «Primero el muro a barlovento» llena el muro que recibe el viento del escenario de diseño y sigue con el siguiente. Con curva, el viento a favor también le da más caudal. |
 | Inyectores ya instalados | Nuevo tipo «Inyector de aire» en «Ventilación que ya existe», con caudal por unidad, cantidad y muro. Cuenta en la situación actual. Sin muro cuenta igual y el modelo pide el muro; en un muro medianero no cuenta y el modelo lo advierte. La IA puede proponerlo al analizar las fotos. |
 
+## Tercera entrega: ubicación en cada fachada
+
+Pedido (18 de diciembre de 2026): poder indicar dónde va cada inyector sobre cada fachada, tanto los que ya existen como los que se proponen.
+
+| Tema | Lo construido |
+| --- | --- |
+| Vista «Fachadas» | En Propuesta, junto a 3D y Planta de cubierta. Muestra cada muro (A a D) visto desde afuera, con su frontón, ventanas, puertas y rejillas, los inyectores existentes (gris, punteados) y los propuestos (color). Los propuestos se arrastran o se mueven con las flechas. Cada botón de muro dice cuántos inyectores tiene. La tecla V recorre 3D → planta → fachadas. |
+| Existentes por unidad | En «Ventilación que ya existe», un inyector guarda dónde está cada unidad (a lo largo del muro y altura) y su diámetro. Se arrastran en el alzado del muro o se escriben. Los modelos guardados antes, o leídos de las fotos, siguen funcionando: sus unidades se toman repartidas a lo largo del muro a la altura habitual hasta que se ubiquen. |
+| Física | La altura de los existentes es la media de sus unidades; el campo de aire 3D hace entrar el aire por cada unidad donde está. |
+| Vista 3D | Dibuja también los inyectores existentes (aro gris); un clic los selecciona en el modelo. |
+| Compensar al objetivo | Los inyectores nuevos ya no quedan encima de los existentes: los esquiva como a las ventanas. |
+
 ## Fuera de alcance
 
 - Las curvas sembradas son típicas, no de un fabricante: hay que reemplazarlas por las de la ficha del equipo que se instala.

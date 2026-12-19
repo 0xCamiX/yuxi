@@ -226,6 +226,9 @@ const model = {
   heatByTemperature: "Hot zone with a measured temperature",
   heatKnownBy: "Heat known by",
   heatModePower: "Its power",
+  heatModeBoth: "Power and temperature",
+  heatBothHint: "The power sets how much heat goes into the air; the measured temperature is kept as a reading and shown with it.",
+  heatUnit: "Unit of the power",
   heatModeTemperature: "Its measured temperature",
   heatSurfaceTemp: "Surface temperature",
   heatSurfaceTempHint: "Measured on the source with an infrared thermometer. The simulation derives the heat from it and from the size of the box.",
@@ -259,6 +262,15 @@ const model = {
   ventWall: "Wall",
   ventWallHint: "The wall the supply fan is in: it decides the wind on it.",
   ventWallPick: "Choose the wall",
+  ventDiameter: "Diameter",
+  ventDiameterHint: "Of the fan's ring. Without it, 60 cm is taken.",
+  ventSpots: "Where each one is",
+  ventSpotsHint: "Drag them on the facade, or type the centre of each one: along the wall from its left end seen from outside, and its height.",
+  ventSpotsSpread: "Not placed yet: they count spread along the wall at the usual height.",
+  ventUnit: "Fan {number}",
+  ventSpotPosition: "Along the wall",
+  ventSpotHeight: "Height",
+  ventSpotsNoWall: "Choose the wall to place each fan on it.",
 }
 
 export default model

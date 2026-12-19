@@ -108,6 +108,13 @@ export interface Opening {
   note: string
   pendingFields: PendingField[]
 }
+/** Where the centre of one fan is on its wall. */
+export interface WallSpot {
+  /** Distance from the wall's left end, seen from outside, to the centre. */
+  positionM: number
+  /** Height of the centre above the floor. */
+  heightM: number
+}
 /** An industrial fan in an exterior wall that blows outdoor air in at a known flow. */
 export interface SupplyFan {
   id: string
@@ -154,6 +161,10 @@ export interface ExistingVentilation {
   flowM3h: number | null
   /** Supply fans: the wall they are in. */
   wall: WallId | null
+  /** Supply fans: where each unit is on its wall. Fewer than `quantity` (or none) when not recorded: the rest are spread along the wall. */
+  spots?: WallSpot[]
+  /** Supply fans: diameter of the ring; null when unknown (60 cm is taken). */
+  diameterCm?: number | null
   confidence: number
   photos: string[]
   origin: DataOrigin
@@ -270,7 +281,13 @@ export interface Proposal {
   supplyFans: SupplyFan[]
   roofCoating: RoofCoatingUse | null
   note: string
+  /** Set when the proposal is the first phase of a complete one. Missing in proposals saved before phases. */
+  phase?: ProposalPhase | null
 }
+/** Where a phase's equipment goes first: over the heat sources, or spread over the building. */
+export type PhaseFocus = 'heat_sources' | 'spread' | 'half'
+/** First phase of the complete proposal `of`: `share` (0 to 1) of its equipment, in the same places. */
+export interface ProposalPhase { of: string; share: number; focus: PhaseFocus }
 export interface Parameters { targetAch: number; maxIndoorTempC: number | null; loads: InternalLoads; designMonth: number | null }
 
 export type WeatherProviderId = 'open_meteo' | 'nasa_power'
@@ -908,6 +925,8 @@ export interface ShareSnapshot {
   proposal: Proposal | null
   /** The same proposal as the report describes it; prices are null unless `pricesIncluded`. */
   proposalDetails: ReportData['proposal']
+  /** Phase 1, phase 2 and the complete project; missing in links published before phases were shared. */
+  phases?: ReportPhases | null
   /** Catalog data of the turbine models the proposal uses. */
   turbines: TurbineModel[]
   options: SharedOption[] | null
@@ -917,6 +936,8 @@ export interface ShareSnapshot {
 }
 
 export interface ReportRecord { id: number; file: string; createdAt: string; author: string; appVersion: string; engineVersion: string }
+/** Whether a saved report shows prices: the ones made without end their file name so. */
+export const reportHasPrices = (r: ReportRecord) => !r.file.endsWith('-no-prices.pdf')
 
 export interface ProjectBundle {
   project: Project
@@ -955,6 +976,52 @@ export interface Lists {
   confidenceThreshold: number
 }
 
+/** One stage of a proposal in two phases. */
+export interface ReportPhase {
+  /** Proposal it is; empty for phase 2, which is what the complete one adds. */
+  id: string
+  turbines: number
+  supplyFans: number
+  louvers: number
+  coatingAreaM2: number
+  /** At catalog prices; null while a price is missing. */
+  cost: number | null
+  /** The building once the stage is installed, in the design scenario; null for phase 2 (it ends as the complete one). */
+  design: ScenarioSummary | null
+  roofSurfaceTempC: number | null
+  positions: [number, number][]
+  /** The building with this stage installed, scenario by scenario; empty for phase 2. Missing in older reports. */
+  scenarios?: StageScenario[]
+  /** What the stage installs, line by line. Missing in older reports. */
+  items?: StageItem[]
+}
+export interface StageScenario {
+  scenarioId: string
+  ach: number
+  freshAirM3h: number
+  indoorTempC: number
+  roofAboveC: number
+  roofBelowC: number
+  meetsTarget: boolean
+}
+export type StageItemKind = 'turbine' | 'base' | 'supply_fan' | 'louver' | 'coating'
+export interface StageItem {
+  kind: StageItemKind
+  /** Catalog name; empty when there is none. */
+  name: string
+  /** In m2 for the coating. */
+  quantity: number
+  unitPrice: number | null
+}
+export interface ReportPhases {
+  share: number
+  focus: PhaseFocus
+  first: ReportPhase
+  second: ReportPhase
+  complete: ReportPhase
+  /** Units of phase 1 the complete proposal lacks in the same place. */
+  strayUnits: number
+}
 export interface ReportData {
   branding: Branding
   currency: string
@@ -1019,6 +1086,8 @@ export interface ReportData {
     /** At catalog prices; null while a price is missing. */
     cost: number | null
   } | null
+  /** Set when the proposal is installed in two phases. Missing in reports made before phases. */
+  phases?: ReportPhases | null
   warnings: Message[]
   versions: { app: string; engine: string }
   generatedAt: string

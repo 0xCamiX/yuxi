@@ -9,7 +9,7 @@
 import { formatDate } from '@yuxi/ui/lib/format'
 import type { ReportData } from '@yuxi/ui/lib/types'
 import { CONTENT_WIDTH, fitImage, GOOD, INK, MARGIN, MUTED, PAGE_WIDTH, PAPER, RULE, Sheet, SHORT, type ReportText, type Rgb } from './pdf-kit'
-import { proposalHasMeasures, proposalSection, quoteSection } from './pdf-proposal'
+import { phasesSection, proposalHasMeasures, proposalSection, quoteSection } from './pdf-proposal'
 import { basisSection, buildingSection, climateSection, resultOf, resultsSection, versionsSection, warningsSection, wording, type ReportContext } from './pdf-sections'
 
 export type { ReportText } from './pdf-kit'
@@ -145,7 +145,7 @@ function summary(ctx: ReportContext, images: ReportImages) {
 }
 
 /** Lays out the report and returns the PDF as base64. */
-export function generatePdf(d: ReportData, images: ReportImages, text: ReportText): string {
+export function generatePdf(d: ReportData, images: ReportImages, text: ReportText, prices = true): string {
   const sheet = new Sheet(d.branding.accentColor)
   const scenarios = d.project.scenarios
   const ctx: ReportContext = {
@@ -154,6 +154,7 @@ export function generatePdf(d: ReportData, images: ReportImages, text: ReportTex
     text,
     design: scenarios.find((s) => s.id === d.designScenarioId) ?? scenarios[0],
     units: d.proposal?.groups.reduce((sum, g) => sum + g.quantity, 0) ?? 0,
+    prices,
   }
 
   cover(ctx)
@@ -162,6 +163,7 @@ export function generatePdf(d: ReportData, images: ReportImages, text: ReportTex
   climateSection(ctx)
   resultsSection(ctx)
   proposalSection(ctx)
+  phasesSection(ctx)
   quoteSection(ctx)
   basisSection(ctx)
   warningsSection(ctx)

@@ -5,11 +5,11 @@
 // turbines are dragged.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDownIcon, FanIcon, PlusIcon, SparklesIcon } from 'lucide-react'
+import { ChevronDownIcon, FanIcon, LayersIcon, PlusIcon, RefreshCwIcon, SparklesIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
-import { EmptyState, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
+import { EmptyState, Notice, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
-import type { Alternative, FanSpec, LayoutStrategy, Proposal, ProposalsComparison, Recommendation, TurbineGroup } from '@yuxi/ui/lib/types'
+import type { Alternative, FanSpec, LayoutStrategy, PhaseFocus, Proposal, ProposalsComparison, Recommendation, TurbineGroup, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -20,16 +20,19 @@ import { InspectorBody, StepSplit } from '@/features/workspace/layout'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { call } from '@/lib/api'
 import { attempt, notify } from '@/lib/notify'
-import { activeProposal, addProposal, removeProposal, setFinalProposal } from '@/lib/proposals'
+import { joinPhases as sumPhases, secondPhase, turbinePositions } from '@/lib/phase-split'
+import { activeProposal, addProposal, firstPhaseOf, hasMeasures, removeProposal, setFinalProposal } from '@/lib/proposals'
 import { useDraft } from '@/lib/save-queue'
 import { useShortcuts } from '@/lib/shortcuts'
 import { useCatalog } from '@/stores/catalog'
 import { useBundle, useProject } from '@/stores/project'
 import { useSession } from '@/stores/session'
 import { ProposalEditor } from './ProposalEditor'
+import { PhaseDialog } from './PhaseDialog'
 import { ProposalOptions } from './ProposalOptions'
 import { newGroup, newLouver, newSupplyFan, proposalTitle, throatOf } from './proposal-utils'
 import { ProposalViewport, type ProposalView } from './ProposalViewport'
+import { usePhaseStages } from './stages'
 import { RecommendationPanel } from './RecommendationPanel'
 
 export default function ProposalStep() {
@@ -52,16 +55,24 @@ export default function ProposalStep() {
   const draft = useDraft(project, saveProject, notify.error)
   const proposals = draft.value.proposals
   const proposal = activeProposal(draft.value)
+  // A proposal in two phases is edited phase by phase: phase 1 is its own proposal, phase 2 what the
+  // complete proposal adds to it, and every change writes the complete one as phase 1 plus phase 2.
+  const pairFirst = proposal?.phase ? proposal : proposal ? firstPhaseOf(proposals, proposal) : null
+  const pairComplete = pairFirst ? (proposals.find((p) => p.id === pairFirst.phase?.of) ?? null) : null
+  const pair = pairFirst && pairComplete ? { first: pairFirst, complete: pairComplete, second: secondPhase(pairFirst, pairComplete) } : null
+  const [tab, setTab] = useState(activeProposal(project) ? 'proposal' : 'recommendation')
+  const editingSecond = !!pair && tab === 'second'
+  /** The proposal the editor and the view change: the open one, or the phase of the tab. */
+  const editing = pair ? (editingSecond ? pair.second : pair.first) : proposal
   // Async edits (layout requests) must build on the newest draft, not on the render that started them.
-  const latest = useRef(proposal)
-  latest.current = proposal
+  const latest = useRef(editing)
+  latest.current = editing
   const sim = useSimulation(!blocked)
 
   const [recommendation, setRecommendation] = useState<Recommendation | null>(null)
   const [recommending, setRecommending] = useState(false)
   const [recommendError, setRecommendError] = useState<unknown>(null)
   const [tick, setTick] = useState(0)
-  const [tab, setTab] = useState(activeProposal(project) ? 'proposal' : 'recommendation')
   const [view, setView] = useState<ProposalView>('3d')
   const [selectedGroup, setSelectedGroup] = useState(0)
   const [previewId, setPreviewId] = useState<string | null>(null)
@@ -129,13 +140,41 @@ export default function ProposalStep() {
   }, [ready, hasProposals, projectId, signature, savedProposals, catalog])
 
   const preview = recommendation?.alternatives.find((a) => a.id === previewId) ?? null
-  const group = Math.min(selectedGroup, Math.max(0, (proposal?.groups.length ?? 1) - 1))
+  const group = Math.min(selectedGroup, Math.max(0, (editing?.groups.length ?? 1) - 1))
+  // Opening a proposal in two phases shows the stage of the tab.
+  const splitId = pair?.first.id
+  const stageOfTab = tab === 'second' ? 'second' : tab === 'proposal' ? 'first' : null
+  useEffect(() => {
+    if (splitId && stageOfTab) phases?.setStage(stageOfTab)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the pair or the tab changes
+  }, [splitId, stageOfTab])
+  /** In two phases, each tab shows its own phase in the view. */
+  const changeTab = (next: string) => {
+    setTab(next)
+    if (pair && (next === 'proposal' || next === 'second')) {
+      phases?.setStage(next === 'second' ? 'second' : 'first')
+      setSelectedGroup(0)
+    }
+  }
 
   const changeProposal = (mutate: (p: Proposal) => void) =>
-    draft.change((p) => {
-      const open = activeProposal(p)
-      if (open) mutate(open)
+    draft.change((d) => {
+      const open = activeProposal(d)
+      if (!pair || !open) return void (open && mutate(open))
+      const first = d.proposals.find((p) => p.id === pair.first.id)
+      const complete = d.proposals.find((p) => p.id === pair.complete.id)
+      if (!first || !complete) return
+      // Phase 2 as it stands before the change: editing phase 1 leaves it as it is.
+      const second = secondPhase(first, complete)
+      if (editingSecond) {
+        mutate(second)
+        complete.title = second.title
+        complete.note = second.note
+      } else mutate(first)
+      Object.assign(complete, sumPhases(first, second))
     })
+  /** Turbines of the other phase, which the one edited keeps clear of. */
+  const otherPhase = (): [number, number][] => (pair ? turbinePositions(editingSecond ? pair.first : pair.second) : [])
   const titleOf = (p: Proposal) => proposalTitle(p, catalog, t('untitled', { id: p.id }), (count) => t.n('titleSupplyFans', count))
 
   const recommend = () => {
@@ -178,6 +217,68 @@ export default function ProposalStep() {
       // Duplicating from the list does not change which one is open.
       p.activeProposalId = openId
     })
+  // Two phases: the core picks phase 1's units from the complete proposal; the complete one stays as phase 2.
+  const [splitting, setSplitting] = useState<Proposal | null>(null)
+  const split = (id: string) => setSplitting(draft.value.proposals.find((p) => p.id === id) ?? null)
+  const createPhase = async (share: number, focus: PhaseFocus) => {
+    const full = splitting
+    if (!full) return
+    const phase = await attempt(() => call('proposal_first_phase', { projectId, proposal: full, share, focus }))
+    if (!phase) return
+    let id = ''
+    draft.change((p) => void (id = addProposal(p, phase)))
+    setSplitting(null)
+    setSelectedGroup(0)
+    setTab('proposal')
+    notify.success(t('phaseCreated', { id, of: full.id }))
+  }
+  /** Takes phase 1's equipment again from its complete proposal as it stands now. */
+  const redoPhase = () =>
+    attempt(async () => {
+      const open = latest.current
+      const full = open?.phase ? draft.value.proposals.find((p) => p.id === open.phase?.of) : null
+      if (!open?.phase || !full) return
+      const phase = await call('proposal_first_phase', { projectId, proposal: full, share: open.phase.share, focus: open.phase.focus })
+      changeProposal((p) => {
+        p.groups = phase.groups
+        p.inletLouvers = phase.inletLouvers
+        p.supplyFans = phase.supplyFans
+        p.roofCoating = phase.roofCoating
+        p.phase = phase.phase
+      })
+      setSelectedGroup(0)
+      notify.success(t('phaseRedone', { of: full.id }))
+    })
+  // A proposal in two phases: the view shows phase 1, what phase 2 adds, or both together.
+  const phases = usePhaseStages(proposals, proposal)
+  // Units of phase 1 placed where the complete proposal has none are written into it, so the
+  // simulation, the report and the shared view show both phases as the Complete stage does.
+  const joinPhases = () =>
+    attempt(async () => {
+      const open = latest.current
+      const firstId = open?.phase ? open.id : proposals.find((p) => p.phase?.of === open?.id)?.id
+      const first = draft.value.proposals.find((p) => p.id === firstId)
+      const full = first?.phase ? draft.value.proposals.find((p) => p.id === first.phase?.of) : null
+      if (!first || !full) return
+      const { complete } = await call('proposal_second_phase', { first, complete: full })
+      draft.change((d) => {
+        const target = d.proposals.find((p) => p.id === full.id)
+        if (!target) return
+        target.groups = complete.groups
+        target.inletLouvers = complete.inletLouvers
+        target.supplyFans = complete.supplyFans
+        target.roofCoating = complete.roofCoating
+      })
+      notify.success(t('phaseJoined', { of: full.id }))
+    })
+  const joinButton = phases && phases.strayUnits > 0 && (
+    <Tip label={t('phaseJoinHint')}>
+      <Button size="sm" className="mt-2" onClick={() => void joinPhases()} data-testid="phase-join">
+        <LayersIcon data-icon="inline-start" />
+        {t('phaseJoin', { of: proposal?.phase?.of ?? proposal?.id ?? '' })}
+      </Button>
+    </Tip>
+  )
   const open = (id: string) => {
     draft.change((p) => void (p.activeProposalId = id))
     setSelectedGroup(0)
@@ -213,7 +314,7 @@ export default function ProposalStep() {
     // A hand-made layout cannot be recomputed: fall back to the default strategy.
     const strategy: LayoutStrategy = next.strategy === 'manual' ? 'ridge' : next.strategy
     const request = ++layoutRequest.current
-    const positions = await call('turbines_layout', { model, quantity: next.quantity, throatCm: throatOf(catalog, next.modelId), strategy })
+    const positions = await call('turbines_layout', { model, quantity: next.quantity, throatCm: throatOf(catalog, next.modelId), strategy, avoid: otherPhase() })
     if (request !== layoutRequest.current) return
     changeProposal((p) => {
       if (p.groups[index]) Object.assign(p.groups[index], changes, { strategy, positions })
@@ -230,7 +331,12 @@ export default function ProposalStep() {
     attempt(async () => {
       const fresh = newGroup(latest.current, catalog)
       if (!fresh || !model) return void notify.warning(t('noActiveModels'))
-      fresh.positions = await call('turbines_layout', { model, quantity: fresh.quantity, throatCm: throatOf(catalog, fresh.modelId), strategy: fresh.strategy })
+      fresh.positions = await call('turbines_layout', { model, quantity: fresh.quantity, throatCm: throatOf(catalog, fresh.modelId), strategy: fresh.strategy, avoid: otherPhase() })
+      if (pair) {
+        changeProposal((p) => void p.groups.push(fresh))
+        setSelectedGroup(latest.current?.groups.length ?? 0)
+        return
+      }
       draft.change((p) => {
         const open = activeProposal(p)
         if (open) open.groups.push(fresh)
@@ -243,6 +349,14 @@ export default function ProposalStep() {
     changeProposal((p) => {
       const louver = model && newLouver(model, p)
       if (louver) p.inletLouvers.push(louver)
+    })
+  /** A supply fan dropped somewhere else on its facade. */
+  const moveFan = (id: string, spot: WallSpot) =>
+    changeProposal((p) => {
+      const fan = p.supplyFans.find((x) => x.id === id)
+      if (!fan) return
+      fan.positionM = spot.positionM
+      fan.heightM = spot.heightM
     })
   const addSupplyFan = () =>
     changeProposal((p) => {
@@ -275,7 +389,7 @@ export default function ProposalStep() {
     [
       { id: 'proposal-recommend', keys: 'mod+enter', group: 'project', label: t('recommend'), run: () => live.current.recommend() },
       { id: 'proposal-redistribute', keys: 'r', group: 'project', label: t('scRedistribute'), run: () => live.current.redistributeSelected() },
-      { id: 'proposal-view', keys: 'v', group: 'project', label: t('scToggleView'), run: () => setView((v) => (v === '3d' ? 'plan' : '3d')) },
+      { id: 'proposal-view', keys: 'v', group: 'project', label: t('scToggleView'), run: () => setView((v) => (v === '3d' ? 'plan' : v === 'plan' ? 'facade' : '3d')) },
     ],
     [t],
   )
@@ -291,8 +405,13 @@ export default function ProposalStep() {
       selectedGroup={group}
       onSelectGroup={setSelectedGroup}
       onMove={move}
+      onMoveFan={moveFan}
       onApply={apply}
       onStopPreview={() => setPreviewId(null)}
+      phases={phases}
+      projectId={projectId}
+      scenario={draft.value.scenarios.find((s) => s.isDesign) ?? draft.value.scenarios[0] ?? null}
+      canSimulate={!blocked}
     />
   ) : (
     <div className="flex h-full items-center justify-center p-6">
@@ -302,8 +421,52 @@ export default function ProposalStep() {
     </div>
   )
 
+  const editorFor = (target: Proposal | null, phaseKey: string) => (
+    <>
+        {target && model ? (
+          <ProposalEditor
+            // One editor per proposal: which sections start open depends on what each one holds.
+            key={`${target.id}-${phaseKey}`}
+            proposal={target}
+            model={model}
+            catalog={catalog}
+            coatingAbsorptance={coatingAbsorptance}
+            currency={currency}
+            scenarios={draft.value.scenarios}
+            targetAch={draft.value.parameters.targetAch}
+            simulation={sim.simulation}
+            simulating={sim.running || draft.state !== 'saved'}
+            selectedGroup={group}
+            onSelectGroup={setSelectedGroup}
+            onChange={changeProposal}
+            onFinal={(final) => setFinal(pair ? pair.complete.id : target.id, final)}
+            onRedistribute={(index, changes) => void attempt(() => redistribute(index, changes))}
+            onAddGroup={addGroup}
+            onAddLouver={addLouver}
+            onAddSupplyFan={addSupplyFan}
+            onCompensate={compensate}
+            onRemove={() => void remove()}
+            onOpenPlan={() => setView('plan')}
+          />
+        ) : (
+          <EmptyState icon={FanIcon} title={t('noProposalTitle')} description={t('noProposalText')}>
+            <Button onClick={() => setTab('recommendation')}>{t('seeRecommendation')}</Button>
+            <Button variant="outline" disabled={!model} data-testid="proposal-start-manual" onClick={addGroup}>
+              {t('startManual')}
+            </Button>
+            <Button variant="outline" disabled={!model} data-testid="proposal-start-paint" onClick={startPaint}>
+              {t('startPaint')}
+            </Button>
+            <Button variant="outline" disabled={!model} data-testid="proposal-start-supply" onClick={startSupply}>
+              {t('startSupply')}
+            </Button>
+          </EmptyState>
+        )}
+    </>
+  )
+
   const inspector = (
-    <Tabs value={tab} onValueChange={setTab} className="h-full min-h-0 gap-0">
+    <Tabs value={pair || tab !== 'second' ? tab : 'proposal'} onValueChange={changeTab} className="h-full min-h-0 gap-0">
       <div className="flex shrink-0 flex-col gap-2.5 border-b px-4 py-3">
         <p className="text-xs leading-snug text-muted-foreground">
           {recommendation
@@ -316,7 +479,7 @@ export default function ProposalStep() {
               className="min-w-0 flex-1"
               aria-label={t('pickerLabel')}
               value={proposal?.id ?? null}
-              options={proposals.map((p) => ({ value: p.id, label: t(p.status === 'final' ? 'pickerOptionFinal' : 'pickerOption', { id: p.id, title: titleOf(p) }) }))}
+              options={proposals.map((p) => ({ value: p.id, label: t(p.status === 'final' ? 'pickerOptionFinal' : 'pickerOption', { id: p.id, title: p.phase ? `${t('phaseFirst', { share: Math.round(p.phase.share * 100), of: p.phase.of })} · ${titleOf(p)}` : titleOf(p) }) }))}
               onChange={open}
               data-testid="proposal-picker"
             />
@@ -331,7 +494,15 @@ export default function ProposalStep() {
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuItem onSelect={() => newOption(false)} data-testid="proposal-new-blank">{t('newBlank')}</DropdownMenuItem>
                 <DropdownMenuItem disabled={!proposal} onSelect={() => newOption(true)} data-testid="proposal-new-copy">{t('newDuplicate')}</DropdownMenuItem>
+                <DropdownMenuItem disabled={!proposal || !!proposal.phase || !hasMeasures(proposal)} onSelect={() => proposal && split(proposal.id)} data-testid="proposal-new-phase">
+                  {t('phaseSplit')}
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={startPaint}>{t('startPaint')}</DropdownMenuItem>
+                {pair && proposals.length > 1 && (
+                  <DropdownMenuItem onSelect={() => changeTab('options')} data-testid="proposal-compare">
+                    {t('compareOptions', { count: proposals.length })}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={startSupply} data-testid="proposal-new-supply">{t('startSupply')}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -340,11 +511,24 @@ export default function ProposalStep() {
         <div className="flex items-center gap-2">
           <TabsList className="flex-1">
             <TabsTrigger value="recommendation">{t('tabRecommendation')}</TabsTrigger>
-            <TabsTrigger value="proposal">{t('tabProposal')}</TabsTrigger>
-            <TabsTrigger value="options" data-testid="proposal-tab-options">
-              {t('tabOptions')}
-              {proposals.length > 1 && <span className="text-xs text-muted-foreground tabular-nums">{proposals.length}</span>}
-            </TabsTrigger>
+            {pair ? (
+              <>
+                <TabsTrigger value="proposal" data-testid="proposal-tab-first">
+                  {t('tabPhase1')}
+                </TabsTrigger>
+                <TabsTrigger value="second" data-testid="proposal-tab-second">
+                  {t('tabPhase2')}
+                </TabsTrigger>
+              </>
+            ) : (
+              <>
+                <TabsTrigger value="proposal">{t('tabProposal')}</TabsTrigger>
+                <TabsTrigger value="options" data-testid="proposal-tab-options">
+                  {t('tabOptions')}
+                  {proposals.length > 1 && <span className="text-xs text-muted-foreground tabular-nums">{proposals.length}</span>}
+                </TabsTrigger>
+              </>
+            )}
           </TabsList>
           <Tip label={blocked?.text ?? t('recommendHint')} keys={blocked ? undefined : 'mod+enter'}>
             <span className="inline-flex">
@@ -397,6 +581,7 @@ export default function ProposalStep() {
               }}
               onFinal={setFinal}
               onDuplicate={duplicate}
+              onSplit={split}
               onRemove={(id) => void remove(id)}
             />
           )}
@@ -404,53 +589,41 @@ export default function ProposalStep() {
       </TabsContent>
       <TabsContent value="proposal" className="flex min-h-0 flex-col">
         <InspectorBody>
-          {proposal && model ? (
-            <ProposalEditor
-              // One editor per proposal: which sections start open depends on what each one holds.
-              key={proposal.id}
-              proposal={proposal}
-              model={model}
-              catalog={catalog}
-              coatingAbsorptance={coatingAbsorptance}
-              currency={currency}
-              scenarios={draft.value.scenarios}
-              targetAch={draft.value.parameters.targetAch}
-              simulation={sim.simulation}
-              simulating={sim.running || draft.state !== 'saved'}
-              selectedGroup={group}
-              onSelectGroup={setSelectedGroup}
-              onChange={changeProposal}
-              onFinal={(final) => proposal && setFinal(proposal.id, final)}
-              onRedistribute={(index, changes) => void attempt(() => redistribute(index, changes))}
-              onAddGroup={addGroup}
-              onAddLouver={addLouver}
-              onAddSupplyFan={addSupplyFan}
-              onCompensate={compensate}
-              onRemove={() => void remove()}
-              onOpenPlan={() => setView('plan')}
-            />
-          ) : (
-            <EmptyState icon={FanIcon} title={t('noProposalTitle')} description={t('noProposalText')}>
-              <Button onClick={() => setTab('recommendation')}>{t('seeRecommendation')}</Button>
-              <Button variant="outline" disabled={!model} data-testid="proposal-start-manual" onClick={addGroup}>
-                {t('startManual')}
-              </Button>
-              <Button variant="outline" disabled={!model} data-testid="proposal-start-paint" onClick={startPaint}>
-                {t('startPaint')}
-              </Button>
-              <Button variant="outline" disabled={!model} data-testid="proposal-start-supply" onClick={startSupply}>
-                {t('startSupply')}
-              </Button>
-            </EmptyState>
+          {pair && (
+            <Notice className="mb-3" title={t('phaseFirst', { share: Math.round((pair.first.phase?.share ?? 0) * 100), of: pair.complete.id })}>
+              <p>{t('phaseNotice', { of: pair.complete.id, share: Math.round((pair.first.phase?.share ?? 0) * 100), focus: t(pair.first.phase?.focus === 'heat_sources' ? 'phaseNoticeHeat' : pair.first.phase?.focus === 'half' ? 'phaseNoticeHalf' : 'phaseNoticeSpread') })}</p>
+              {phases && phases.strayUnits > 0 && <p className="mt-1.5 font-medium text-foreground">{t.n('phaseStray', phases.strayUnits, { of: pair.complete.id })}</p>}
+              <div className="flex flex-wrap gap-2">
+                {joinButton}
+                <Tip label={t('phaseRedoHint', { of: pair.complete.id })}>
+                  <Button size="sm" variant="outline" className="mt-2" onClick={() => void redoPhase()} data-testid="phase-redo">
+                    <RefreshCwIcon data-icon="inline-start" />
+                    {t('phaseRedo', { of: pair.complete.id })}
+                  </Button>
+                </Tip>
+              </div>
+            </Notice>
           )}
+          {editorFor(editing, 'first')}
         </InspectorBody>
       </TabsContent>
+      {pair && (
+        <TabsContent value="second" className="flex min-h-0 flex-col">
+          <InspectorBody>
+            <Notice className="mb-3" title={t('phaseSecondTitle', { of: pair.complete.id })}>
+              <p>{t('phaseSecondNotice', { of: pair.complete.id, first: pair.first.id })}</p>
+            </Notice>
+            {editorFor(editing, 'second')}
+          </InspectorBody>
+        </TabsContent>
+      )}
     </Tabs>
   )
 
   return (
     <div className="h-full" data-testid="proposal-step">
       <StepSplit viewport={viewport} inspector={inspector} inspectorLabel={t('inspectorLabel')} />
+      {model && <PhaseDialog key={splitting?.id ?? 'closed'} proposal={splitting} title={splitting ? titleOf(splitting) : ''} model={model} onClose={() => setSplitting(null)} onCreate={createPhase} />}
     </div>
   )
 }

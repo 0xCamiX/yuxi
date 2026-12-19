@@ -131,22 +131,26 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
 
     // Wall openings and supply fans: the cells next to the wall inside the
     // opening, or inside the square the fan's ring takes.
-    let mut fans: Vec<_> = proposal.into_iter().flat_map(|p| p.supply_fans.iter()).map(|f| f.footprint()).collect();
-    // Supply fans already installed: their row is not recorded, so a strip in the middle of their wall.
+    // Each footprint carries the share of its path's flow it lets through.
+    let mut fans: Vec<(Opening, f64)> = proposal.into_iter().flat_map(|p| p.supply_fans.iter()).map(|f| (f.footprint(), 1.0)).collect();
+    // Supply fans already installed: each unit where it is on its wall (spread
+    // along it when not recorded), sharing the flow of their one path.
     for v in model.existing_ventilation.iter().filter(|v| v.kind == ExistingVentKind::SupplyFan) {
         let wall = v.wall.unwrap_or(WallId::A);
-        let length = model.wall_length(wall);
-        let z = network::existing_supply_height(model);
-        let width = (v.quantity.max(1) as f64 * 1.0).min(length * 0.8);
-        fans.push(Opening { id: v.id.clone(), wall, position_m: length / 2.0, width_m: width, height_m: 0.6, sill_height_m: (z - 0.3).max(0.0), ..SupplyFan::footprint_like() });
+        let d = v.supply_diameter_m();
+        let spots = v.supply_spots(model, network::existing_supply_height(model));
+        let share = 1.0 / spots.len().max(1) as f64;
+        for s in spots {
+            fans.push((Opening { id: v.id.clone(), wall, position_m: s.position_m, width_m: d, height_m: d, sill_height_m: (s.height_m - d / 2.0).max(0.0), ..SupplyFan::footprint_like() }, share));
+        }
     }
-    let all = model.openings.iter().chain(proposal.into_iter().flat_map(|p| p.inlet_louvers.iter())).chain(&fans);
-    for o in all {
+    let all = model.openings.iter().chain(proposal.into_iter().flat_map(|p| p.inlet_louvers.iter())).map(|o| (o, 1.0)).chain(fans.iter().map(|(o, share)| (o, *share)));
+    for (o, share) in all {
         let blows_in = |t: &&PathResult| t.kind == PathKind::Existing && t.existing_kind == Some(ExistingVentKind::SupplyFan);
         let Some(t) = result.paths.iter().find(|t| t.id == o.id && (matches!(t.kind, PathKind::Opening | PathKind::ProposedLouver | PathKind::SupplyFan) || blows_in(t))) else {
             continue;
         };
-        let (inflow, outflow) = (t.inflow_m3h / 3600.0, t.outflow_m3h / 3600.0);
+        let (inflow, outflow) = (share * t.inflow_m3h / 3600.0, share * t.outflow_m3h / 3600.0);
         if inflow + outflow < 1e-9 {
             continue;
         }

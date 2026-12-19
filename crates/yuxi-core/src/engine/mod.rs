@@ -4,6 +4,7 @@ pub mod calibration;
 pub mod flow_field;
 pub mod layout;
 pub mod network;
+pub mod phases;
 pub mod physics;
 pub mod recommend;
 pub mod roof;

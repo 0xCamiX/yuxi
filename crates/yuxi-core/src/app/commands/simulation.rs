@@ -6,9 +6,10 @@ use crate::app::registry::{MinRole, Registry};
 use crate::clock;
 use crate::domain::building::{BuildingModel, WallId};
 use crate::domain::message::{keys, AppError, AppResult};
-use crate::domain::project::{LayoutStrategy, ProjectStatus, Proposal};
+use crate::domain::project::{LayoutStrategy, PhaseFocus, ProjectStatus, Proposal};
 use crate::engine::flow_field::{self, FlowField};
 use crate::engine::network::{self, SimInput, SimResult, ENGINE_VERSION};
+use crate::engine::phases;
 use crate::engine::physics;
 use crate::engine::recommend::{self, Recommendation};
 use crate::engine::layout;
@@ -23,6 +24,8 @@ pub fn register(r: &mut Registry) {
     r.register("proposals_compare", MinRole::Advisor, proposals_compare);
     r.register("turbines_layout", MinRole::Public, turbines_layout);
     r.register("supply_fans_size", MinRole::Advisor, supply_fans_size);
+    r.register("proposal_first_phase", MinRole::Advisor, proposal_first_phase);
+    r.register("proposal_second_phase", MinRole::Advisor, proposal_second_phase);
 }
 
 /// Simulates every scenario of the project, stores the result and moves the
@@ -61,6 +64,9 @@ struct FlowFieldArgs {
     /// Target number of cells; about 40,000 solve in tenths of a second.
     #[serde(default)]
     cells: Option<usize>,
+    /// With variant proposed: this proposal instead of the open one.
+    #[serde(default)]
+    proposal: Option<Proposal>,
 }
 
 #[derive(Serialize)]
@@ -74,7 +80,8 @@ fn flow_field_cmd(ctx: &Ctx, args: FlowFieldArgs) -> AppResult<FlowFieldResult> 
     let project = repos.projects.get(&args.project_id)?;
     let (_, model) = repos.models.current(&args.project_id)?.ok_or_else(|| AppError::validation(keys::ERROR_MODEL_MISSING))?;
     let scenario = project.scenarios.iter().find(|s| s.id == args.scenario_id).ok_or_else(|| AppError::not_found(keys::ERROR_NOT_FOUND_SCENARIO))?;
-    let proposal = service::active_proposal(&project).filter(|_| args.variant == Variant::Proposed);
+    // A proposal sent with the call (a stage of a proposal in two phases) is drawn instead of the open one.
+    let proposal = args.proposal.as_ref().or_else(|| service::active_proposal(&project)).filter(|_| args.variant == Variant::Proposed);
     let base = service::roof_calibration(&project, &model).map(|c| c.absorptance);
     let measures = match proposal {
         Some(p) => service::measures(&repos.catalog.catalog()?, &model, base, p)?,
@@ -119,12 +126,59 @@ struct LayoutArgs {
     throat_cm: f64,
     #[serde(default)]
     strategy: Option<LayoutStrategy>,
+    /// Turbines already on the roof (phase 1): the new ones keep their spacing from them.
+    #[serde(default)]
+    avoid: Vec<[f64; 2]>,
 }
 
 /// Plan positions for `quantity` turbines under a layout strategy. Stateless:
 /// the proposal editor calls it while the advisor changes quantities.
 fn turbines_layout(_ctx: &Ctx, args: LayoutArgs) -> AppResult<Vec<[f64; 2]>> {
-    Ok(layout::place(&args.model, args.quantity.min(300), args.throat_cm, args.strategy.unwrap_or_default()))
+    Ok(layout::place_around(&args.model, args.quantity.min(300), args.throat_cm, args.strategy.unwrap_or_default(), &args.avoid))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PhaseArgs {
+    project_id: String,
+    /// The complete proposal, as it stands in the editor.
+    proposal: Proposal,
+    /// Share of its equipment the first phase installs (0 to 1).
+    share: f64,
+    #[serde(default)]
+    focus: PhaseFocus,
+}
+
+/// The first phase of a proposal: part of its equipment, in the same places,
+/// chosen over the heat sources or spread over the building. The editor adds
+/// it to the project as a new proposal; the complete one is the second phase.
+fn proposal_first_phase(ctx: &Ctx, args: PhaseArgs) -> AppResult<Proposal> {
+    let (_, model) = ctx.repos().models.current(&args.project_id)?.ok_or_else(|| AppError::validation(keys::ERROR_MODEL_MISSING))?;
+    Ok(phases::first_phase(&model, &args.proposal, args.share, args.focus))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SecondPhaseArgs {
+    first: Proposal,
+    complete: Proposal,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SecondPhase {
+    /// What the complete proposal adds to phase 1.
+    proposal: Proposal,
+    /// Both phases installed: the complete proposal plus the units of phase 1 it lacks.
+    complete: Proposal,
+    /// Units of phase 1 that the complete proposal does not have in the same place.
+    stray_units: usize,
+}
+
+/// Phase 2 of a proposal in two phases, as both stand in the editor.
+fn proposal_second_phase(_ctx: &Ctx, args: SecondPhaseArgs) -> AppResult<SecondPhase> {
+    let complete = phases::complete_stage(&args.first, &args.complete);
+    Ok(SecondPhase { proposal: phases::second_phase(&args.first, &complete), stray_units: phases::stray_units(&args.first, &args.complete), complete })
 }
 
 #[derive(Deserialize)]

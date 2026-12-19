@@ -44,6 +44,8 @@ export function makeLabel(text: string, color: string, height: number): THREE.Sp
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true }))
   sprite.scale.set((height * width) / 64, height, 1)
   sprite.renderOrder = 10
+  // Marked so a host can make every label smaller or larger at once.
+  sprite.userData.label = true
   return sprite
 }
 

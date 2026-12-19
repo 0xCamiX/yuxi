@@ -20,6 +20,8 @@ export interface Stage {
   particles: Particles | null
   /** Turbine heads; each follows the speed of its `userData.spin.key`. */
   rotors: THREE.Object3D[]
+  /** Called on every frame while not paused: the warm air over the heat sources. Refilled with the building. */
+  animators: ((dt: number) => void)[]
   /**
    * Speed each kind of turbine should turn at, in rad/s by spin key. The heads
    * do not jump to it: they pick up speed and coast down like a real rotor.
@@ -226,6 +228,7 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
     if (!stage.paused) {
       stage.particles?.advance(dt)
       turnRotors(dt)
+      for (const step of stage.animators) step(dt)
     }
     renderer.render(scene, camera)
   }
@@ -235,6 +238,7 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
     flow,
     particles: null,
     rotors: [],
+    animators: [],
     spinTargets: new Map(),
     selectables: [],
     onDrag: null,

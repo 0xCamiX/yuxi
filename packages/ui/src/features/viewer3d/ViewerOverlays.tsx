@@ -1,6 +1,6 @@
 // Controls and legends drawn over the 3D view. Hidden in `bare` mode.
 
-import { HouseIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PersonStandingIcon, PlayIcon, RulerIcon, ScanIcon, SliceIcon, type LucideIcon } from 'lucide-react'
+import { FlameIcon, HouseIcon, Maximize2Icon, Minimize2Icon, PauseIcon, PersonStandingIcon, PlayIcon, RulerIcon, ScanIcon, SliceIcon, type LucideIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@yuxi/ui/components/ui/popover'
 import { Slider } from '@yuxi/ui/components/ui/slider'
@@ -10,8 +10,10 @@ import { useMessage, useT } from '@yuxi/ui/i18n'
 import type { FlowField } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { PERSON_HEIGHT_M, type ColorBy } from './contract'
+import type { HeatLabels } from './scene/building'
 import { PALETTE_GRADIENT } from './scene/colors'
 import { speedScaleMax, temperatureRange } from './scene/particles'
+import { HEAT_UNITS, useHeatUnit } from '@yuxi/ui/lib/heat'
 
 export interface ViewOptions {
   /** Opaque roof; off shows the interior through a faint shell. */
@@ -20,16 +22,20 @@ export interface ViewOptions {
   person: boolean
   /** Section cut, as a share of the width measured from wall A (0 = none). */
   cut: number
+  heatLabels: HeatLabels
+  /** Warm air rising off the heat sources. */
+  heatAir: boolean
 }
 
-export const DEFAULT_VIEW: ViewOptions = { roof: false, dimensions: true, person: true, cut: 0 }
+export const DEFAULT_VIEW: ViewOptions = { roof: false, dimensions: true, person: true, cut: 0, heatLabels: 'small', heatAir: true }
+export const HEAT_LABELS: HeatLabels[] = ['large', 'small', 'hidden']
 export const MAX_CUT = 0.95
 
 function ToggleButton({ icon, label, keys, pressed, onToggle, testId }: { icon: LucideIcon; label: string; keys: string; pressed: boolean; onToggle: () => void; testId: string }) {
   return <IconButton icon={icon} label={label} keys={keys} side="bottom" variant={pressed ? 'secondary' : 'ghost'} aria-pressed={pressed} onClick={onToggle} data-testid={testId} />
 }
 
-export function ViewerControls({ view, onChange, onFit, particles, paused, onTogglePause, expansion }: {
+export function ViewerControls({ view, onChange, onFit, particles, paused, onTogglePause, expansion, heat }: {
   view: ViewOptions
   onChange: (patch: Partial<ViewOptions>) => void
   onFit: () => void
@@ -39,7 +45,11 @@ export function ViewerControls({ view, onChange, onFit, particles, paused, onTog
   onTogglePause: () => void
   /** The host can show the view on the whole screen: offers it. */
   expansion: ViewportExpansion | null
+  /** The building has heat sources on the plan: offers the size of their labels. */
+  heat: boolean
 }) {
+  const heatUnit = useHeatUnit((x) => x.unit)
+  const setHeatUnit = useHeatUnit((x) => x.setUnit)
   const t = useT('viewer')
   const f = useUnits()
   return (
@@ -67,6 +77,45 @@ export function ViewerControls({ view, onChange, onFit, particles, paused, onTog
             <p className="text-xs leading-snug text-muted-foreground">{t('cutHint')}</p>
           </PopoverContent>
         </Popover>
+        {heat && (
+          <Popover>
+            <Tip label={t('heatLabels')} keys="l" side="bottom">
+              <PopoverTrigger asChild>
+                <Button variant={view.heatLabels === 'large' ? 'ghost' : 'secondary'} size="icon-sm" aria-label={t('heatLabels')} data-testid="viewer-heat-labels">
+                  <FlameIcon />
+                </Button>
+              </PopoverTrigger>
+            </Tip>
+            <PopoverContent align="start" className="w-64">
+              <span className="text-sm font-medium">{t('heatLabels')}</span>
+              <div role="group" aria-label={t('heatLabels')} className="grid grid-cols-3 gap-1">
+                {HEAT_LABELS.map((option) => (
+                  <Button key={option} size="sm" variant={view.heatLabels === option ? 'secondary' : 'ghost'} aria-pressed={view.heatLabels === option} data-testid={`viewer-heat-labels-${option}`} onClick={() => onChange({ heatLabels: option })}>
+                    {t(`heatLabels.${option}`)}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs leading-snug text-muted-foreground">{t('heatLabelsHint')}</p>
+              <span className="mt-2 text-sm font-medium">{t('heatAir')}</span>
+              <div role="group" aria-label={t('heatAir')} className="grid grid-cols-2 gap-1">
+                {[true, false].map((on) => (
+                  <Button key={String(on)} size="sm" variant={view.heatAir === on ? 'secondary' : 'ghost'} aria-pressed={view.heatAir === on} data-testid={`viewer-heat-air-${on ? 'on' : 'off'}`} onClick={() => onChange({ heatAir: on })}>
+                    {on ? t('heatAirOn') : t('heatAirOff')}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs leading-snug text-muted-foreground">{t('heatAirHint')}</p>
+              <span className="mt-2 text-sm font-medium">{t('heatUnit')}</span>
+              <div role="group" aria-label={t('heatUnit')} className="grid grid-cols-2 gap-1">
+                {HEAT_UNITS.map((unit) => (
+                  <Button key={unit} size="sm" variant={heatUnit === unit ? 'secondary' : 'ghost'} aria-pressed={heatUnit === unit} data-testid={`viewer-heat-unit-${unit}`} onClick={() => setHeatUnit(unit)}>
+                    {unit}
+                  </Button>
+                ))}
+              </div>
+            </PopoverContent>
+          </Popover>
+        )}
         {particles && <IconButton icon={paused ? PlayIcon : PauseIcon} label={paused ? t('resume') : t('pause')} keys="space" side="bottom" aria-pressed={paused} onClick={onTogglePause} data-testid="viewer-pause" />}
         {expansion && (
           <IconButton

@@ -2,11 +2,12 @@
 // units are spread over the roof. Changing model, quantity or strategy asks
 // the core for new positions; dragging on the roof plan makes it manual.
 
-import { RefreshCwIcon, Trash2Icon } from 'lucide-react'
+import { AlignHorizontalSpaceAroundIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Field, FieldGrid, IconButton, Notice, NumberField, QuantityField, SelectField, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
+import { alignInRows, rowAxis } from '@yuxi/ui/lib/align'
 import type { BuildingModel, Catalog, LayoutStrategy, TurbineGroup } from '@yuxi/ui/lib/types'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { automaticBase, MAX_TURBINES, throatOf } from './proposal-utils'
@@ -88,9 +89,17 @@ export function GroupEditor({ group, index, count, model, catalog, selected, onS
         </Tip>
       </div>
       {group.strategy === 'manual' && (
-        <Button variant="link" size="sm" className="self-start px-0" onClick={onOpenPlan}>
-          {t('openPlan')}
-        </Button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Tip label={t('alignRowsHint')}>
+            <Button variant="outline" size="sm" data-testid="proposal-align-rows" disabled={group.positions.length < 2} onClick={() => onChange((g) => (g.positions = alignInRows(g.positions, rowAxis(model))))}>
+              <AlignHorizontalSpaceAroundIcon />
+              {t('alignRows')}
+            </Button>
+          </Tip>
+          <Button variant="link" size="sm" className="px-0" onClick={onOpenPlan}>
+            {t('openPlan')}
+          </Button>
+        </div>
       )}
       {noPlacedHeat && (
         <Notice

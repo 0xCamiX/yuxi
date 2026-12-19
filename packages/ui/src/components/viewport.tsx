@@ -40,7 +40,7 @@ export const ViewportHostProvider = HostContext.Provider
 export const useViewportExpansion = () => useContext(HostContext)?.expansion ?? null
 
 /** Without a host the keys are heard on the window, where a plain key yields to a field being typed in and to an open dialog, menu or list. */
-function listenOnWindow(keys: ViewportKey[]): () => void {
+export function listenOnWindow(keys: ViewportKey[]): () => void {
   if (keys.length === 0) return () => {}
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing) return

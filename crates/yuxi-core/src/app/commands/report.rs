@@ -54,6 +54,22 @@ pub(crate) fn gather(ctx: &Ctx, id: &str) -> AppResult<ReportData> {
 struct SaveArgs {
     project_id: String,
     pdf_base64: String,
+    /// False for a report made without any price: its file says so, and a
+    /// link shared without prices attaches only such a report.
+    #[serde(default = "yes")]
+    prices: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// End of the file name of a report made without prices.
+pub(crate) const NO_PRICES_SUFFIX: &str = "-no-prices.pdf";
+
+/// Whether the report saved as `file` shows prices.
+pub(crate) fn has_prices(file: &str) -> bool {
+    !file.ends_with(NO_PRICES_SUFFIX)
 }
 
 #[derive(Serialize)]
@@ -71,7 +87,7 @@ fn report_save(ctx: &Ctx, args: SaveArgs) -> AppResult<Saved> {
     let mut project = repos.projects.get(&args.project_id)?;
     let dir = repos.projects.project_dir(&args.project_id).join(REPORTS_DIR);
     std::fs::create_dir_all(&dir)?;
-    let file = format!("report-{}.pdf", clock::file_stamp());
+    let file = if args.prices { format!("report-{}.pdf", clock::file_stamp()) } else { format!("report-{}{NO_PRICES_SUFFIX}", clock::file_stamp()) };
     let path = dir.join(&file);
     std::fs::write(&path, bytes)?;
     repos.projects.add_report(&args.project_id, &file, &ctx.user()?.name, ENGINE_VERSION)?;

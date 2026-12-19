@@ -81,6 +81,8 @@ export interface Viewer3DProps {
    * the building. Read once, when the view is mounted.
    */
   scrollsWithPage?: boolean
+  /** Size of every text label in the view, relative to the usual one (1). */
+  labelScale?: number
   className?: string
 }
 

@@ -6,9 +6,10 @@ use crate::domain::catalog::{absorptance, ach_range, AchRange, Catalog, FanModel
 use crate::domain::climate::ClimateSource;
 use crate::domain::message::{keys, AppError, AppResult, Message};
 use crate::domain::photo::PhotoRecord;
-use crate::domain::project::{Project, Proposal, ProposalStatus, RoofCoatingUse};
+use crate::domain::project::{PhaseFocus, Project, Proposal, ProposalStatus, RoofCoatingUse};
 use crate::domain::settings::Branding;
 use crate::engine::network::{self, InstalledTurbine, SimInput, SimResult, Site, ENGINE_VERSION};
+use crate::engine::phases;
 use crate::engine::recommend::{self, InletCheck, ScenarioSummary};
 use crate::engine::roof::{self, RoofCalibration};
 use serde::{Deserialize, Serialize};
@@ -50,9 +51,17 @@ pub fn installed(catalog: &Catalog, proposal: &Proposal) -> AppResult<Vec<Instal
         .collect()
 }
 
-/// The proposal open in the editor, if it changes anything in the building.
+/// The proposal the simulation, the report and a shared link present: the one
+/// open in the editor, if it changes anything in the building. With phase 1 of
+/// a proposal in two phases open, it is the complete proposal: the report
+/// always shows the whole project, and each phase in its own section.
 pub fn active_proposal(project: &Project) -> Option<&Proposal> {
-    project.proposal().filter(|p| p.has_measures())
+    let open = project.proposal()?;
+    let shown = match &open.phase {
+        Some(phase) => project.proposals.iter().find(|p| p.id == phase.of).unwrap_or(open),
+        None => open,
+    };
+    shown.has_measures().then_some(shown)
 }
 
 /// What a proposal changes in the building, ready for the engine.
@@ -363,6 +372,107 @@ pub struct ReportProposal {
     pub cost: Option<f64>,
 }
 
+/// One stage of a proposal installed in two phases.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportPhase {
+    /// Proposal it is; empty for phase 2, which is what the complete one adds.
+    pub id: String,
+    pub turbines: u32,
+    pub supply_fans: u32,
+    pub louvers: u32,
+    pub coating_area_m2: f64,
+    /// At catalog prices; `None` while a price is missing.
+    pub cost: Option<f64>,
+    /// The building once this stage is installed, in the design scenario.
+    /// Phase 2 leaves it as the complete proposal does, so it has none of its own.
+    pub design: Option<ScenarioSummary>,
+    pub roof_surface_temp_c: Option<f64>,
+    /// Plan position of each turbine of the stage.
+    pub positions: Vec<[f64; 2]>,
+    /// The building with this stage installed, scenario by scenario; empty for phase 2.
+    pub scenarios: Vec<StageScenario>,
+    /// What the stage installs, line by line at catalog prices.
+    pub items: Vec<StageItem>,
+}
+
+/// One scenario with a stage installed.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StageScenario {
+    pub scenario_id: String,
+    pub ach: f64,
+    pub fresh_air_m3h: f64,
+    pub indoor_temp_c: f64,
+    pub roof_above_c: f64,
+    pub roof_below_c: f64,
+    pub meets_target: bool,
+}
+
+/// What a stage installs, by kind.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StageItemKind {
+    Turbine,
+    Base,
+    SupplyFan,
+    Louver,
+    Coating,
+}
+
+/// A line of what a stage installs. `quantity` is in m2 for the coating.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StageItem {
+    pub kind: StageItemKind,
+    /// Catalog name; empty when the catalog no longer has it or it has none (a louver).
+    pub name: String,
+    pub quantity: f64,
+    pub unit_price: Option<f64>,
+}
+
+/// The lines of what `p` installs: turbines and their bases by model, supply fans, louvers and paint.
+fn stage_items(model: &BuildingModel, catalog: &Catalog, p: &Proposal) -> Vec<StageItem> {
+    let mut items: Vec<StageItem> = vec![];
+    let mut add = |kind: StageItemKind, name: String, quantity: f64, unit_price: Option<f64>| match items.iter_mut().find(|i| i.kind == kind && i.name == name && i.unit_price == unit_price) {
+        Some(i) => i.quantity += quantity,
+        None => items.push(StageItem { kind, name, quantity, unit_price }),
+    };
+    for g in p.groups.iter().filter(|g| g.quantity > 0) {
+        let turbine = catalog.turbine(&g.model_id);
+        add(StageItemKind::Turbine, turbine.map_or_else(|| g.model_id.clone(), |t| t.name.clone()), g.quantity as f64, turbine.and_then(|t| t.price));
+        let base = g.base_id.as_ref().and_then(|b| catalog.bases.iter().find(|x| &x.id == b)).or_else(|| turbine.and_then(|t| catalog.base_for(model.roof.material, t.throat_cm)));
+        if let Some(base) = base {
+            add(StageItemKind::Base, base.name.clone(), g.quantity as f64, base.price);
+        }
+    }
+    for fan in &p.supply_fans {
+        let named = fan.model_id.as_ref().and_then(|id| catalog.fan(id));
+        add(StageItemKind::SupplyFan, named.map(|f| f.name.clone()).unwrap_or_default(), 1.0, named.map_or(fan.price, |f| f.price));
+    }
+    for _ in &p.inlet_louvers {
+        add(StageItemKind::Louver, String::new(), 1.0, None);
+    }
+    if let Some(applied) = &p.roof_coating {
+        let coating = catalog.coating(&applied.coating_id);
+        add(StageItemKind::Coating, coating.map(|c| c.name.clone()).unwrap_or_default(), coating_area(model, applied), coating.and_then(|c| c.price_per_m2));
+    }
+    items
+}
+
+/// Phase 1, phase 2 (what the complete proposal adds) and the complete proposal.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportPhases {
+    pub share: f64,
+    pub focus: PhaseFocus,
+    pub first: ReportPhase,
+    pub second: ReportPhase,
+    pub complete: ReportPhase,
+    /// Units of phase 1 that are not in the complete proposal in the same place.
+    pub stray_units: usize,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct ReportVersions {
     pub app: String,
@@ -384,6 +494,8 @@ pub struct ReportData {
     pub simulation: Simulation,
     pub design_scenario_id: Option<String>,
     pub proposal: Option<ReportProposal>,
+    /// Set when the proposal is installed in two phases.
+    pub phases: Option<ReportPhases>,
     pub warnings: Vec<Message>,
     pub versions: ReportVersions,
     pub generated_at: String,
@@ -447,6 +559,50 @@ fn warnings(project: &Project, model: &BuildingModel, catalog: &Catalog) -> Vec<
         w.push(message);
     }
     w
+}
+
+/// The stages of a proposal in two phases, each one with what it installs, what it costs and how the building ends up.
+fn report_phases(project: &Project, model: &BuildingModel, catalog: &Catalog, first: &Proposal, complete: &Proposal) -> ReportPhases {
+    let design = recommend::design_scenario(&project.scenarios).map(|s| s.id.clone());
+    let base = roof_calibration(project, model).map(|c| c.absorptance);
+    let target = project.parameters.target_ach;
+    type Simulated = (Option<ScenarioSummary>, Option<f64>, Vec<StageScenario>);
+    let simulated = |p: &Proposal| -> Simulated {
+        let Ok(m) = measures(catalog, model, base, p) else { return (None, None, vec![]) };
+        let results = run_all(project, model, &m);
+        let found = results.iter().zip(&project.scenarios).find(|(r, _)| Some(&r.scenario_id) == design.as_ref());
+        let scenarios = results
+            .iter()
+            .map(|r| StageScenario { scenario_id: r.scenario_id.clone(), ach: r.ach, fresh_air_m3h: r.fresh_air_m3h, indoor_temp_c: r.indoor_temp_c, roof_above_c: r.roof.outer_surface_temp_c, roof_below_c: r.roof.inner_surface_temp_c, meets_target: r.ach >= target })
+            .collect();
+        (found.map(|(r, s)| recommend::summarize(r, s, target)), found.map(|(r, _)| r.roof.outer_surface_temp_c), scenarios)
+    };
+    let stage = |p: &Proposal, id: &str, result: Simulated| ReportPhase {
+        id: id.to_string(),
+        turbines: p.total_turbines(),
+        supply_fans: p.supply_fans.len() as u32,
+        louvers: p.inlet_louvers.len() as u32,
+        coating_area_m2: p.roof_coating.as_ref().map_or(0.0, |c| coating_area(model, c)),
+        cost: proposal_cost(model, catalog, p),
+        design: result.0,
+        roof_surface_temp_c: result.1,
+        positions: p.groups.iter().flat_map(|g| g.positions.iter().copied()).collect(),
+        scenarios: result.2,
+        items: stage_items(model, catalog, p),
+    };
+    // Units moved or added by hand in phase 1 stay: the complete stage has them too.
+    let stray_units = phases::stray_units(first, complete);
+    let complete = &phases::complete_stage(first, complete);
+    let second = phases::second_phase(first, complete);
+    let phase = first.phase.clone().unwrap_or(crate::domain::project::ProposalPhase { of: complete.id.clone(), share: 0.0, focus: PhaseFocus::default() });
+    ReportPhases {
+        share: phase.share,
+        focus: phase.focus,
+        first: stage(first, &first.id, simulated(first)),
+        second: stage(&second, "", (None, None, vec![])),
+        complete: stage(complete, &complete.id, simulated(complete)),
+        stray_units,
+    }
 }
 
 pub fn build_report(input: ReportInput) -> ReportData {
@@ -529,6 +685,7 @@ pub fn build_report(input: ReportInput) -> ReportData {
         ach_range: ach_range(project.use_type),
         warnings: warnings(&project, &model, catalog),
         design_scenario_id: design.map(|s| s.id),
+        phases: active_proposal(&project).and_then(|a| phases::pair(&project, a)).map(|(first, complete)| report_phases(&project, &model, catalog, first, complete)),
         proposal,
         versions: ReportVersions { app: crate::APP_VERSION.to_string(), engine: ENGINE_VERSION.to_string() },
         simulation,
@@ -763,5 +920,43 @@ mod tests {
         let v = serde_json::to_value(&c).unwrap();
         assert!(v["proposals"][0]["roofSurfaceTempC"].is_number() && v["proposals"][0]["results"][0]["ach"].is_number());
         assert_eq!(v["proposals"][2]["error"]["key"], keys::ERROR_NOT_FOUND_TURBINE_MODEL);
+    }
+
+    #[test]
+    fn the_report_presents_phase_one_phase_two_and_the_complete_proposal() {
+        let mut catalog = Catalog::initial(Locale::En);
+        catalog.turbines[0].price = Some(900_000.0);
+        catalog.bases[0].price = Some(100_000.0);
+        let model = sample_warehouse();
+        let mut p = project_with_scenarios();
+        let complete = Proposal { id: "P1".into(), ..proposal(&model, 8) };
+        let mut first = phases::first_phase(&model, &complete, 0.5, PhaseFocus::Spread);
+        first.id = "P2".into();
+        p.proposals = vec![complete, first];
+        p.active_proposal_id = Some("P1".into());
+        p.normalize_proposals();
+        let simulation = run(&p, &model, 1, &catalog, "now").unwrap();
+        let version = ModelVersion { version: 1, origin: crate::domain::building::ModelOrigin::Manual, note: String::new(), author: "ana".into(), created_at: "now".into() };
+        let input = |p: Project, simulation| ReportInput { branding: Branding::default(), currency: "COP".into(), project: p, model: model.clone(), model_version: version.clone(), model_versions: 1, photos: &[], catalog: &catalog, simulation, author: "Ana".into(), generated_at: "now".into() };
+        let r = build_report(input(p.clone(), simulation.clone()));
+        let phases = r.phases.as_ref().expect("phases");
+        assert_eq!((phases.first.id.as_str(), phases.second.id.as_str(), phases.complete.id.as_str()), ("P2", "", "P1"));
+        assert_eq!((phases.first.turbines, phases.second.turbines, phases.complete.turbines), (4, 4, 8));
+        assert_eq!((phases.first.cost, phases.second.cost, phases.complete.cost), (Some(4_000_000.0), Some(4_000_000.0), Some(8_000_000.0)));
+        assert!(phases.first.design.is_some() && phases.second.design.is_none() && phases.complete.design.is_some());
+        assert!(phases.complete.design.as_ref().unwrap().ach > phases.first.design.as_ref().unwrap().ach);
+        assert_eq!((phases.share, phases.stray_units), (0.5, 0));
+        assert_eq!((phases.first.scenarios.len(), phases.second.scenarios.len(), phases.complete.scenarios.len()), (p.scenarios.len(), 0, p.scenarios.len()));
+        let lines = |stage: &ReportPhase| stage.items.iter().map(|i| (i.kind, i.quantity, i.unit_price)).collect::<Vec<_>>();
+        assert_eq!(lines(&phases.second), vec![(StageItemKind::Turbine, 4.0, Some(900_000.0)), (StageItemKind::Base, 4.0, Some(100_000.0))]);
+        // The same stages whichever of the two is open.
+        p.active_proposal_id = Some("P2".into());
+        assert_eq!(build_report(input(p.clone(), simulation.clone())).phases.map(|x| x.first.id), Some("P2".to_string()));
+        // With phase 1 open, the report, the simulation and a shared link present the whole project.
+        assert_eq!(active_proposal(&p).map(|x| x.id.as_str()), Some("P1"));
+        // A proposal that is not split has none.
+        p.proposals.truncate(1);
+        p.active_proposal_id = Some("P1".into());
+        assert!(build_report(input(p, simulation)).phases.is_none());
     }
 }

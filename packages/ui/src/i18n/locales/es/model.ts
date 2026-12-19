@@ -228,6 +228,9 @@ const model: typeof en = {
   heatByTemperature: "Zona caliente con temperatura medida",
   heatKnownBy: "El calor se conoce por",
   heatModePower: "Su potencia",
+  heatModeBoth: "Potencia y temperatura",
+  heatBothHint: "La potencia define cuánto calor va al aire; la temperatura medida queda como lectura y se muestra junto a ella.",
+  heatUnit: "Unidad de la potencia",
   heatModeTemperature: "Su temperatura medida",
   heatSurfaceTemp: "Temperatura de la superficie",
   heatSurfaceTempHint: "Medida sobre la fuente con un termómetro infrarrojo. La simulación deduce el calor a partir de ella y del tamaño del cubo.",
@@ -261,6 +264,15 @@ const model: typeof en = {
   ventWall: "Muro",
   ventWallHint: "El muro donde está el inyector: define el viento que recibe.",
   ventWallPick: "Elija el muro",
+  ventDiameter: "Diámetro",
+  ventDiameterHint: "Del aro del ventilador. Sin él se toman 60 cm.",
+  ventSpots: "Dónde está cada uno",
+  ventSpotsHint: "Arrástrelos sobre la fachada, o escriba el centro de cada uno: a lo largo del muro desde su extremo izquierdo visto desde afuera, y su altura.",
+  ventSpotsSpread: "Aún sin ubicar: cuentan repartidos a lo largo del muro a la altura habitual.",
+  ventUnit: "Inyector {number}",
+  ventSpotPosition: "A lo largo del muro",
+  ventSpotHeight: "Altura",
+  ventSpotsNoWall: "Elija el muro para ubicar cada inyector en él.",
 }
 
 export default model

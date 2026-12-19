@@ -2,18 +2,39 @@
 // roof plan where they are dragged. While an alternative is previewed, it is
 // drawn instead of the proposal in use and cannot be edited.
 
+import { useMemo, useState } from 'react'
+import { WindIcon } from 'lucide-react'
+import { IconButton, Spinner } from '@yuxi/ui/components/fields'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Glass, ViewportOverlay } from '@yuxi/ui/components/viewport'
+import { FacadePlan } from '@yuxi/ui/features/proposal/FacadePlan'
 import { RoofPlan } from '@yuxi/ui/features/proposal/RoofPlan'
 import { Viewer3D } from '@yuxi/ui/features/viewer3d/Viewer3D'
 import { useT } from '@yuxi/ui/i18n'
-import type { Alternative, BuildingModel, Catalog, Proposal } from '@yuxi/ui/lib/types'
+import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
+import { WALLS } from '@yuxi/ui/lib/geometry'
+import type { Alternative, BuildingModel, Catalog, Proposal, Scenario, WallId, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { Segmented } from '@/features/simulation/Segmented'
+import { useStageField, type PhaseStages } from './stages'
 
-export type ProposalView = '3d' | 'plan'
+export type ProposalView = '3d' | 'plan' | 'facade'
 
-export function ProposalViewport({ model, catalog, proposal, preview, view, onView, selectedGroup, onSelectGroup, onMove, onApply, onStopPreview }: {
+const AIR_KEY = 'yuxi.proposal.air'
+
+const STAGE_TEXT = {
+  first: ['stageFirst', 'stageFirstHint'],
+  second: ['stageSecond', 'stageSecondHint'],
+  complete: ['stageComplete', 'stageCompleteHint'],
+} as const
+
+/** The wall to show first: the first one with a supply fan, else the first that is not a party wall. */
+function firstWall(model: BuildingModel, proposal: Proposal | null): WallId {
+  const withFan = (id: WallId) => (proposal?.supplyFans ?? []).some((x) => x.wall === id) || model.existingVentilation.some((v) => v.kind === 'supply_fan' && v.wall === id)
+  return WALLS.find(withFan) ?? WALLS.find((id) => !model.walls[id].partyWall) ?? 'A'
+}
+
+export function ProposalViewport({ model, catalog, proposal, preview, view, onView, selectedGroup, onSelectGroup, onMove, onMoveFan, onApply, onStopPreview, phases, projectId, scenario, canSimulate }: {
   model: BuildingModel
   catalog: Catalog | null
   /** Proposal in use (the draft being edited). */
@@ -25,26 +46,96 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   selectedGroup: number
   onSelectGroup: (group: number) => void
   onMove: (group: number, index: number, position: [number, number]) => void
+  /** Moves a supply fan of the proposal on its wall. */
+  onMoveFan: (id: string, spot: WallSpot) => void
   onApply: (alternative: Alternative) => void
   onStopPreview: () => void
+  /** Phase 1, phase 2 and complete, when the open proposal is split in two phases. */
+  phases: PhaseStages | null
+  projectId: string
+  /** Scenario whose air the 3D view animates: the design one. */
+  scenario: Scenario | null
+  /** False while the model or the scenarios keep the engine from running. */
+  canSimulate: boolean
 }) {
   const t = useT('proposal')
+  const te = useT('enums')
   const f = useUnits()
-  const shown = preview ? preview.proposal : proposal
+  const staged = !preview ? phases?.options.find((s) => s.value === phases.stage) : undefined
+  const shown = preview ? preview.proposal : staged ? staged.proposal : proposal
+  // How far apart the turbines are, noted under the plan and over the 3D view.
+  const spacingNote = useMemo(() => {
+    const spacing = spacingOf(shown?.groups.flatMap((g) => g.positions) ?? [], rowAxis(model))
+    if (spacing.closest === null) return null
+    const range = ([a, b]: [number, number]) => (Math.abs(b - a) < 0.05 ? f.length(a, 1) : `${f.length(a, 1)} – ${f.length(b, 1)}`)
+    return [
+      spacing.inRow && t('spacingInRow', { value: range(spacing.inRow) }),
+      spacing.betweenRows && t('spacingBetweenRows', { value: range(spacing.betweenRows) }),
+      t('spacingClosest', { value: f.length(spacing.closest, 2) }),
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }, [shown, model, f, t])
+  // The air the shown proposal moves, animated over the 3D view.
+  const [air, setAir] = useState(() => localStorage.getItem(AIR_KEY) !== 'off')
+  const toggleAir = () => {
+    localStorage.setItem(AIR_KEY, air ? 'off' : 'on')
+    setAir(!air)
+  }
+  const flow = useStageField(projectId, scenario?.id, shown, air && canSimulate && view === '3d')
+  const spin = flow.result ? { windMs: flow.result.assumptions.turbineWindMs, fraction: flow.result.assumptions.spinFraction } : null
+  // Only the open proposal is edited; the other stages are drawn read-only.
+  const readOnly = !!preview || (!!staged && !staged.editable)
+  const [wall, setWall] = useState<WallId>(() => firstWall(model, proposal))
+  const unplaced = model.existingVentilation.filter((v) => v.kind === 'supply_fan' && !v.wall).reduce((sum, v) => sum + v.quantity, 0)
+  const fansOn = (id: WallId) =>
+    (shown?.supplyFans ?? []).filter((x) => x.wall === id).length + model.existingVentilation.filter((v) => v.kind === 'supply_fan' && v.wall === id).reduce((sum, v) => sum + v.quantity, 0)
 
   return (
     <>
       {view === '3d' || !shown ? (
-        <Viewer3D model={model} proposal={shown} catalog={catalog} />
+        <Viewer3D model={model} proposal={shown} catalog={catalog} field={flow.field} scenario={flow.field ? scenario : null} spin={spin} />
+      ) : view === 'facade' ? (
+        <div className="flex size-full flex-col items-center justify-center gap-3 px-10 pt-16 pb-6" data-testid="proposal-facade">
+          <Glass>
+            <Segmented
+              label={t('facadeWallLabel')}
+              value={wall}
+              onChange={setWall}
+              options={WALLS.map((id) => {
+                const count = fansOn(id)
+                return { value: id, label: count > 0 ? `${id} · ${count}` : id, hint: te.dyn(`wall.${id}`), testId: `facade-wall-${id}` }
+              })}
+            />
+          </Glass>
+          <div className="relative min-h-0 w-full flex-1">
+            <FacadePlan className="absolute inset-0" model={model} wall={wall} proposed={shown.supplyFans ?? []} louvers={shown.inletLouvers} onMoveProposed={readOnly ? undefined : onMoveFan} />
+          </div>
+          <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <li className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full border border-dashed border-muted-foreground bg-muted-foreground/45" />
+              {t('legendExistingFan')}
+            </li>
+            <li className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-full bg-primary" />
+              {readOnly ? t('legendProposedFan') : t('legendProposedFanDrag')}
+            </li>
+            <li className="flex items-center gap-1.5">
+              <span className="h-2 w-3 rounded-xs bg-muted ring-1 ring-muted-foreground/70" />
+              {t('legendOpening')}
+            </li>
+          </ul>
+          {unplaced > 0 && <p className="text-xs text-warning-foreground">{t.n('facadeUnplaced', unplaced)}</p>}
+        </div>
       ) : (
         <div className="flex size-full flex-col items-center justify-center gap-3 px-10 pt-16 pb-6" data-testid="proposal-plan">
           <div className="relative min-h-0 w-full flex-1">
-            <RoofPlan className="absolute inset-0" model={model} proposal={shown} selectedGroup={preview ? null : selectedGroup} onSelectGroup={preview ? undefined : onSelectGroup} onMove={preview ? undefined : onMove} />
+            <RoofPlan className="absolute inset-0" model={model} proposal={shown} selectedGroup={readOnly ? null : selectedGroup} onSelectGroup={readOnly ? undefined : onSelectGroup} onMove={readOnly ? undefined : onMove} />
           </div>
           <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <li className="flex items-center gap-1.5">
               <span className="size-2.5 rounded-full bg-primary" />
-              {preview ? t('legendTurbine') : t('legendTurbineDrag')}
+              {readOnly ? t('legendTurbine') : t('legendTurbineDrag')}
             </li>
             <li className="flex items-center gap-1.5">
               <span className="h-1 w-3.5 rounded-full bg-foreground/75" />
@@ -56,6 +147,11 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             </li>
             <li className="tabular-nums">{t('legendSize', { length: f.length(model.envelope.lengthM, 1), width: f.length(model.envelope.widthM, 1) })}</li>
           </ul>
+          {spacingNote && (
+            <p className="text-center text-xs text-muted-foreground tabular-nums" data-testid="plan-spacing">
+              {spacingNote}
+            </p>
+          )}
         </div>
       )}
       <ViewportOverlay corner="top-right">
@@ -67,9 +163,34 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             options={[
               { value: '3d', label: t('view3d'), hint: t('view3dHint'), keys: 'v', testId: 'proposal-view-3d' },
               { value: 'plan', label: t('viewPlan'), hint: shown ? t('viewPlanHint') : t('viewPlanEmpty'), keys: 'v', disabled: !shown, testId: 'proposal-view-plan' },
+              { value: 'facade', label: t('viewFacade'), hint: shown ? t('viewFacadeHint') : t('viewPlanEmpty'), keys: 'v', disabled: !shown, testId: 'proposal-view-facade' },
             ]}
           />
         </Glass>
+        {view === '3d' && canSimulate && shown && (
+          <Glass className="gap-1 py-1 pr-2 pl-1">
+            <IconButton icon={WindIcon} label={air ? t('airHide') : t('airShow')} side="bottom" variant={air ? 'secondary' : 'ghost'} aria-pressed={air} onClick={toggleAir} data-testid="proposal-air" />
+            {air && flow.loading ? <Spinner className="size-3.5" /> : null}
+            {air && flow.result && <span className="text-muted-foreground tabular-nums">{t('airFigures', { ach: f.num(flow.result.ach, 1), indoor: f.temp(flow.result.indoorTempC) })}</span>}
+          </Glass>
+        )}
+        {view === '3d' && spacingNote && (
+          <Glass className="px-2.5 py-1">
+            <span className="text-muted-foreground tabular-nums" data-testid="viewer-spacing">
+              {spacingNote}
+            </span>
+          </Glass>
+        )}
+        {phases && !preview && (
+          <Glass>
+            <Segmented
+              label={t('stageLabel')}
+              value={phases.stage}
+              onChange={phases.setStage}
+              options={phases.options.map((s) => ({ value: s.value, label: t(STAGE_TEXT[s.value][0]), hint: t(STAGE_TEXT[s.value][1]), disabled: !s.proposal, testId: `proposal-stage-${s.value}` }))}
+            />
+          </Glass>
+        )}
         {preview && (
           <Glass className="gap-2 py-1 pr-1 pl-2.5">
             <span>{t('previewing', { count: preview.quantity, model: preview.modelName })}</span>

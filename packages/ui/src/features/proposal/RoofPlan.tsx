@@ -5,6 +5,7 @@
 import { useRef, useState } from 'react'
 import { cn } from 'cn'
 import { useT } from '@yuxi/ui/i18n'
+import { nearestDistance, snapToGuides } from '@yuxi/ui/lib/align'
 import { pointOnWall, spanAndRidge } from '@yuxi/ui/lib/geometry'
 import type { BuildingModel, Proposal } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
@@ -33,7 +34,7 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
   const radius = size * 0.014 + 0.25
   const stroke = size * 0.006
   const svg = useRef<SVGSVGElement>(null)
-  const [drag, setDrag] = useState<{ group: number; index: number; x: number; y: number } | null>(null)
+  const [drag, setDrag] = useState<{ group: number; index: number; x: number; y: number; guideX: number | null; guideY: number | null; nearest?: number | null } | null>(null)
   // SVG y grows downwards: flipped so wall A is at the bottom.
   const y = (v: number) => W - v
 
@@ -60,7 +61,11 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
       onPointerMove={(e) => {
         if (!drag) return
         const p = toPlan(e)
-        if (p) setDrag({ ...drag, x: p[0], y: p[1] })
+        if (!p) return
+        // Close to the row or the column of another turbine, it snaps to it and the guide shows.
+        const others = proposal.groups.flatMap((g, gi) => g.positions.filter((_, i) => gi !== drag.group || i !== drag.index))
+        const snapped = snapToGuides(p, others)
+        setDrag({ ...drag, x: snapped.point[0], y: snapped.point[1], guideX: snapped.guideX, guideY: snapped.guideY, nearest: nearestDistance(snapped.point, others) })
       }}
       onPointerUp={() => {
         if (!drag) return
@@ -89,6 +94,8 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
       {model.heatSources.map((h) =>
         h.xM === null || h.yM === null ? null : <rect key={h.id} x={h.xM - radius} y={y(h.yM) - radius} width={2 * radius} height={2 * radius} rx={radius * 0.2} className="fill-warning/85" />,
       )}
+      {drag?.guideY != null && <line x1={0} x2={L} y1={y(drag.guideY)} y2={y(drag.guideY)} strokeWidth={stroke * 0.7} strokeDasharray={`${size * 0.012} ${size * 0.008}`} className="pointer-events-none stroke-primary" data-testid="plan-guide" />}
+      {drag?.guideX != null && <line y1={0} y2={W} x1={drag.guideX} x2={drag.guideX} strokeWidth={stroke * 0.7} strokeDasharray={`${size * 0.012} ${size * 0.008}`} className="pointer-events-none stroke-primary" data-testid="plan-guide" />}
       {proposal.groups.flatMap((group, gi) =>
         group.positions.map(([px, py], i) => {
           const moving = drag !== null && drag.group === gi && drag.index === i
@@ -112,7 +119,7 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
                 e.preventDefault()
                 e.currentTarget.focus()
                 svg.current?.setPointerCapture(e.pointerId)
-                setDrag({ group: gi, index: i, x: px, y: py })
+                setDrag({ group: gi, index: i, x: px, y: py, guideX: null, guideY: null })
               }}
               onKeyDown={(e) => {
                 if (!onMove) return
@@ -127,6 +134,12 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
             />
           )
         }),
+      )}
+      {/* While dragging: how far it is from the nearest turbine. */}
+      {drag?.nearest != null && (
+        <text x={drag.x} y={y(drag.y) - radius * 2.2} fontSize={margin * 0.42} fontWeight={600} textAnchor="middle" strokeWidth={margin * 0.08} paintOrder="stroke" className="pointer-events-none fill-foreground stroke-background tabular-nums" data-testid="plan-distance">
+          {f.length(drag.nearest, 2)}
+        </text>
       )}
       <g fontSize={margin * 0.62} fontWeight={600} textAnchor="middle" className="pointer-events-none fill-muted-foreground">
         <text x={L / 2} y={W + margin * 0.75}>A</text>

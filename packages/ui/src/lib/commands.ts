@@ -8,7 +8,7 @@
 
 import type {
   AppInfo, BuildingModel, Catalog, CatalogChange, Estimate, FanModel, FanSpec, Finding, FlowField, JobState, LayoutStrategy, Lists, Measurement,
-  ModelCalibration, ModelVersion, Photo, Preferences, Project, ProjectBundle, ProjectSummary, Proposal, ProposalsComparison, Recommendation, ReportData,
+  ModelCalibration, ModelVersion, PhaseFocus, Photo, Preferences, Project, ProjectBundle, ProjectSummary, Proposal, ProposalsComparison, Recommendation, ReportData,
   RoofCoating, Settings, ShareLink, ShareOptions, SimResult, Simulation, SupplySizing, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
 } from './types'
 
@@ -90,16 +90,20 @@ export interface Commands {
   // --- Simulation and recommendation ---------------------------------------
   simulate: { args: { projectId: string }; result: Simulation }
   flow_field: {
-    args: { projectId: string; scenarioId: string; variant: 'current' | 'proposed'; cells?: number }
+    args: { projectId: string; scenarioId: string; variant: 'current' | 'proposed'; cells?: number; /** With variant proposed: this proposal instead of the open one. */ proposal?: Proposal }
     result: { field: FlowField; result: SimResult }
   }
   recommend: { args: { projectId: string }; result: Recommendation }
   /** Every proposal of the project simulated side by side, to choose the final one. */
   proposals_compare: { args: { projectId: string }; result: ProposalsComparison }
   /** Public. Plan positions for `quantity` turbines under a layout strategy. */
-  turbines_layout: { args: { model: BuildingModel; quantity: number; throatCm: number; strategy?: LayoutStrategy }; result: [number, number][] }
+  turbines_layout: { args: { model: BuildingModel; quantity: number; throatCm: number; strategy?: LayoutStrategy; /** Turbines of an earlier phase the new ones keep clear of. */ avoid?: [number, number][] }; result: [number, number][] }
   /** Fewest supply fans of `fan` that bring `proposal` (as it stands in the editor) to the target in the design scenario, placed on the free walls. Its own supply fans are the ones replaced. */
   supply_fans_size: { args: { projectId: string; proposal: Proposal; fan: FanSpec }; result: SupplySizing }
+  /** First phase of `proposal` (as it stands in the editor): `share` of its equipment, in the same places, over the heat sources or spread. Not saved: the editor adds it as a new proposal. */
+  proposal_first_phase: { args: { projectId: string; proposal: Proposal; share: number; focus: PhaseFocus }; result: Proposal }
+  /** Phase 2: what `complete` adds to `first`, and how many units of `first` the complete proposal lacks in the same place. */
+  proposal_second_phase: { args: { first: Proposal; complete: Proposal }; result: { proposal: Proposal; complete: Proposal; strayUnits: number } }
 
   // --- Catalog and calibration ---------------------------------------------
   /** `coatingAbsorptance`: share of the sun each coating leaves the roof absorbing, by coating id. */
@@ -126,7 +130,7 @@ export interface Commands {
   // --- Report ---------------------------------------------------------------
   /** Re-runs the simulation and gathers everything the report shows. */
   report_data: { args: { projectId: string }; result: ReportData }
-  report_save: { args: { projectId: string; pdfBase64: string }; result: { path: string; file: string } }
+  report_save: { args: { projectId: string; pdfBase64: string; /** False: the PDF shows no prices, and its file name says so. */ prices?: boolean }; result: { path: string; file: string } }
   report_path: { args: { projectId: string; file: string }; result: { path: string } }
 
   // --- Shared links ---------------------------------------------------------
