@@ -14,7 +14,7 @@ import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { call, openFile } from '@/lib/api'
 import { attempt } from '@/lib/notify'
 
-export function ReportContents({ data }: { data: ReportData | null }) {
+export function ReportContents({ data, prices = true }: { data: ReportData | null; prices?: boolean }) {
   const t = useT('report')
   const goTo = useWorkspaceNav((s) => s.goTo)
   const withProposal = !!data?.proposal
@@ -23,7 +23,7 @@ export function ReportContents({ data }: { data: ReportData | null }) {
     [true, t('contentResults')],
     [true, t('contentRoof')],
     [withProposal, t('contentComparison')],
-    [withProposal && (data?.proposal?.groups.length ?? 0) > 0, t('contentTurbines')],
+    [withProposal && (data?.proposal?.groups.length ?? 0) > 0, t(prices ? 'contentTurbines' : 'contentTurbinesNoPrices')],
     [withProposal && (data?.proposal?.inletLouvers.length ?? 0) > 0, t('contentLouvers')],
     [withProposal && (data?.proposal?.supplyFans.length ?? 0) > 0, t('contentSupplyFans')],
     [!!data?.proposal?.coating, t('contentCoating')],

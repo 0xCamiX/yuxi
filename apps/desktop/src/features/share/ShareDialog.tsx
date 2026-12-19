@@ -10,7 +10,7 @@ import { Input } from '@yuxi/ui/components/ui/input'
 import { Field, FieldGrid, IconButton, LoadingState, Notice, Pill, SelectField, Spinner, SwitchField, TextField, Tip, type Tone } from '@yuxi/ui/components/fields'
 import { LOCALE_NAMES, LOCALES, useLocale, useT } from '@yuxi/ui/i18n'
 import { formatDate, hasRole } from '@yuxi/ui/lib/format'
-import type { Locale, ReportRecord, ShareLink, ShareOptions, ShareStatus } from '@yuxi/ui/lib/types'
+import { reportHasPrices, type Locale, type ReportRecord, type ShareLink, type ShareOptions, type ShareStatus } from '@yuxi/ui/lib/types'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { confirm } from '@/components/shell'
 import { call, openShareLink } from '@/lib/api'
@@ -68,7 +68,7 @@ export function ShareDialog({ open, onOpenChange, projectId, proposal, proposals
     pin: pin === '' ? null : pin,
     includePrices,
     includeOptions: includeOptions && proposals > 1,
-    includeReport: includeReport && reports.length > 0,
+    includeReport: includeReport && !!lastReport,
     locale: pageLocale,
   })
   const copy = async (url: string, message: string, hint?: string) => {
@@ -105,7 +105,8 @@ export function ShareDialog({ open, onOpenChange, projectId, proposal, proposals
     setBusy(null)
   }
 
-  const lastReport = reports[0]
+  // The PDF attached shows prices as the page does: the last report made that way.
+  const lastReport = reports.find((r) => reportHasPrices(r) === includePrices)
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl" data-testid="share-dialog">
@@ -157,11 +158,11 @@ export function ShareDialog({ open, onOpenChange, projectId, proposal, proposals
               <SwitchField checked={includePrices} onChange={setIncludePrices} label={t('includePrices')} description={t('includePricesHint')} />
               <SwitchField checked={includeOptions && proposals > 1} onChange={setIncludeOptions} disabled={proposals < 2} label={t('includeOptions')} description={proposals > 1 ? t('includeOptionsHint') : t('includeOptionsNone')} />
               <SwitchField
-                checked={includeReport && reports.length > 0}
+                checked={includeReport && !!lastReport}
                 onChange={setIncludeReport}
-                disabled={reports.length === 0}
+                disabled={!lastReport}
                 label={t('includeReport')}
-                description={lastReport ? t('includeReportHint', { date: formatDate(lastReport.createdAt, locale, true) }) : t('includeReportNone')}
+                description={lastReport ? t(includePrices ? 'includeReportHint' : 'includeReportHintNoPrices', { date: formatDate(lastReport.createdAt, locale, true) }) : reports.length > 0 && !includePrices ? t('includeReportNoneNoPrices') : t('includeReportNone')}
               />
             </div>
 

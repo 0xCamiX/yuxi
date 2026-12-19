@@ -468,6 +468,11 @@ fn full_walkthrough_of_the_sample() {
     assert_eq!(err(&f.core, "report_path", json!({"projectId": id, "file": "other.pdf"})).key(), keys::ERROR_NOT_FOUND_REPORT);
     let e = err(&f.core, "report_save", json!({"projectId": id, "pdfBase64": "aG9sYQ=="}));
     assert_eq!((e.code, e.key()), (ErrorCode::Validation, keys::ERROR_REPORT_NOT_PDF));
+    // A report made without prices says so in its file name, which sharing goes by.
+    let bare = f.core.dispatch("report_save", json!({"projectId": id, "pdfBase64": pdf, "prices": false})).unwrap();
+    let file = bare["file"].as_str().unwrap();
+    assert!(file.ends_with("-no-prices.pdf") && !crate::app::commands::report::has_prices(file), "{file}");
+    assert!(crate::app::commands::report::has_prices(saved["file"].as_str().unwrap()));
 }
 
 #[test]

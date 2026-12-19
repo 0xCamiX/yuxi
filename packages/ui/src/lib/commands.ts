@@ -130,7 +130,7 @@ export interface Commands {
   // --- Report ---------------------------------------------------------------
   /** Re-runs the simulation and gathers everything the report shows. */
   report_data: { args: { projectId: string }; result: ReportData }
-  report_save: { args: { projectId: string; pdfBase64: string }; result: { path: string; file: string } }
+  report_save: { args: { projectId: string; pdfBase64: string; /** False: the PDF shows no prices, and its file name says so. */ prices?: boolean }; result: { path: string; file: string } }
   report_path: { args: { projectId: string; file: string }; result: { path: string } }
 
   // --- Shared links ---------------------------------------------------------

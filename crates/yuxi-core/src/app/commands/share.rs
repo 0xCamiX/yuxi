@@ -1,6 +1,6 @@
 //! Sharing a project with a link the client opens in a browser.
 
-use super::report::{gather, REPORTS_DIR};
+use super::report::{gather, has_prices, REPORTS_DIR};
 use super::{IdArgs, NoArgs, ProjectIdArgs};
 use crate::app::core::Ctx;
 use crate::app::registry::{MinRole, Registry};
@@ -130,8 +130,8 @@ fn send(ctx: &Ctx, project_id: &str, options: ShareOptions, preview: Option<Stri
         }
     }
     if options.include_report {
-        // The last PDF generated for the project; without one the link simply offers none.
-        if let Some(latest) = repos.projects.reports(project_id)?.first() {
+        // The last PDF generated for the project that shows prices as the link does; without one the link simply offers none.
+        if let Some(latest) = repos.projects.reports(project_id)?.iter().find(|r| has_prices(&r.file) == options.include_prices) {
             if let Ok(bytes) = std::fs::read(repos.projects.project_dir(project_id).join(REPORTS_DIR).join(&latest.file)) {
                 attached.push(share::file(files::REPORT, "application/pdf", bytes)?);
             }

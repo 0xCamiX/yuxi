@@ -145,7 +145,7 @@ function summary(ctx: ReportContext, images: ReportImages) {
 }
 
 /** Lays out the report and returns the PDF as base64. */
-export function generatePdf(d: ReportData, images: ReportImages, text: ReportText): string {
+export function generatePdf(d: ReportData, images: ReportImages, text: ReportText, prices = true): string {
   const sheet = new Sheet(d.branding.accentColor)
   const scenarios = d.project.scenarios
   const ctx: ReportContext = {
@@ -154,6 +154,7 @@ export function generatePdf(d: ReportData, images: ReportImages, text: ReportTex
     text,
     design: scenarios.find((s) => s.id === d.designScenarioId) ?? scenarios[0],
     units: d.proposal?.groups.reduce((sum, g) => sum + g.quantity, 0) ?? 0,
+    prices,
   }
 
   cover(ctx)

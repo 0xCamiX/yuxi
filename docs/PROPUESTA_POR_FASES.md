@@ -50,6 +50,9 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
     equipos (`complete_stage`): la vista, la simulación y el informe la usan
     así. Si no deben quedar ahí, hay que moverlos también en la completa o
     rehacer la fase.
+  - La simulación, el reporte (imágenes y cotización) y la vista compartida
+    usan la propuesta completa tal como está guardada. El botón **«Sumar la
+    fase 1 a P1»** escribe esos equipos en la completa para que todo coincida.
 - **Vista 3D, planta y fachadas:** con una propuesta dividida aparece el
   selector **Fase 1 / Fase 2 / Completa**. Solo se edita la etapa que es la
   propuesta abierta; las otras se ven en solo lectura.
@@ -66,6 +69,11 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
     cada una, su costo y las renovaciones, la temperatura interior y la de la
     cubierta en el escenario de diseño. La fase 2 deja la bodega como la
     completa.
+  - las tablas **escenario por escenario** (renovaciones, interior y cubierta
+    por encima y por debajo) de hoy, la fase 1 y la completa;
+  - **lo que instala la fase 1** y **lo que agrega la fase 2**, ítem por
+    ítem con precio y total.
+  La fila de la fase 2 muestra la bodega con las dos fases instaladas.
   La sección aparece cuando la propuesta abierta es la fase 1 o la completa.
 
 ## Límites
@@ -74,3 +82,37 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
 - Los inyectores que ya existen tienen caudal fijo. En una bodega presurizada
   por ellos, las turbinas no cambian el aire nuevo que entra: la fase 1 puede
   dar las mismas renovaciones que hoy.
+
+## Equipos que generan calor
+
+- En las vistas 3D sube aire caliente de cada equipo: una columna anaranjada
+  que se abre y se desvanece. Cuanto más calor da el equipo, más densa y alta
+  es. Si solo se conoce la temperatura de la superficie, la vista estima el
+  calor con el tamaño del equipo (solo para dibujar; el motor calcula el real).
+  El botón de la llama permite dejarla quieta.
+- En **Modelo 3D → Calor**, el calor se conoce por potencia, por temperatura
+  de la superficie o por **las dos**. La potencia se escribe en **W o kW**; la
+  unidad elegida se recuerda y también se usa en las etiquetas de la vista 3D.
+  Con las dos, el motor usa la potencia y la temperatura queda como lectura.
+
+## Reporte y enlace sin precios
+
+- En el paso Reporte, el interruptor **«Incluir precios»** decide si el PDF
+  muestra dinero. Apagado, el PDF no lleva la cotización, ni la columna de
+  costo de las etapas, ni los precios de lo que instala cada fase: solo
+  equipos y cantidades. El archivo se guarda terminado en `-no-prices.pdf`.
+- Al compartir un enlace con **«Precios y cotización»** apagado, la página no
+  muestra cifras en dinero y solo adjunta un informe hecho sin precios. Si no
+  hay uno, el diálogo pide generarlo antes en Reporte con el interruptor
+  apagado.
+
+## Reparto a mano: guía y alineación
+
+- Al arrastrar un extractor en la planta de cubierta, si pasa a menos de
+  0,6 m de la fila o la columna de otro, se pega a ella y aparece una línea
+  guía.
+- Con la distribución «A mano», el botón **«Alinear en filas»** pone los
+  extractores en filas rectas paralelas a la cumbrera. Los que estén a menos
+  de 1,5 m quedan en la misma fila, y uno que quedó solo se une a la fila más
+  cercana. A lo largo de cada fila, los vecinos quedan con la misma
+  separación; uno muy apartado conserva su lugar a lo largo de la fila.

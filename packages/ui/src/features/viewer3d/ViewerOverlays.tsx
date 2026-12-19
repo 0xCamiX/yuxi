@@ -13,6 +13,7 @@ import { PERSON_HEIGHT_M, type ColorBy } from './contract'
 import type { HeatLabels } from './scene/building'
 import { PALETTE_GRADIENT } from './scene/colors'
 import { speedScaleMax, temperatureRange } from './scene/particles'
+import { HEAT_UNITS, useHeatUnit } from '@yuxi/ui/lib/heat'
 
 export interface ViewOptions {
   /** Opaque roof; off shows the interior through a faint shell. */
@@ -22,9 +23,11 @@ export interface ViewOptions {
   /** Section cut, as a share of the width measured from wall A (0 = none). */
   cut: number
   heatLabels: HeatLabels
+  /** Warm air rising off the heat sources. */
+  heatAir: boolean
 }
 
-export const DEFAULT_VIEW: ViewOptions = { roof: false, dimensions: true, person: true, cut: 0, heatLabels: 'small' }
+export const DEFAULT_VIEW: ViewOptions = { roof: false, dimensions: true, person: true, cut: 0, heatLabels: 'small', heatAir: true }
 export const HEAT_LABELS: HeatLabels[] = ['large', 'small', 'hidden']
 export const MAX_CUT = 0.95
 
@@ -45,6 +48,8 @@ export function ViewerControls({ view, onChange, onFit, particles, paused, onTog
   /** The building has heat sources on the plan: offers the size of their labels. */
   heat: boolean
 }) {
+  const heatUnit = useHeatUnit((x) => x.unit)
+  const setHeatUnit = useHeatUnit((x) => x.setUnit)
   const t = useT('viewer')
   const f = useUnits()
   return (
@@ -91,6 +96,23 @@ export function ViewerControls({ view, onChange, onFit, particles, paused, onTog
                 ))}
               </div>
               <p className="text-xs leading-snug text-muted-foreground">{t('heatLabelsHint')}</p>
+              <span className="mt-2 text-sm font-medium">{t('heatAir')}</span>
+              <div role="group" aria-label={t('heatAir')} className="grid grid-cols-2 gap-1">
+                {[true, false].map((on) => (
+                  <Button key={String(on)} size="sm" variant={view.heatAir === on ? 'secondary' : 'ghost'} aria-pressed={view.heatAir === on} data-testid={`viewer-heat-air-${on ? 'on' : 'off'}`} onClick={() => onChange({ heatAir: on })}>
+                    {on ? t('heatAirOn') : t('heatAirOff')}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs leading-snug text-muted-foreground">{t('heatAirHint')}</p>
+              <span className="mt-2 text-sm font-medium">{t('heatUnit')}</span>
+              <div role="group" aria-label={t('heatUnit')} className="grid grid-cols-2 gap-1">
+                {HEAT_UNITS.map((unit) => (
+                  <Button key={unit} size="sm" variant={heatUnit === unit ? 'secondary' : 'ghost'} aria-pressed={heatUnit === unit} data-testid={`viewer-heat-unit-${unit}`} onClick={() => setHeatUnit(unit)}>
+                    {unit}
+                  </Button>
+                ))}
+              </div>
             </PopoverContent>
           </Popover>
         )}

@@ -16,6 +16,8 @@ export interface ReportContext {
   design: Scenario | undefined
   /** Turbines in the proposal; 0 without one. */
   units: number
+  /** False: the report shows no amount of money anywhere. */
+  prices: boolean
 }
 
 export const resultOf = (list: SimResult[] | null, id: string | undefined) => list?.find((r) => r.scenarioId === id)

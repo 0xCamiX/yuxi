@@ -92,6 +92,8 @@ const share = {
   includeOptionsNone: "This project has only one proposal.",
   includeReport: "The PDF report",
   includeReportHint: "Attaches the last report generated: {date}.",
+  includeReportHintNoPrices: "Attaches the last report made without prices: {date}.",
+  includeReportNoneNoPrices: "There is no report without prices. Make one in Report with \"Include prices\" off.",
   includeReportNone: "No report has been generated yet.",
   publish: "Publish link",
   publishing: "Simulating and publishing…",

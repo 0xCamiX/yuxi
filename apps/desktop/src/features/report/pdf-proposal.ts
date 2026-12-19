@@ -3,7 +3,7 @@
 // the quote in the organization's currency.
 
 import { spanAndRidge } from '@yuxi/ui/lib/geometry'
-import type { ReportPhase } from '@yuxi/ui/lib/types'
+import type { ReportPhase, StageItem } from '@yuxi/ui/lib/types'
 import { CONTENT_WIDTH, INK, MARGIN, MUTED, type Cell } from './pdf-kit'
 import { resultOf, wording, type ReportContext } from './pdf-sections'
 
@@ -148,36 +148,129 @@ export function phasesSection(ctx: ReportContext) {
     roofPlan(ctx, [{ positions: phases.first.positions }, { positions: phases.second.positions, hollow: true }], t('pdfPhasesPlanCaption'))
   }
   const today = resultOf(d.simulation.current, ctx.design?.id)
-  const row = (name: string, stage: ReportPhase | null, cost: string): Cell[] => {
-    const design = stage?.design
+  // Phase 2 leaves the building as the complete proposal does: its row shows the building with both phases in.
+  const row = (name: string, stage: ReportPhase | null, cost: string | null, after: ReportPhase | null = stage): Cell[] => {
+    const design = after?.design
     const results: Cell[] = design
-      ? [ach(design.ach), f.temp(design.indoorTempC), stage.roofSurfaceTempC === null ? '-' : f.temp(stage.roofSurfaceTempC)]
+      ? [ach(design.ach), f.temp(design.indoorTempC), after.roofSurfaceTempC === null ? '-' : f.temp(after.roofSurfaceTempC)]
       : [{ content: t('pdfPhaseLikeComplete'), colSpan: 3, styles: { textColor: MUTED, fontStyle: 'italic' } }]
-    return [{ content: name, styles: { fontStyle: 'bold' } }, stage ? stageContents(ctx, stage) : t('pdfPhaseNothing'), cost, ...results]
+    const head: Cell[] = [{ content: name, styles: { fontStyle: 'bold' } }, stage ? stageContents(ctx, stage) : t('pdfPhaseNothing')]
+    return [...head, ...(ctx.prices ? [cost ?? '-'] : []), ...results]
   }
   const body: Cell[][] = [
     [
       { content: t('pdfPhaseToday'), styles: { fontStyle: 'bold' } },
       t('pdfPhaseNothing'),
-      '-',
+      ...(ctx.prices ? ['-'] : []),
       today ? ach(today.ach) : '-',
       today ? f.temp(today.indoorTempC) : '-',
       today ? f.temp(today.roof.outerSurfaceTempC) : '-',
     ],
     row(t('pdfPhaseFirst'), phases.first, money(phases.first.cost)),
-    row(t('pdfPhaseSecond'), phases.second, money(phases.second.cost)),
+    row(t('pdfPhaseSecond'), phases.second, money(phases.second.cost), phases.complete),
     row(t('pdfPhaseComplete'), phases.complete, money(phases.complete.cost)),
   ]
-  sheet.table([t('pdfColStage'), t('pdfColIncludes'), t('pdfColCost'), t('pdfColAirChanges'), t('pdfColIndoor'), t('pdfColRoofTop')], body, { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } })
-  sheet.paragraph(t('pdfPhasesNote'), { size: 8.5, color: MUTED })
+  const heads = [t('pdfColStage'), t('pdfColIncludes'), ...(ctx.prices ? [t('pdfColCost')] : []), t('pdfColAirChanges'), t('pdfColIndoor'), t('pdfColRoofTop')]
+  sheet.table(heads, body, Object.fromEntries(heads.map((_, i) => [i, { halign: i < 2 ? 'left' : 'right' }])))
+  sheet.paragraph(t(ctx.prices ? 'pdfPhasesNote' : 'pdfPhasesNoteNoPrices'), { size: 8.5, color: MUTED })
   if (phases.strayUnits > 0) sheet.paragraph(wording(ctx).count('pdfPhasesStray_one', 'pdfPhasesStray_other', phases.strayUnits), { size: 8.5, color: MUTED })
+  phaseScenarios(ctx)
+  phaseItems(ctx, t('pdfPhaseItemsFirst'), phases.first.items ?? [])
+  phaseItems(ctx, t('pdfPhaseItemsSecond'), phases.second.items ?? [])
+}
+
+/** Every scenario today, with phase 1 and with both phases: air changes, inside and the roof. */
+function phaseScenarios(ctx: ReportContext) {
+  const { d, sheet } = ctx
+  const { t, f } = ctx.text
+  const phases = d.phases
+  const first = phases?.first.scenarios ?? []
+  const complete = phases?.complete.scenarios ?? []
+  if (!phases || first.length === 0 || complete.length === 0) return
+  const w = wording(ctx)
+  const scenarios = d.project.scenarios
+  const today = (id: string) => d.simulation.current.find((r) => r.scenarioId === id)
+  const of = (list: typeof first, id: string) => list.find((r) => r.scenarioId === id)
+  const name = (id: string) => {
+    const s = scenarios.find((x) => x.id === id)
+    return s ? (s.id === ctx.design?.id ? t('pdfDesignMark', { name: w.scenarioName(s) }) : w.scenarioName(s)) : id
+  }
+  const right = { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' } } as const
+  sheet.ensure(40)
+  sheet.paragraph(t('pdfPhaseScenariosTitle'), { size: 9.5, bold: true })
+  sheet.table(
+    [t('pdfColScenario'), t('pdfColAchToday'), t('pdfColAchFirst'), t('pdfColAchComplete'), t('pdfColIndoorToday'), t('pdfColIndoorFirst'), t('pdfColIndoorComplete')],
+    complete.map((c) => {
+      const a = today(c.scenarioId)
+      const b = of(first, c.scenarioId)
+      return [name(c.scenarioId), f.num(a?.ach, 1), f.num(b?.ach, 1), f.num(c.ach, 1), f.temp(a?.indoorTempC), f.temp(b?.indoorTempC), f.temp(c.indoorTempC)]
+    }),
+    right,
+  )
+  sheet.paragraph(t('pdfPhaseRoofTitle'), { size: 9.5, bold: true })
+  sheet.table(
+    [t('pdfColScenario'), t('pdfColRoofAboveToday'), t('pdfColRoofAboveFirst'), t('pdfColRoofAboveComplete'), t('pdfColRoofBelowToday'), t('pdfColRoofBelowFirst'), t('pdfColRoofBelowComplete')],
+    complete.map((c) => {
+      const a = today(c.scenarioId)
+      const b = of(first, c.scenarioId)
+      return [name(c.scenarioId), f.temp(a?.roof.outerSurfaceTempC), f.temp(b?.roofAboveC), f.temp(c.roofAboveC), f.temp(a?.roof.innerSurfaceTempC), f.temp(b?.roofBelowC), f.temp(c.roofBelowC)]
+    }),
+    right,
+  )
+  sheet.paragraph(t('pdfPhaseScenariosNote'), { size: 8.5, color: MUTED })
+}
+
+/** What one phase installs, line by line, and its total at catalog prices. */
+function phaseItems(ctx: ReportContext, title: string, items: StageItem[]) {
+  const { d, sheet } = ctx
+  const { t, f } = ctx.text
+  if (items.length === 0) return
+  const named = (item: StageItem) => {
+    switch (item.kind) {
+      case 'turbine':
+        return item.name
+      case 'base':
+        return item.name || t('pdfBase')
+      case 'supply_fan':
+        return item.name || t('pdfPhaseItemFan')
+      case 'louver':
+        return t('pdfPhaseItemLouver')
+      case 'coating':
+        return t('pdfQuoteCoating', { name: item.name })
+    }
+  }
+  // Without prices, only what is installed and how much.
+  if (!ctx.prices) {
+    const quantities: Cell[][] = items.map((item) => [named(item), item.kind === 'coating' ? f.area(item.quantity, 0) : f.num(item.quantity, 0)])
+    sheet.ensure(30)
+    sheet.paragraph(title, { size: 9.5, bold: true })
+    sheet.table([t('pdfColItem'), t('pdfColQuantity')], quantities, { 1: { halign: 'right' } })
+    return
+  }
+  const money = (v: number | null) => (v === null ? t('pdfToBeDefined') : f.money(v, d.currency))
+  let total: number | null = 0
+  const rows: Cell[][] = items.map((item) => {
+    const quantity = item.kind === 'coating' ? f.area(item.quantity, 0) : f.num(item.quantity, 0)
+    // Louvers are built on site: they carry no catalog price and stay out of the total.
+    if (item.kind === 'louver') return [named(item), quantity, '-', '-']
+    const subtotal = item.unitPrice === null ? null : item.unitPrice * item.quantity
+    total = total === null || subtotal === null ? null : total + subtotal
+    return [named(item), quantity, money(item.unitPrice), money(subtotal)]
+  })
+  rows.push([
+    { content: t('pdfPhaseItemsTotal', { currency: d.currency }), colSpan: 3, styles: { fontStyle: 'bold' } },
+    { content: money(total), styles: { fontStyle: 'bold', halign: 'right' } },
+  ])
+  sheet.ensure(30)
+  sheet.paragraph(title, { size: 9.5, bold: true })
+  sheet.table([t('pdfColItem'), t('pdfColQuantity'), t('pdfColUnitPrice'), t('pdfColSubtotal')], rows, { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } })
 }
 
 export function quoteSection(ctx: ReportContext) {
   const { d, sheet } = ctx
   const { t, f } = ctx.text
   const proposal = d.proposal
-  if (!proposal || !proposalHasMeasures(ctx)) return
+  if (!proposal || !proposalHasMeasures(ctx) || !ctx.prices) return
   const money = (v: number | null) => (v === null ? t('pdfToBeDefined') : f.money(v, d.currency))
 
   sheet.heading(t('pdfQuoteTitle'))

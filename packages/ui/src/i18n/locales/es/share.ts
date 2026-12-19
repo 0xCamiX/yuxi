@@ -92,6 +92,8 @@ const share: typeof en = {
   includeOptionsNone: "Este proyecto tiene una sola propuesta.",
   includeReport: "El informe en PDF",
   includeReportHint: "Adjunta el último informe generado: {date}.",
+  includeReportHintNoPrices: "Adjunta el último informe sin precios: {date}.",
+  includeReportNoneNoPrices: "No hay un informe sin precios. Genérelo en Reporte con «Incluir precios» apagado.",
   includeReportNone: "Aún no se ha generado un informe.",
   publish: "Publicar enlace",
   publishing: "Simulando y publicando…",

@@ -7,6 +7,7 @@ import { EXISTING_SUPPLY_DIAMETER_CM, existingSupplySpots, pointOnWall, roofHeig
 import type { BuildingModel, Opening, Proposal, Scenario, SupplyFan, WallId } from '@yuxi/ui/lib/types'
 import type { RoofReadings } from '../contract'
 import { COLOR, LABEL, PALETTE, ROOF_TONE, type Ink } from './colors'
+import { addHeatPlume, pulseBox, type Animator } from './heat-plume'
 import { makeLabel, outline, quad, triangles } from './primitives'
 
 /** What every scene module needs to add its part of the building. */
@@ -22,6 +23,8 @@ export interface SceneContext {
   /** AI elements below this confidence are drawn in amber. */
   confidenceThreshold: number
   ink: Ink
+  /** Collects what moves on every frame (the warm air over the heat sources); absent, nothing is animated. */
+  animators?: Animator[]
 }
 
 export interface BuildingOptions {
@@ -38,6 +41,8 @@ export interface BuildingOptions {
   movable?: boolean
   /** Heat sources' labels: full, short (id and heat; the selected one in full) or only on the selected source. */
   heatLabels?: HeatLabels
+  /** Heat each source releases, in kW by source id, for the warm air rising off it; null hides it. */
+  heatKw?: ((id: string) => number | null) | null
 }
 
 /** How the heat sources' labels show: at the size of the building, small, or only on the selected one. */
@@ -316,7 +321,7 @@ function addCeiling({ group, model, clipping, selectables, selection }: SceneCon
  * Heat sources with a known position: a red box of their own size, with their
  * name and what they release. In the editor they are dragged over the floor.
  */
-function addHeatSources({ group, model, size, selectables, selection, confidenceThreshold }: SceneContext, heatLabel: BuildingOptions['heatLabel'], movable: boolean, labels: HeatLabels) {
+function addHeatSources({ group, model, size, selectables, selection, confidenceThreshold, clipping, animators }: SceneContext, heatLabel: BuildingOptions['heatLabel'], movable: boolean, labels: HeatLabels, heatKw: BuildingOptions['heatKw']) {
   const { lengthM: planLength, widthM: planWidth } = model.envelope
   for (const source of model.heatSources) {
     if (source.xM === null || source.yM === null) continue
@@ -329,6 +334,12 @@ function addHeatSources({ group, model, size, selectables, selection, confidence
     if (movable) box.userData.movable = { x: source.xM, y: source.yM, bounds: [Math.min(l / 2, planLength / 2), Math.max(planLength - l / 2, planLength / 2), Math.min(w / 2, planWidth / 2), Math.max(planWidth - w / 2, planWidth / 2)] }
     group.add(box)
     selectables.push(box)
+    const kw = heatKw?.(source.id) ?? null
+    if (animators && kw !== null && kw > 0) {
+      // The air rises as high as the roof over the source lets it.
+      const plume = addHeatPlume(group, source, kw, roofHeight(model, source.xM, source.yM) - 0.2, clipping)
+      if (plume) animators.push(plume, pulseBox(box, Math.min(1, Math.sqrt(kw / 60))))
+    }
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(l, w, h)), new THREE.LineBasicMaterial({ color: COLOR.heatEdge }))
     edges.position.copy(centre)
     group.add(edges)
@@ -368,5 +379,5 @@ export function addBuilding(ctx: SceneContext, options: BuildingOptions) {
   addRoof(ctx, options.roofVisible, !!options.proposal?.roofCoating, options.roof)
   if (options.roof) addRoofReadings(ctx, options.roof)
   addCeiling(ctx, !!options.movable)
-  addHeatSources(ctx, options.heatLabel, !!options.movable, options.heatLabels ?? 'small')
+  addHeatSources(ctx, options.heatLabel, !!options.movable, options.heatLabels ?? 'small', options.heatKw)
 }

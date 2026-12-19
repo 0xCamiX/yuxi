@@ -21,8 +21,18 @@ import { spinRadPerS, toRpm } from './spin'
 import { useViewportTheme } from './useViewportTheme'
 import { DEFAULT_VIEW, HEAT_LABELS, ViewerControls, ViewerLegend, type ViewOptions } from './ViewerOverlays'
 import type { HeatLabels } from './scene/building'
+import { estimatedKw, useHeatUnit } from '@yuxi/ui/lib/heat'
 
 const HEAT_LABELS_KEY = 'yuxi.viewer.heatLabels'
+const HEAT_AIR_KEY = 'yuxi.viewer.heatAir'
+
+function savedHeatAir(): boolean {
+  try {
+    return localStorage.getItem(HEAT_AIR_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
 
 /** The size of the heat labels chosen last, kept on this computer. */
 function savedHeatLabels(): HeatLabels {
@@ -63,7 +73,8 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   const te = useT('enums')
   const f = useUnits()
   const theme = useViewportTheme(bare)
-  const [view, setView] = useState<ViewOptions>(() => ({ ...DEFAULT_VIEW, heatLabels: savedHeatLabels() }))
+  const [view, setView] = useState<ViewOptions>(() => ({ ...DEFAULT_VIEW, heatLabels: savedHeatLabels(), heatAir: savedHeatAir() }))
+  const heatUnit = useHeatUnit((x) => x.unit)
   const [paused, setPaused] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
   // Offered where the host can show the view on the whole screen.
@@ -117,9 +128,10 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
     if (!s) return
     disposeTree(s.building)
     s.selectables = []
+    s.animators = []
     const ctx: SceneContext = {
       group: s.building, model, size: sceneSize(model), clipping: [s.cutPlane], selectables: s.selectables,
-      selection: selection ?? null, confidenceThreshold, ink: theme.ink,
+      selection: selection ?? null, confidenceThreshold, ink: theme.ink, animators: s.animators,
     }
     const temp = (value: number | null) => (value === null ? null : f.temp(value))
     const [above, below] = [temp(roof?.aboveC ?? null), temp(roof?.belowC ?? null)]
@@ -137,9 +149,16 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       heatLabel: (id) => {
         const source = model.heatSources.find((h) => h.id === id)
         const kw = heatPowerKw?.[id] ?? source?.powerKw ?? null
-        if (kw !== null) return t('heatPower', { power: f.num(kw, 1) })
-        return source?.surfaceTempC != null ? f.temp(source.surfaceTempC) : null
+        const temp = source?.surfaceTempC != null ? f.temp(source.surfaceTempC) : null
+        const power = kw === null ? null : heatUnit === 'W' ? t('heatPowerW', { power: f.num(kw * 1000, 0) }) : t('heatPower', { power: f.num(kw, 1) })
+        return [power, temp].filter(Boolean).join(' · ') || null
       },
+      heatKw: view.heatAir
+        ? (id) => {
+            const source = model.heatSources.find((h) => h.id === id)
+            return heatPowerKw?.[id] ?? (source ? estimatedKw(source) : null)
+          }
+        : null,
       movable,
       heatLabels: view.heatLabels,
     })
@@ -155,7 +174,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       s.frame(model)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, view.heatLabels, theme.ink, f, t, te, roofKey, heatKey, movable])
+  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, view.heatLabels, view.heatAir, heatUnit, theme.ink, f, t, te, roofKey, heatKey, movable])
 
   // After the building effect, which makes the heads: each kind of turbine is told how fast the wind turns it.
   useEffect(() => {
@@ -209,6 +228,13 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       // Without storage the choice lasts while the view is open.
     }
   }, [view.heatLabels])
+  useEffect(() => {
+    try {
+      localStorage.setItem(HEAT_AIR_KEY, view.heatAir ? 'on' : 'off')
+    } catch {
+      // Without storage the choice lasts while the view is open.
+    }
+  }, [view.heatAir])
   const hasHeat = model.heatSources.some((h) => h.xM !== null && h.yM !== null)
   const cycleHeatLabels = () => setView((current) => ({ ...current, heatLabels: HEAT_LABELS[(HEAT_LABELS.indexOf(current.heatLabels) + 1) % HEAT_LABELS.length] }))
   const toggle = (key: 'roof' | 'dimensions' | 'person') => setView((current) => ({ ...current, [key]: !current[key] }))

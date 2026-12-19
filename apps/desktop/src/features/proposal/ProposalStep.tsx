@@ -5,7 +5,7 @@
 // turbines are dragged.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDownIcon, FanIcon, PlusIcon, RefreshCwIcon, SparklesIcon } from 'lucide-react'
+import { ChevronDownIcon, FanIcon, LayersIcon, PlusIcon, RefreshCwIcon, SparklesIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { EmptyState, Notice, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
@@ -214,6 +214,34 @@ export default function ProposalStep() {
     })
   // A proposal in two phases: the view shows phase 1, what phase 2 adds, or both together.
   const phases = usePhaseStages(proposals, proposal)
+  // Units of phase 1 placed where the complete proposal has none are written into it, so the
+  // simulation, the report and the shared view show both phases as the Complete stage does.
+  const joinPhases = () =>
+    attempt(async () => {
+      const open = latest.current
+      const firstId = open?.phase ? open.id : proposals.find((p) => p.phase?.of === open?.id)?.id
+      const first = draft.value.proposals.find((p) => p.id === firstId)
+      const full = first?.phase ? draft.value.proposals.find((p) => p.id === first.phase?.of) : null
+      if (!first || !full) return
+      const { complete } = await call('proposal_second_phase', { first, complete: full })
+      draft.change((d) => {
+        const target = d.proposals.find((p) => p.id === full.id)
+        if (!target) return
+        target.groups = complete.groups
+        target.inletLouvers = complete.inletLouvers
+        target.supplyFans = complete.supplyFans
+        target.roofCoating = complete.roofCoating
+      })
+      notify.success(t('phaseJoined', { of: full.id }))
+    })
+  const joinButton = phases && phases.strayUnits > 0 && (
+    <Tip label={t('phaseJoinHint')}>
+      <Button size="sm" className="mt-2" onClick={() => void joinPhases()} data-testid="phase-join">
+        <LayersIcon data-icon="inline-start" />
+        {t('phaseJoin', { of: proposal?.phase?.of ?? proposal?.id ?? '' })}
+      </Button>
+    </Tip>
+  )
   const open = (id: string) => {
     draft.change((p) => void (p.activeProposalId = id))
     setSelectedGroup(0)
@@ -460,13 +488,22 @@ export default function ProposalStep() {
           {proposal?.phase && (
             <Notice className="mb-3" title={t('phaseFirst', { share: Math.round(proposal.phase.share * 100), of: proposal.phase.of })}>
               <p>{t('phaseNotice', { of: proposal.phase.of, share: Math.round(proposal.phase.share * 100), focus: t(proposal.phase.focus === 'heat_sources' ? 'phaseNoticeHeat' : 'phaseNoticeSpread') })}</p>
-              {phases && phases.strayUnits > 0 && <p className="mt-1.5 text-warning-foreground">{t.n('phaseStray', phases.strayUnits, { of: proposal.phase.of })}</p>}
-              <Tip label={t('phaseRedoHint', { of: proposal.phase.of })}>
-                <Button size="sm" variant="outline" className="mt-2" onClick={() => void redoPhase()} data-testid="phase-redo">
-                  <RefreshCwIcon data-icon="inline-start" />
-                  {t('phaseRedo', { of: proposal.phase.of })}
-                </Button>
-              </Tip>
+              {phases && phases.strayUnits > 0 && <p className="mt-1.5 font-medium text-foreground">{t.n('phaseStray', phases.strayUnits, { of: proposal.phase.of })}</p>}
+              <div className="flex flex-wrap gap-2">
+                {joinButton}
+                <Tip label={t('phaseRedoHint', { of: proposal.phase.of })}>
+                  <Button size="sm" variant="outline" className="mt-2" onClick={() => void redoPhase()} data-testid="phase-redo">
+                    <RefreshCwIcon data-icon="inline-start" />
+                    {t('phaseRedo', { of: proposal.phase.of })}
+                  </Button>
+                </Tip>
+              </div>
+            </Notice>
+          )}
+          {proposal && !proposal.phase && phases && phases.strayUnits > 0 && (
+            <Notice tone="warning" className="mb-3" title={t('phaseCompleteTitle')}>
+              <p>{t.n('phaseCompleteStray', phases.strayUnits, { of: proposal.id })}</p>
+              {joinButton}
             </Notice>
           )}
           {proposal && model ? (

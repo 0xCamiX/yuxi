@@ -934,6 +934,8 @@ export interface ShareSnapshot {
 }
 
 export interface ReportRecord { id: number; file: string; createdAt: string; author: string; appVersion: string; engineVersion: string }
+/** Whether a saved report shows prices: the ones made without end their file name so. */
+export const reportHasPrices = (r: ReportRecord) => !r.file.endsWith('-no-prices.pdf')
 
 export interface ProjectBundle {
   project: Project
@@ -986,6 +988,28 @@ export interface ReportPhase {
   design: ScenarioSummary | null
   roofSurfaceTempC: number | null
   positions: [number, number][]
+  /** The building with this stage installed, scenario by scenario; empty for phase 2. Missing in older reports. */
+  scenarios?: StageScenario[]
+  /** What the stage installs, line by line. Missing in older reports. */
+  items?: StageItem[]
+}
+export interface StageScenario {
+  scenarioId: string
+  ach: number
+  freshAirM3h: number
+  indoorTempC: number
+  roofAboveC: number
+  roofBelowC: number
+  meetsTarget: boolean
+}
+export type StageItemKind = 'turbine' | 'base' | 'supply_fan' | 'louver' | 'coating'
+export interface StageItem {
+  kind: StageItemKind
+  /** Catalog name; empty when there is none. */
+  name: string
+  /** In m2 for the coating. */
+  quantity: number
+  unitPrice: number | null
 }
 export interface ReportPhases {
   share: number

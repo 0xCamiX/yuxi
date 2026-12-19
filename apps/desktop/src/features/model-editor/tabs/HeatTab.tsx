@@ -14,13 +14,18 @@ import { EXISTING_SUPPLY_DIAMETER_CM, existingSupplySpots, fanHeightRange, WALLS
 import type { BuildingModel, ExistingVentilation, HeatSource, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { HEAT_UNITS, kwTo, toKw, useHeatUnit } from '@yuxi/ui/lib/heat'
 import { useSession } from '@/stores/session'
 import { nextId } from '../openings'
 import { UNIT, useEnumOptions, VENT_KINDS } from '../options'
 import { ElementFindings, ITEM_CARD, SELECTED_CARD, type TabProps } from './shared'
 
-/** How the heat of a source is known: by its nameplate power, or by the temperature measured on it. */
-type HeatMode = 'power' | 'temperature'
+/**
+ * How the heat of a source is known: by its nameplate power, by the
+ * temperature measured on it, or both (the power drives the result; the
+ * temperature is kept and shown with it).
+ */
+type HeatMode = 'power' | 'temperature' | 'both'
 /** Length, width and height of the box a source starts as, in metres. */
 type BoxSize = [lengthM: number, widthM: number, heightM: number]
 const DEFAULT_BOX: BoxSize = [1, 1, 1]
@@ -33,15 +38,19 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
   const typicalLoads = useSession((s) => s.lists?.typicalLoads) ?? []
   // A source with neither value yet keeps the mode the advisor picked for it.
   const [modes, setModes] = useState<Record<string, HeatMode>>({})
-  const modeOf = (source: HeatSource): HeatMode => (source.powerKw !== null ? 'power' : source.surfaceTempC !== null ? 'temperature' : (modes[source.id] ?? 'power'))
+  const modeOf = (source: HeatSource): HeatMode =>
+    source.powerKw !== null && source.surfaceTempC !== null ? 'both' : modes[source.id] === 'both' ? 'both' : source.powerKw !== null ? 'power' : source.surfaceTempC !== null ? 'temperature' : (modes[source.id] ?? 'power')
   const modeOptions: Option<HeatMode>[] = [
     { value: 'power', label: t('heatModePower') },
     { value: 'temperature', label: t('heatModeTemperature') },
+    { value: 'both', label: t('heatModeBoth') },
   ]
+  const heatUnit = useHeatUnit((x) => x.unit)
+  const setHeatUnit = useHeatUnit((x) => x.setUnit)
   const setMode = (id: string, mode: HeatMode) => {
     setModes((current) => ({ ...current, [id]: mode }))
-    // Only one of the two is kept: the core prefers the power when both are set.
-    updateSource(id, (h) => (mode === 'power' ? (h.surfaceTempC = null) : (h.powerKw = null)), true)
+    // With one mode only that value is kept; with both, the core takes the power and the temperature stays as a reading.
+    if (mode !== 'both') updateSource(id, (h) => (mode === 'power' ? (h.surfaceTempC = null) : (h.powerKw = null)), true)
   }
 
   const updateSource = (id: string, mutate: (h: HeatSource) => void, atomic = false) =>
@@ -148,17 +157,32 @@ export function HeatTab({ model, edit, findings, selection, onSelect }: TabProps
                 <Field label={t('heatKnownBy')}>
                   <SelectField value={modeOf(source)} options={modeOptions} onChange={(mode) => setMode(source.id, mode)} />
                 </Field>
-                {modeOf(source) === 'power' ? (
-                  <Field label={t('heatToAir')}>
-                    <NumberField optional value={source.powerKw} min={0} max={5000} unit={UNIT.power} placeholder={t('missingPlaceholder')} onChange={(v) => updateSource(source.id, (h) => (h.powerKw = v))} />
+                {modeOf(source) !== 'temperature' && (
+                  <Field className={modeOf(source) === 'both' ? 'col-span-full' : undefined} label={t('heatToAir')}>
+                    <div className="flex items-center gap-1.5">
+                      <NumberField
+                        className="flex-1"
+                        optional
+                        value={source.powerKw === null ? null : kwTo(source.powerKw, heatUnit)}
+                        min={0}
+                        max={kwTo(5000, heatUnit)}
+                        decimals={heatUnit === 'W' ? 0 : 2}
+                        placeholder={t('missingPlaceholder')}
+                        onChange={(v) => updateSource(source.id, (h) => (h.powerKw = v === null ? null : toKw(v, heatUnit)))}
+                        data-testid={`heat-power-${source.id}`}
+                      />
+                      <SelectField className="w-20" value={heatUnit} options={HEAT_UNITS.map((u) => ({ value: u, label: u }))} onChange={setHeatUnit} aria-label={t('heatUnit')} data-testid={`heat-unit-${source.id}`} />
+                    </div>
                   </Field>
-                ) : (
+                )}
+                {modeOf(source) !== 'power' && (
                   <Field label={t('heatSurfaceTemp')}>
                     <QuantityField quantity="temp" optional value={source.surfaceTempC} min={-30} max={1200} decimals={1} placeholder={t('missingPlaceholder')} onChange={(v) => updateSource(source.id, (h) => (h.surfaceTempC = v))} />
                   </Field>
                 )}
               </FieldGrid>
               {modeOf(source) === 'temperature' && <p className="text-xs leading-snug text-muted-foreground">{t('heatSurfaceTempHint')}</p>}
+              {modeOf(source) === 'both' && <p className="text-xs leading-snug text-muted-foreground">{t('heatBothHint')}</p>}
               <div className="flex flex-col gap-1.5">
                 <span className="text-xs font-medium text-muted-foreground">{t('heatSize')}</span>
                 <FieldGrid columns={3}>
