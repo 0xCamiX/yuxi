@@ -37,7 +37,7 @@ const viewer = {
   heatAir: "Warm air over the sources",
   heatAirOn: "Animated",
   heatAirOff: "Still",
-  heatAirHint: "The more heat a machine gives off, the more hot air leaves it. With the simulation, it leaves as red arrows that rise and the air carries away until they mix in or leave through the turbines. Illustrative.",
+  heatAirHint: "The more heat a machine gives off, the more hot air leaves it. With the simulation, it leaves as red arrows that rise and the air carries away until they mix in. Illustrative.",
   heatUnit: "Heat in",
   heatPower: "{power} kW",
   legendRoof: "The roof takes its colour from its temperature; the arrows are the heat it sends down.",

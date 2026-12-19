@@ -3,14 +3,16 @@
 // interpolated velocity and die at the outlets, outside the air volume or of
 // old age. Their colour encodes the air temperature or its speed. Some of them
 // rise off the heat sources instead: hot, they climb on their own at first and
-// the air carries them away as they cool, out by the extractors if they reach one.
+// the air carries them away as they cool. At a wall outlet a particle is seen
+// going out; at a turbine it ends.
 
 import * as THREE from 'three'
 import type { FlowField } from '@yuxi/ui/lib/types'
 import type { ColorBy } from '../contract'
 import { PALETTE } from './colors'
 
-const COUNT = 3600
+// Few enough that each arrow reads on its own.
+const COUNT = 2200
 
 /** The top of a heat source, where hot air leaves it: centre, footprint (m) and the heat it gives off (kW). */
 export interface HeatEmitter {
@@ -23,11 +25,15 @@ export interface HeatEmitter {
 }
 
 /** Real seconds a particle takes to leave through an outlet, and how far it goes out (m). */
-const EXIT_S = 0.9
-const EXIT_M = 2.2
+const EXIT_S = 1.4
+const EXIT_M = 1.8
+
+/** How far around a heat source (m, beyond its box) the air passing by is warmed, and in how many seconds it cools down again. */
+const WARM_REACH_M = 1.5
+const COOL_S = 4
 
 /** At most this share of the particles is hot air, however much heat there is. */
-const MAX_HEAT_SHARE = 0.25
+const MAX_HEAT_SHARE = 0.15
 /** Seconds a hot particle lives: it cools into the room's air. */
 const HEAT_LIFE_S = [3, 7] as const
 
@@ -71,6 +77,8 @@ export class Particles {
   private exiting = new Float32Array(COUNT)
   private exitDir = new Float32Array(COUNT * 3)
   private exitCell = new Int32Array(COUNT)
+  /** Heat a particle picked up passing by a heat source, from 0 (none) to 1; it fades as the particle mixes. */
+  private warmth = new Float32Array(COUNT)
   private heatFlow: number[] = []
   /** Particles from this index on rise off the heat sources. */
   private firstHot = COUNT
@@ -97,20 +105,19 @@ export class Particles {
     for (const sink of field.sinks) {
       const id = this.cell(sink.x, sink.y, sink.z - field.cellSizeM * 0.5)
       this.sinkCells.add(id)
-      // An outlet on a wall lets the air out across it; one inside the plan (a turbine, a ceiling grille) lets it up.
+      // An outlet on a wall is seen letting the air out across it; at the turbines and the ceiling the air just ends.
       const near = [sink.x, bounds[0] - sink.x, sink.y, bounds[1] - sink.y]
       const wall = near.indexOf(Math.min(...near))
-      const out: [number, number, number] = near[wall] > field.cellSizeM ? [0, 0, 1] : [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0]][wall] as [number, number, number]
-      this.sinkOut.set(id, out)
+      if (near[wall] <= field.cellSizeM) this.sinkOut.set(id, ([[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0]] as const)[wall].slice() as [number, number, number])
     }
     this.heat = heat.filter((h) => h.kw > 0 && h.topM < bounds[2] - 0.3)
     let heatSum = 0
     for (const h of this.heat) this.heatFlow.push((heatSum += h.kw))
     // More heat, more hot air: a square root so a lamp still shows beside an oven.
-    if (heatSum > 0) this.firstHot = COUNT - Math.round(COUNT * Math.min(MAX_HEAT_SHARE, 0.04 + 0.02 * Math.sqrt(heatSum)))
+    if (heatSum > 0) this.firstHot = COUNT - Math.round(COUNT * Math.min(MAX_HEAT_SHARE, 0.03 + 0.012 * Math.sqrt(heatSum)))
     // Real air crosses the building in minutes: it is sped up to show in a few seconds.
     this.referenceSpeed = Math.max(field.meanSpeedMs, 1e-6)
-    this.timeScale = Math.max(...bounds) / this.referenceSpeed / 5
+    this.timeScale = Math.max(...bounds) / this.referenceSpeed / 9
 
     const trailGeometry = new THREE.BufferGeometry()
     trailGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COUNT * 6), 3))
@@ -180,9 +187,10 @@ export class Particles {
     const inside = (value: number, max: number) => Math.min(Math.max(value, 0.04), max - 0.04)
     this.lifetime[i] = HEAT_LIFE_S[0] + Math.random() * (HEAT_LIFE_S[1] - HEAT_LIFE_S[0])
     // A large oven pushes its air up faster than a small one.
-    this.lift[i] = this.referenceSpeed * (0.8 + 1.6 * Math.min(1, Math.sqrt(h.kw / 60)))
-    this.position[3 * i] = inside(h.x + (Math.random() - 0.5) * h.lengthM, lx)
-    this.position[3 * i + 1] = inside(h.y + (Math.random() - 0.5) * h.widthM, ly)
+    this.lift[i] = this.referenceSpeed * (0.5 + 0.9 * Math.min(1, Math.sqrt(h.kw / 60)))
+    // From a little beyond the box, so the warm air reads as a haze and not as a jet.
+    this.position[3 * i] = inside(h.x + (Math.random() - 0.5) * (h.lengthM + 1.5), lx)
+    this.position[3 * i + 1] = inside(h.y + (Math.random() - 0.5) * (h.widthM + 1.5), ly)
     this.position[3 * i + 2] = inside(h.topM + 0.1 + Math.random() * 0.3, lz)
   }
 
@@ -192,6 +200,7 @@ export class Particles {
     this.age[i] = 0
     this.stalled[i] = 0
     this.exiting[i] = 0
+    this.warmth[i] = 0
     if (i >= this.firstHot) return this.spawnHot(i)
     this.lifetime[i] = 5 + Math.random() * 8
     if (sources.length === 0) {
@@ -209,6 +218,19 @@ export class Particles {
     this.position[3 * i + 2] = inside(source.z + (Math.random() - 0.5) * d, lz)
   }
 
+  /** Air passing close to a heat source picks up its heat, the more the more heat it gives off; away from them it cools. */
+  private warm(i: number, x: number, y: number, z: number, seconds: number) {
+    let gain = 0
+    for (const h of this.heat) {
+      const dx = Math.max(0, Math.abs(x - h.x) - h.lengthM / 2)
+      const dy = Math.max(0, Math.abs(y - h.y) - h.widthM / 2)
+      if (dx > WARM_REACH_M || dy > WARM_REACH_M || z < h.topM - 2) continue
+      const closeness = 1 - Math.hypot(dx, dy) / (WARM_REACH_M * Math.SQRT2)
+      gain += closeness * (0.6 + 2 * Math.min(1, Math.sqrt(h.kw / 60)))
+    }
+    this.warmth[i] = Math.min(1, this.warmth[i] * Math.exp(-seconds / COOL_S) + gain * seconds)
+  }
+
   /** Colours particle `i` by the air of cell `id` and draws it with its trail against `vis`. */
   private draw(i: number, x: number, y: number, z: number, vis: number[], id: number, speed: number, isHot: boolean, trailPosition: THREE.BufferAttribute, trailColor: THREE.BufferAttribute, pointPosition: THREE.BufferAttribute, pointColor: THREE.BufferAttribute) {
     const [tMin, tMax] = this.range
@@ -219,6 +241,8 @@ export class Particles {
     color.lerpColors(PALETTE[a], PALETTE[a + 1], t - a)
     // Hot air leaves the source at the top of the scale and takes the colour of the air around it as it mixes.
     if (isHot) color.lerp(this.hot, Math.max(0, 1 - this.age[i] / this.lifetime[i]))
+    // Air that passed by a heat source carries some of its heat for a while.
+    else if (this.warmth[i] > 0.01) color.lerp(this.hot, 0.85 * this.warmth[i])
     // Trail against the drawn velocity, with a bounded length.
     const drawn = Math.hypot(vis[0], vis[1], vis[2])
     const trail = drawn > 1e-12 ? Math.min(Math.max(drawn * this.timeScale * 0.2, 0.12), 1.4) / drawn : 0
@@ -288,6 +312,7 @@ export class Particles {
       }
       speed = visual(i, x, y, z)
       this.age[i] += Math.min(realSeconds, 0.05)
+      if (!isHot) this.warm(i, x, y, z, Math.min(realSeconds, 0.05))
       const moving = Math.hypot(vis[0], vis[1], vis[2]) > 0.002 * this.referenceSpeed
       this.stalled[i] = speed < 0.002 * meanSpeedMs && !moving ? this.stalled[i] + realSeconds : 0
       const outside = x < 0 || y < 0 || z < 0 || x > lx || y > ly || z > lz
@@ -305,7 +330,7 @@ export class Particles {
         this.draw(i, x, y, z, vis, at, speed, isHot, trailPosition, trailColor, pointPosition, pointColor)
         continue
       }
-      if (outside || this.fluid[id] === 0 || this.age[i] > this.lifetime[i] || this.stalled[i] > 1.2) {
+      if (outside || this.fluid[id] === 0 || (this.sinkCells.has(id) && this.age[i] > 0.3) || this.age[i] > this.lifetime[i] || this.stalled[i] > 1.2) {
         this.spawn(i)
         ;[x, y, z] = [this.position[3 * i], this.position[3 * i + 1], this.position[3 * i + 2]]
         speed = visual(i, x, y, z)
