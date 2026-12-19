@@ -13,7 +13,7 @@ import { PERSON_HEIGHT_M, type Viewer3DHandle, type Viewer3DProps } from './cont
 import { reactsToSpace, unlessInTransientUi } from './keyboard'
 import { addDimensions, addNorth, addPerson, addWind } from './scene/annotations'
 import { addBuilding, type SceneContext } from './scene/building'
-import { Particles } from './scene/particles'
+import { Particles, type HeatEmitter } from './scene/particles'
 import { disposeTree } from './scene/primitives'
 import { createStage, sceneSize, type Stage } from './scene/stage'
 import { addTurbines, type RotorSpin } from './scene/turbine'
@@ -165,6 +165,8 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
         : null,
       movable,
       heatLabels: view.heatLabels,
+      // With the air animated, the warm air rises as particles the flow carries away.
+      heatPlume: !hasParticles,
     })
     s.rotors = addTurbines(ctx, proposal, catalog)
     if (view.person) addPerson(ctx, f.length(PERSON_HEIGHT_M, 2))
@@ -183,7 +185,7 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
       s.frame(model)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, view.heatLabels, view.heatAir, heatUnit, theme.ink, f, t, te, roofKey, heatKey, movable, labelScale])
+  }, [model, proposal, catalog, scenario, selection, confidenceThreshold, view.roof, view.dimensions, view.person, view.heatLabels, view.heatAir, heatUnit, theme.ink, f, t, te, roofKey, heatKey, movable, labelScale, hasParticles])
 
   // After the building effect, which makes the heads: each kind of turbine is told how fast the wind turns it.
   useEffect(() => {
@@ -213,14 +215,21 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
     if (!field || field.sources.length === 0) return
     const { nx, ny, nz, cellSizeM } = field
     try {
-      s.particles = new Particles(field, [Math.min(nx * cellSizeM, model.envelope.lengthM), Math.min(ny * cellSizeM, model.envelope.widthM), nz * cellSizeM], colorBy)
+      // Each heat source that gives off heat releases hot air from its top.
+      const heat: HeatEmitter[] = view.heatAir
+        ? model.heatSources.flatMap((h) => {
+            const kw = heatPowerKw?.[h.id] ?? estimatedKw(h) ?? 0
+            return h.xM === null || h.yM === null || !(kw > 0) ? [] : [{ x: h.xM, y: h.yM, topM: Math.max(h.zM, 0) + Math.max(h.heightM, 0.1), lengthM: Math.max(h.lengthM, 0.1), widthM: Math.max(h.widthM, 0.1), kw }]
+          })
+        : []
+      s.particles = new Particles(field, [Math.min(nx * cellSizeM, model.envelope.lengthM), Math.min(ny * cellSizeM, model.envelope.widthM), nz * cellSizeM], colorBy, heat)
       s.flow.add(s.particles.object)
     } catch {
       // A field that cannot be decoded is simply not animated.
       s.particles = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [field])
+  }, [field, view.heatAir, heatKey])
 
   useEffect(() => {
     const s = stage.current
