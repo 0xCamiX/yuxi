@@ -3,7 +3,7 @@
 // the quote in the organization's currency.
 
 import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
-import { spanAndRidge } from '@yuxi/ui/lib/geometry'
+import { roofPlanLines } from '@yuxi/ui/lib/geometry'
 import type { ReportPhase, StageItem } from '@yuxi/ui/lib/types'
 import { CONTENT_WIDTH, INK, MARGIN, MUTED, type Cell } from './pdf-kit'
 import { resultOf, wording, type ReportContext } from './pdf-sections'
@@ -41,14 +41,10 @@ function roofPlan(ctx: ReportContext, dots: PlanDots[] = [{ positions: (ctx.d.pr
   const [x0, y0] = [MARGIN + 6, sheet.y + 5]
   doc.setDrawColor(105, 116, 123).setLineWidth(0.4).setFillColor(255, 255, 255).rect(x0, y0, planW, planH, 'FD')
 
-  const [span] = spanAndRidge(m)
-  const ridge = m.roof.shape === 'mono_pitch' ? span : m.roof.shape === 'flat' ? null : span / 2
-  if (ridge !== null) {
-    doc.setLineDashPattern([1.2, 1], 0).setDrawColor(154, 165, 171)
-    if (m.roof.ridgeAxis === 'length') doc.line(x0, y0 + (W - ridge) * scale, x0 + planW, y0 + (W - ridge) * scale)
-    else doc.line(x0 + ridge * scale, y0, x0 + ridge * scale, y0 + planH)
-    doc.setLineDashPattern([], 0)
-  }
+  // The ridge, and the hips of a roof in three or four slopes.
+  doc.setLineDashPattern([1.2, 1], 0).setDrawColor(154, 165, 171)
+  for (const [[x1, y1], [x2, y2]] of roofPlanLines(m)) doc.line(x0 + x1 * scale, y0 + (W - y1) * scale, x0 + x2 * scale, y0 + (W - y2) * scale)
+  doc.setLineDashPattern([], 0)
   doc.setFillColor(...sheet.accent).setDrawColor(...sheet.accent).setLineWidth(0.35)
   const radius = Math.max(0.9, 0.5 * scale)
   for (const set of dots) for (const [px, py] of set.positions) doc.circle(x0 + px * scale, y0 + (W - py) * scale, radius, set.hollow ? 'S' : 'F')

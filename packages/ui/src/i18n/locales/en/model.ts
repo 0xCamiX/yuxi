@@ -43,6 +43,7 @@ const model = {
   maxHeight: "Highest point",
   roof: "Roof",
   roofShape: "Shape",
+  turnRidge: "Turn the ridge: make it run the other way",
   ridge: "Ridge",
   roofMaterial: "Material",
   tone: "Tone",

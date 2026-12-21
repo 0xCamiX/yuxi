@@ -6,7 +6,7 @@ import { useRef, useState } from 'react'
 import { cn } from 'cn'
 import { useT } from '@yuxi/ui/i18n'
 import { nearestDistance, snapToGuides } from '@yuxi/ui/lib/align'
-import { pointOnWall, spanAndRidge } from '@yuxi/ui/lib/geometry'
+import { pointOnWall, roofPlanLines } from '@yuxi/ui/lib/geometry'
 import type { BuildingModel, Proposal } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 
@@ -28,9 +28,6 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
   const { lengthM: L, widthM: W } = model.envelope
   const size = Math.max(L, W)
   const margin = size * 0.09
-  const [span] = spanAndRidge(model)
-  const alongLength = model.roof.ridgeAxis === 'length'
-  const ridge = model.roof.shape === 'gable' || model.roof.shape === 'arched' ? span / 2 : model.roof.shape === 'mono_pitch' ? span : null
   const radius = size * 0.014 + 0.25
   const stroke = size * 0.006
   const svg = useRef<SVGSVGElement>(null)
@@ -77,12 +74,10 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
       onPointerCancel={() => setDrag(null)}
     >
       <rect x={0} y={0} width={L} height={W} strokeWidth={stroke} className="fill-card stroke-muted-foreground" />
-      {ridge !== null &&
-        (alongLength ? (
-          <line x1={0} x2={L} y1={y(ridge)} y2={y(ridge)} strokeWidth={stroke * 0.8} strokeDasharray={`${L * 0.02} ${L * 0.012}`} className="stroke-muted-foreground/70" />
-        ) : (
-          <line y1={0} y2={W} x1={ridge} x2={ridge} strokeWidth={stroke * 0.8} strokeDasharray={`${W * 0.02} ${W * 0.012}`} className="stroke-muted-foreground/70" />
-        ))}
+      {/* The ridge, and the hips of a roof in three or four slopes. */}
+      {roofPlanLines(model).map(([[x1, y1], [x2, y2]], i) => (
+        <line key={`ridge-${i}`} x1={x1} y1={y(y1)} x2={x2} y2={y(y2)} strokeWidth={stroke * 0.8} strokeDasharray={`${size * 0.02} ${size * 0.012}`} className="stroke-muted-foreground/70" />
+      ))}
       {/* Air inlets on their wall (supply fans by the width of their ring) and heat sources, to judge the layout. */}
       {[...model.openings, ...proposal.inletLouvers, ...(proposal.supplyFans ?? []).map((fan) => ({ id: fan.id, wall: fan.wall, positionM: fan.positionM, widthM: fan.diameterCm / 100, openableFraction: 1 }))]
         .filter((o) => !model.walls[o.wall].partyWall && o.openableFraction > 0)

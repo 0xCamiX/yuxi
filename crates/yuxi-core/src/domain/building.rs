@@ -77,6 +77,18 @@ pub enum RoofShape {
     MonoPitch,
     Gable,
     Arched,
+    /// Three slopes ("tres aguas"): a gable roof whose far end, past the ridge
+    /// (wall B along the length, wall C along the width), slopes down too.
+    HalfHip,
+    /// Four slopes ("cuatro aguas"): both ends slope down to the eaves.
+    Hip,
+}
+
+impl RoofShape {
+    /// Hipped roofs: slopes at the ends too, all with the pitch of the sides.
+    pub fn is_hipped(self) -> bool {
+        matches!(self, RoofShape::HalfHip | RoofShape::Hip)
+    }
 }
 
 /// Direction of the ridge: parallel to the length (walls A and C) or to the width.
@@ -697,10 +709,11 @@ impl BuildingModel {
 
     /// Height of the roof above the plan point (x, y).
     pub fn roof_height_at(&self, x: f64, y: f64) -> f64 {
-        let (span, _) = self.span_and_ridge();
-        let s = match self.roof.ridge_axis {
-            RidgeAxis::Length => y,
-            RidgeAxis::Width => x,
+        let (span, ridge) = self.span_and_ridge();
+        // Across the span and along the ridge.
+        let (s, a) = match self.roof.ridge_axis {
+            RidgeAxis::Length => (y, x),
+            RidgeAxis::Width => (x, y),
         };
         let t = if span > 0.0 { (s / span).clamp(0.0, 1.0) } else { 0.5 };
         let f = match self.roof.shape {
@@ -708,8 +721,30 @@ impl BuildingModel {
             RoofShape::MonoPitch => t,
             RoofShape::Gable => 1.0 - (2.0 * t - 1.0).abs(),
             RoofShape::Arched => 1.0 - (2.0 * t - 1.0).powi(2),
+            RoofShape::HalfHip | RoofShape::Hip => {
+                // The ends slope over half the span (the pitch of the sides), or over
+                // half the ridge when it is the shorter: the roof is as high as the
+                // nearest eave lets it, up to the ridge.
+                let end = (span / 2.0).min(ridge / 2.0).max(1e-9);
+                let across = (2.0 * s.min(span - s) / span.max(1e-9)).clamp(0.0, 1.0);
+                let far_end = (ridge - a) / end;
+                let near_end = if self.roof.shape == RoofShape::Hip { a / end } else { f64::INFINITY };
+                across.min(far_end.max(0.0)).min(near_end.max(0.0)).min(1.0)
+            }
         };
         self.envelope.eave_height_m + self.rise() * f
+    }
+
+    /// Where the ridge of a hipped roof starts and ends along it (m from the
+    /// start of the ridge axis): the ends slope down over half the span.
+    pub fn ridge_extent(&self) -> (f64, f64) {
+        let (span, ridge) = self.span_and_ridge();
+        let end = (span / 2.0).min(ridge / 2.0);
+        match self.roof.shape {
+            RoofShape::Hip => (end, ridge - end),
+            RoofShape::HalfHip => (0.0, ridge - end),
+            _ => (0.0, ridge),
+        }
     }
 
     /// Highest point of the roof.
@@ -745,6 +780,23 @@ impl BuildingModel {
             RoofShape::Flat => 0.0,
             RoofShape::MonoPitch | RoofShape::Gable => 0.5,
             RoofShape::Arched => 2.0 / 3.0,
+            // Hipped ends hold less: the mean height over the plan, summed on a grid.
+            RoofShape::HalfHip | RoofShape::Hip => {
+                let rise = self.rise();
+                if rise <= 0.0 {
+                    0.0
+                } else {
+                    let (l, w, n) = (self.envelope.length_m, self.envelope.width_m, 80);
+                    let mut sum = 0.0;
+                    for i in 0..n {
+                        for j in 0..n {
+                            let (x, y) = (l * (i as f64 + 0.5) / n as f64, w * (j as f64 + 0.5) / n as f64);
+                            sum += self.roof_height_at(x, y) - self.envelope.eave_height_m;
+                        }
+                    }
+                    sum / (n * n) as f64 / rise
+                }
+            }
         };
         self.floor_area() * (self.envelope.eave_height_m + k * self.rise())
     }
@@ -766,6 +818,13 @@ impl BuildingModel {
             RoofShape::Flat => span * ridge,
             RoofShape::MonoPitch => ridge * (span * span + dh * dh).sqrt(),
             RoofShape::Gable => 2.0 * ridge * ((span / 2.0).powi(2) + dh * dh).sqrt(),
+            // Flat faces: the plan of the sides and of the ends, each stretched by its pitch.
+            RoofShape::HalfHip | RoofShape::Hip => {
+                let end = (span / 2.0).min(ridge / 2.0).max(1e-9);
+                let ends = if self.roof.shape == RoofShape::Hip { 2.0 } else { 1.0 } * span * end / 2.0;
+                let stretch = |run: f64| (1.0 + (dh / run).powi(2)).sqrt();
+                (span * ridge - ends) * stretch((span / 2.0).max(1e-9)) + ends * stretch(end)
+            }
             RoofShape::Arched => {
                 // Length of the parabola by numerical integration.
                 let n = 64;
@@ -793,6 +852,11 @@ impl BuildingModel {
             RoofShape::Flat => 0.0,
             RoofShape::MonoPitch => (dh / span).atan().to_degrees(),
             RoofShape::Gable | RoofShape::Arched => (dh / (span / 2.0)).atan().to_degrees(),
+            // The steeper of the sides and the ends.
+            RoofShape::HalfHip | RoofShape::Hip => {
+                let (_, ridge) = self.span_and_ridge();
+                (dh / (span / 2.0).min(ridge / 2.0).max(1e-9)).atan().to_degrees()
+            }
         }
     }
 
@@ -990,6 +1054,41 @@ pub(crate) mod tests {
             note: String::new(),
             pending_fields: vec![],
         }
+    }
+
+    #[test]
+    fn hipped_roofs_slope_down_at_their_ends_with_the_pitch_of_the_sides() {
+        // 30 × 20 m, ridge along the length, 6 m to the eave and 8 m to the ridge: the ends take 10 m each.
+        let mut m = sample_warehouse();
+        m.roof.ridge_axis = RidgeAxis::Length;
+        let gable = m.clone();
+        m.roof.shape = RoofShape::Hip;
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(near(m.roof_height_at(15.0, 10.0), 8.0) && near(m.roof_height_at(10.0, 10.0), 8.0));
+        assert!(near(m.roof_height_at(5.0, 10.0), 7.0) && near(m.roof_height_at(0.0, 10.0), 6.0) && near(m.roof_height_at(30.0, 10.0), 6.0));
+        // Every wall is at the eave: no gable left.
+        assert!(near(m.mean_wall_height(WallId::B), 6.0) && near(m.mean_wall_height(WallId::D), 6.0));
+        assert_eq!(m.ridge_extent(), (10.0, 20.0));
+        assert!(near(m.pitch_deg(), gable.pitch_deg()));
+        // Same pitch everywhere: the same area per square metre of plan as the gable, less volume.
+        assert!(near(m.roof_area(), gable.roof_area()));
+        assert!(m.total_volume() < gable.total_volume() && m.total_volume() > m.floor_area() * 6.0);
+        // Three slopes: only the end over wall B comes down.
+        m.roof.shape = RoofShape::HalfHip;
+        assert!(near(m.roof_height_at(0.0, 10.0), 8.0) && near(m.roof_height_at(30.0, 10.0), 6.0));
+        assert!(m.mean_wall_height(WallId::D) > 6.5 && near(m.mean_wall_height(WallId::B), 6.0));
+        assert_eq!(m.ridge_extent(), (0.0, 20.0));
+        // The turbines go between the ends of the ridge.
+        m.roof.shape = RoofShape::Hip;
+        let points = crate::engine::layout::place(&m, 8, 50.0, crate::domain::project::LayoutStrategy::Ridge);
+        assert!(points.iter().all(|p| (10.0..=20.0).contains(&p[0])), "{points:?}");
+        assert_eq!(serde_json::to_value(RoofShape::HalfHip).unwrap(), "half_hip");
+        // The ridge along the short side: a pyramid, its ends steeper than its sides.
+        m.roof.ridge_axis = RidgeAxis::Width;
+        assert!(near(m.roof_height_at(15.0, 10.0), 8.0) && (m.total_volume() - (600.0 * 6.0 + 600.0 * 2.0 / 3.0)).abs() < 1.0);
+        assert!(near(m.pitch_deg(), (2.0_f64 / 10.0).atan().to_degrees()));
+        let faces = 2.0 * 150.0 * (1.0 + (2.0_f64 / 15.0).powi(2)).sqrt() + 2.0 * 150.0 * (1.0 + (2.0_f64 / 10.0).powi(2)).sqrt();
+        assert!(near(m.roof_area(), faces));
     }
 
     /// Warehouse of the design document's example: 30 × 20 m, 6 m to the eave and 8 m to the ridge.

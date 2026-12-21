@@ -7,6 +7,7 @@ use crate::domain::ai::{ai_models, AiModel};
 use crate::domain::building::CONFIDENCE_THRESHOLD;
 use crate::domain::catalog::{ach_ranges, typical_loads, AchRange, TypicalLoad};
 use crate::domain::climate::{city_presets, CityPreset, WeatherProviderId};
+use crate::domain::places::{places, Place};
 use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::photo::{shots, ShotDef, MAX_PHOTOS};
 use crate::domain::settings::{AiMode, Locale, Preferences, User};
@@ -74,7 +75,10 @@ struct Lists {
     shots: Vec<ShotDef>,
     ach_ranges: Vec<AchRange>,
     typical_loads: Vec<TypicalLoad>,
+    /// Cities with offline climate averages.
     cities: Vec<CityPreset>,
+    /// Towns and cities of Colombia to place a project.
+    places: Vec<Place>,
     ai_models: Vec<AiModel>,
     weather_providers: Vec<WeatherProviderId>,
     max_photos: usize,
@@ -87,6 +91,7 @@ fn lists_get(_ctx: &Ctx, _args: NoArgs) -> AppResult<Lists> {
         ach_ranges: ach_ranges(),
         typical_loads: typical_loads(),
         cities: city_presets(),
+        places: places(),
         ai_models: ai_models(),
         weather_providers: WeatherProviderId::ALL.to_vec(),
         max_photos: MAX_PHOTOS,

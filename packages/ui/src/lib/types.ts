@@ -34,7 +34,8 @@ export interface AppErrorJson extends Message {
 
 export type UseType = 'residential' | 'office' | 'assembly_workshop' | 'warehouse' | 'foundry' | 'kitchen' | 'polluting_workshop' | 'welding_workshop' | 'other'
 export type WallId = 'A' | 'B' | 'C' | 'D'
-export type RoofShape = 'flat' | 'mono_pitch' | 'gable' | 'arched'
+/** half_hip: three slopes (tres aguas); hip: four slopes (cuatro aguas). */
+export type RoofShape = 'flat' | 'mono_pitch' | 'gable' | 'arched' | 'half_hip' | 'hip'
 export type RidgeAxis = 'length' | 'width'
 export type RoofMaterial = 'fiber_cement' | 'metal' | 'pvc' | 'insulated_panel' | 'polycarbonate' | 'clay_tile' | 'concrete_slab'
 export type ColorTone = 'light' | 'medium' | 'dark'
@@ -963,13 +964,17 @@ export interface AppInfo {
   currency: string
 }
 export interface AchRange { use: UseType; min: number; max: number; suggested: number }
+export interface Place { name: string; department: string; lat: number; lon: number; altitudeM: number }
 export interface Lists {
   shots: ShotDef[]
   achRanges: AchRange[]
   /** Typical heat loads. Ids are translated by the UI. */
   /** Machines to start a heat source from: their usual heat and size. */
   typicalLoads: { id: string; powerKw: number; lengthM: number; widthM: number; heightM: number }[]
+  /** Cities with offline climate averages. */
   cities: { name: string; lat: number; lon: number; altitudeM: number }[]
+  /** Towns and cities of Colombia to place a project: the centre of each. */
+  places: Place[]
   aiModels: { id: string; name: string; inputUsdPerMTok: number; outputUsdPerMTok: number }[]
   weatherProviders: WeatherProviderId[]
   maxPhotos: number

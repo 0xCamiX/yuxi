@@ -46,7 +46,7 @@ fn object(properties: Value) -> Value {
     json!({"type": "object", "additionalProperties": false, "required": required, "properties": properties})
 }
 
-const SHAPES: [&str; 4] = ["flat", "mono_pitch", "gable", "arched"];
+const SHAPES: [&str; 6] = ["flat", "mono_pitch", "gable", "arched", "half_hip", "hip"];
 const ROOF_MATERIALS: [&str; 7] = ["fiber_cement", "metal", "pvc", "insulated_panel", "polycarbonate", "clay_tile", "concrete_slab"];
 const TONES: [&str; 3] = ["light", "medium", "dark"];
 const WALL_MATERIALS: [&str; 4] = ["masonry", "concrete", "metal_sheet", "lightweight"];
