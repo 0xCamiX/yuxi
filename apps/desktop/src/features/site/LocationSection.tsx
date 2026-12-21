@@ -1,6 +1,6 @@
 // Where the building is. Exact coordinates drive the climate download and the
 // air density, so there are four ways to give them: the Google Maps link the
-// client shares (or pasted coordinates), the map, a city centre or the photos'
+// client shares (or pasted coordinates), the map, a town centre or the photos'
 // GPS; the altitude can then be looked up for that point.
 
 import { lazy, Suspense, useMemo, useState } from 'react'
@@ -12,12 +12,12 @@ import { useMessage, useT } from '@yuxi/ui/i18n'
 import { isWebLink, parseCoordinates } from '@yuxi/ui/lib/format'
 import type { LocationSource, Photo, Shelter, Terrain } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { call, openMapLink } from '@/lib/api'
 import { attempt, notify } from '@/lib/notify'
 import { useSession } from '@/stores/session'
 import { ReasonTip } from '@/features/workspace/ReasonTip'
 import type { SectionProps } from './section-props'
+import { PlacePicker } from './PlacePicker'
 
 const MapPickerDialog = lazy(() => import('./MapPickerDialog'))
 
@@ -119,8 +119,7 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
   const [mapLoaded, setMapLoaded] = useState(false)
   const [elevation, setElevation] = useState<'idle' | 'offer' | 'busy'>('idle')
   const point = location.lat !== null && location.lon !== null ? { lat: location.lat, lon: location.lon } : null
-  const cities = lists?.cities ?? []
-  const cityCentre = cities.find((c) => c.name === location.city)
+  const cityCentre = (lists?.places ?? []).find((c) => c.name === location.city)
   const gps = photos.flatMap((p) => (p.gps ? [p.gps] : []))
 
   const setPoint = (lat: number, lon: number, source: LocationSource) => {
@@ -190,36 +189,24 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
             <MapIcon />
             {t('pickOnMap')}
           </Button>
-          {cities.length > 0 && (
-            <DropdownMenu>
-              <Tip label={t('useCityHint')}>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" data-testid="site-city-centre">
-                    <BuildingIcon />
-                    {t('useCityCentre')}
-                    <ChevronDownIcon className="text-muted-foreground" />
-                  </Button>
-                </DropdownMenuTrigger>
-              </Tip>
-              <DropdownMenuContent className="w-60">
-                {cities.map((c) => (
-                  <DropdownMenuItem
-                    key={c.name}
-                    onSelect={() => {
-                      change((p) => {
-                        p.location = { ...p.location, city: c.name, lat: c.lat, lon: c.lon, altitudeM: c.altitudeM, source: 'city' }
-                      })
-                      // The preset brings its own altitude.
-                      setElevation('idle')
-                    }}
-                  >
-                    <span className="flex-1 truncate">{c.name}</span>
-                    <span className="text-xs text-muted-foreground tabular-nums">{f.length(c.altitudeM, 0)}</span>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+          <PlacePicker
+            onPick={(c) => {
+              change((p) => {
+                p.location = { ...p.location, city: c.name, lat: c.lat, lon: c.lon, altitudeM: c.altitudeM, source: 'city' }
+              })
+              // The town brings its own altitude; the map opens on it to set the exact point of the building.
+              setElevation('idle')
+              notify.success(t('placePicked', { city: c.name }))
+              setMapLoaded(true)
+              setMapOpen(true)
+            }}
+          >
+            <Button variant="outline" size="sm" data-testid="site-city-centre" title={t('useCityHint')}>
+              <BuildingIcon />
+              {t('useCityCentre')}
+              <ChevronDownIcon className="text-muted-foreground" />
+            </Button>
+          </PlacePicker>
           {gps.length > 0 && (
             <Tip label={t.n('usePhotoGpsHint', gps.length)}>
               <Button variant="outline" size="sm" data-testid="site-photo-gps" onClick={() => setPoint(median(gps.map((g) => g.lat)), median(gps.map((g) => g.lon)), 'photo_gps')}>
@@ -329,7 +316,8 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
 
       {mapLoaded && (
         <Suspense fallback={null}>
-          <MapPickerDialog open={mapOpen} onOpenChange={setMapOpen} initial={point} fallback={cityCentre ? { lat: cityCentre.lat, lon: cityCentre.lon } : null} onPick={(p) => setPoint(p.lat, p.lon, 'map')} />
+          {/* At a town centre the map opens over the town, with no pin, for the advisor to find the building. */}
+          <MapPickerDialog open={mapOpen} onOpenChange={setMapOpen} initial={location.source === 'city' ? null : point} fallback={cityCentre ? { lat: cityCentre.lat, lon: cityCentre.lon } : point} onPick={(p) => setPoint(p.lat, p.lon, 'map')} />
         </Suspense>
       )}
     </Section>

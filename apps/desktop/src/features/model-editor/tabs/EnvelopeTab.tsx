@@ -3,7 +3,7 @@
 // room, with the grilles that let the air through it.
 
 import { cn } from 'cn'
-import { CopyIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { CopyIcon, PlusIcon, RotateCwIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Field, FieldGrid, IconButton, Notice, NumberField, QuantityField, Section, SelectField, Stat, SwitchField } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
@@ -131,7 +131,19 @@ export function EnvelopeTab({ model, edit, findings, geometry, threshold, select
               <SelectField value={roof.shape} options={options('roofShape', ROOF_SHAPES)} onChange={(v) => edit((m) => (m.roof.shape = v))} />
             </Field>
             <Field label={t('ridge')}>
-              <SelectField value={roof.ridgeAxis} options={options('ridgeAxis', RIDGE_AXES)} disabled={flat} onChange={(v) => edit((m) => (m.roof.ridgeAxis = v))} />
+              <span className="flex items-center gap-1">
+                <span className="min-w-0 flex-1">
+                  <SelectField value={roof.ridgeAxis} options={options('ridgeAxis', RIDGE_AXES)} disabled={flat} onChange={(v) => edit((m) => (m.roof.ridgeAxis = v))} />
+                </span>
+                {/* One press turns the roof a quarter: the ridge runs the other way. */}
+                <IconButton
+                  icon={RotateCwIcon}
+                  label={t('turnRidge')}
+                  disabled={flat}
+                  onClick={() => edit((m) => (m.roof.ridgeAxis = m.roof.ridgeAxis === 'length' ? 'width' : 'length'), { atomic: true })}
+                  data-testid="roof-turn-ridge"
+                />
+              </span>
             </Field>
             <Field label={t('roofMaterial')}>
               <SelectField value={roof.material} options={options('roofMaterial', ROOF_MATERIALS)} onChange={(v) => edit((m) => (m.roof.material = v))} />

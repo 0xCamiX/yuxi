@@ -3,7 +3,7 @@
 // formatted in the user's language and units.
 
 import * as THREE from 'three'
-import { bearingVector, maxHeight } from '@yuxi/ui/lib/geometry'
+import { bearingVector, maxHeight, ridgeExtent } from '@yuxi/ui/lib/geometry'
 import type { Scenario } from '@yuxi/ui/lib/types'
 import { PERSON_HEIGHT_M } from '../contract'
 import type { SceneContext } from './building'
@@ -65,7 +65,14 @@ export function addDimensions({ group, model, size, ink }: SceneContext, formatL
   if (top > eave + 0.05) {
     // The highest point is dimensioned on the wall where the roof reaches it.
     const symmetric = model.roof.shape === 'gable' || model.roof.shape === 'arched'
-    const [x, y, outward]: [number, number, THREE.Vector3] = !symmetric
+    const alongLength = model.roof.ridgeAxis === 'length'
+    const [x, y, outward]: [number, number, THREE.Vector3] = model.roof.shape === 'half_hip'
+      ? // Three slopes: the gable end left standing is where the ridge starts (wall D or A).
+        alongLength ? [0, width / 2, v(-1, 0, 0)] : [length / 2, 0, v(0, -1, 0)]
+      : model.roof.shape === 'hip'
+        ? // Four slopes: no wall reaches the top; dimensioned at the start of the ridge.
+          alongLength ? [ridgeExtent(model)[0], width / 2, v(-1, 0, 0)] : [length / 2, ridgeExtent(model)[0], v(0, -1, 0)]
+        : !symmetric
       ? [length, width, v(1, 1, 0).normalize()]
       : model.roof.ridgeAxis === 'length'
         ? [length, width / 2, v(1, 0, 0)]

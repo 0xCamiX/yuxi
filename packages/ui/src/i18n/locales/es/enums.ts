@@ -16,6 +16,8 @@ const enums: typeof en = {
   "wall.D": "Muro D",
   "roofShape.gable": "Dos aguas",
   "roofShape.mono_pitch": "Un agua",
+  "roofShape.half_hip": "Tres aguas",
+  "roofShape.hip": "Cuatro aguas",
   "roofShape.arched": "Arco",
   "roofShape.flat": "Plana",
   "ridgeAxis.length": "Paralela al largo (muros A y C)",

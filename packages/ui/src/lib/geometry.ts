@@ -14,13 +14,52 @@ function rise(m: BuildingModel): number {
   return m.roof.shape === 'flat' ? 0 : Math.max(m.envelope.ridgeHeightM - m.envelope.eaveHeightM, 0)
 }
 
+/** Three or four slopes: the ends of the ridge slope down too. */
+export function isHipped(m: BuildingModel): boolean {
+  return m.roof.shape === 'half_hip' || m.roof.shape === 'hip'
+}
+
+/** Where the ridge starts and ends along it (core: ridge_extent): a hipped end slopes over half the span. */
+export function ridgeExtent(m: BuildingModel): [number, number] {
+  const [span, ridge] = spanAndRidge(m)
+  const end = Math.min(span / 2, ridge / 2)
+  return m.roof.shape === 'hip' ? [end, ridge - end] : m.roof.shape === 'half_hip' ? [0, ridge - end] : [0, ridge]
+}
+
 /** Roof height above plan point (x, y). */
 export function roofHeight(m: BuildingModel, x: number, y: number): number {
-  const [span] = spanAndRidge(m)
-  const s = m.roof.ridgeAxis === 'length' ? y : x
+  const [span, ridge] = spanAndRidge(m)
+  const [s, a] = m.roof.ridgeAxis === 'length' ? [y, x] : [x, y]
   const t = span > 0 ? Math.min(Math.max(s / span, 0), 1) : 0.5
-  const f = m.roof.shape === 'flat' ? 0 : m.roof.shape === 'mono_pitch' ? t : m.roof.shape === 'gable' ? 1 - Math.abs(2 * t - 1) : 1 - (2 * t - 1) ** 2
+  let f: number
+  switch (m.roof.shape) {
+    case 'flat': f = 0; break
+    case 'mono_pitch': f = t; break
+    case 'gable': f = 1 - Math.abs(2 * t - 1); break
+    case 'arched': f = 1 - (2 * t - 1) ** 2; break
+    case 'half_hip':
+    case 'hip': {
+      const end = Math.max(Math.min(span / 2, ridge / 2), 1e-9)
+      const across = Math.min(Math.max((2 * Math.min(s, span - s)) / Math.max(span, 1e-9), 0), 1)
+      const near = m.roof.shape === 'hip' ? Math.max(a / end, 0) : Infinity
+      f = Math.min(across, Math.max((ridge - a) / end, 0), near, 1)
+    }
+  }
   return m.envelope.eaveHeightM + rise(m) * f
+}
+
+/** Ridge and hip lines in plan, to draw the roof seen from above. */
+export function roofPlanLines(m: BuildingModel): [[number, number], [number, number]][] {
+  if (m.roof.shape === 'flat') return []
+  const [span, ridge] = spanAndRidge(m)
+  const plan = (s: number, a: number): [number, number] => (m.roof.ridgeAxis === 'length' ? [a, s] : [s, a])
+  if (m.roof.shape === 'mono_pitch') return [[plan(span, 0), plan(span, ridge)]]
+  const [lo, hi] = ridgeExtent(m)
+  const mid = span / 2
+  const lines: [[number, number], [number, number]][] = [[plan(mid, lo), plan(mid, hi)]]
+  if (isHipped(m)) lines.push([plan(0, ridge), plan(mid, hi)], [plan(span, ridge), plan(mid, hi)])
+  if (m.roof.shape === 'hip') lines.push([plan(0, 0), plan(mid, lo)], [plan(span, 0), plan(mid, lo)])
+  return lines
 }
 
 export function maxHeight(m: BuildingModel): number {
@@ -55,17 +94,25 @@ export function bearingVector(bearingDeg: number, wallAAzimuthDeg: number): [num
 
 /** Ventilated volume: up to the ceiling when there is one. */
 export function volume(m: BuildingModel): number {
-  const k = m.roof.shape === 'flat' ? 0 : m.roof.shape === 'arched' ? 2 / 3 : 0.5
   const floor = m.envelope.lengthM * m.envelope.widthM
   const c = m.roof.ceiling
   if (c.exists && c.heightM > 0) return floor * Math.min(c.heightM, m.envelope.eaveHeightM)
+  if (isHipped(m)) {
+    // Hipped ends hold less: the mean height over the plan, summed on a grid (core: total_volume).
+    const n = 80
+    let sum = 0
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) sum += roofHeight(m, (m.envelope.lengthM * (i + 0.5)) / n, (m.envelope.widthM * (j + 0.5)) / n)
+    return (floor * sum) / (n * n)
+  }
+  const k = m.roof.shape === 'flat' ? 0 : m.roof.shape === 'arched' ? 2 / 3 : 0.5
   return floor * (m.envelope.eaveHeightM + k * rise(m))
 }
 
 export function pitchDegrees(m: BuildingModel): number {
-  const [span] = spanAndRidge(m)
+  const [span, ridge] = spanAndRidge(m)
   if (span <= 0 || m.roof.shape === 'flat') return 0
-  const run = m.roof.shape === 'mono_pitch' ? span : span / 2
+  // A hipped roof: the steeper of the sides and the ends.
+  const run = m.roof.shape === 'mono_pitch' ? span : isHipped(m) ? Math.min(span / 2, ridge / 2) : span / 2
   return (Math.atan(rise(m) / run) * 180) / Math.PI
 }
 
@@ -106,9 +153,11 @@ export function wallTop(m: BuildingModel, wall: WallId, position: number): numbe
 /** Even spread along the ridge, to draw what already exists on the roof. */
 export function spreadAlongRidge(m: BuildingModel, n: number): [number, number][] {
   const [span, ridge] = spanAndRidge(m)
-  const s = m.roof.shape === 'mono_pitch' ? span - 0.8 : span / 2 + (m.roof.shape === 'gable' ? 0.7 : 0)
+  const s = m.roof.shape === 'mono_pitch' ? span - 0.8 : span / 2 + (m.roof.shape === 'gable' || isHipped(m) ? 0.7 : 0)
+  // A hipped roof is high only between the ends of its ridge.
+  const [lo, hi] = isHipped(m) ? ridgeExtent(m) : [0, ridge]
   return Array.from({ length: n }, (_, i) => {
-    const t = (ridge * (i + 0.5)) / n
+    const t = lo + ((hi - lo) * (i + 0.5)) / n
     return m.roof.ridgeAxis === 'length' ? [t, s] : [s, t]
   })
 }

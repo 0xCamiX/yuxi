@@ -14,6 +14,8 @@ const enums = {
   "wall.D": "Wall D",
   "roofShape.gable": "Gable",
   "roofShape.mono_pitch": "Mono-pitch",
+  "roofShape.half_hip": "Three slopes (half-hip)",
+  "roofShape.hip": "Four slopes (hip)",
   "roofShape.arched": "Arched",
   "roofShape.flat": "Flat",
   "ridgeAxis.length": "Parallel to the length (walls A and C)",

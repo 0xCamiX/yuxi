@@ -62,6 +62,13 @@ export function roofArea(m: BuildingModel): number {
       return ridge * Math.hypot(span, rise)
     case 'gable':
       return 2 * ridge * Math.hypot(span / 2, rise)
+    case 'half_hip':
+    case 'hip': {
+      // Flat faces: the plan of the sides and of the ends, each stretched by its pitch.
+      const end = Math.max(Math.min(span / 2, ridge / 2), 1e-9)
+      const ends = ((m.roof.shape === 'hip' ? 2 : 1) * span * end) / 2
+      return (span * ridge - ends) * Math.hypot(1, rise / Math.max(span / 2, 1e-9)) + ends * Math.hypot(1, rise / end)
+    }
     case 'arched': {
       const n = 64
       let length = 0

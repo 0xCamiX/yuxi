@@ -6,7 +6,7 @@ import type { Option } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
 import type { CeilingConnection, ColorTone, ExistingVentKind, RidgeAxis, RoofMaterial, RoofShape, WallMaterial } from '@yuxi/ui/lib/types'
 
-export const ROOF_SHAPES: RoofShape[] = ['gable', 'mono_pitch', 'arched', 'flat']
+export const ROOF_SHAPES: RoofShape[] = ['gable', 'mono_pitch', 'half_hip', 'hip', 'arched', 'flat']
 export const RIDGE_AXES: RidgeAxis[] = ['length', 'width']
 export const ROOF_MATERIALS: RoofMaterial[] = ['fiber_cement', 'metal', 'pvc', 'insulated_panel', 'polycarbonate', 'clay_tile', 'concrete_slab']
 export const TONES: ColorTone[] = ['light', 'medium', 'dark']

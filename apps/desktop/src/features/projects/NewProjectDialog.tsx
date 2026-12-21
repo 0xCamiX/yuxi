@@ -1,7 +1,8 @@
 // The shortest path to a project: a name, what the building is used for and,
-// optionally, a city with offline data. Everything else is filled in later.
+// optionally, the town where it is. Everything else is filled in later.
 
 import { useEffect, useState } from 'react'
+import { ChevronDownIcon, MapPinIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Field, FieldGrid, SelectField, Spinner, TextField } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
@@ -10,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { call } from '@/lib/api'
 import { attempt } from '@/lib/notify'
 import { useSession } from '@/stores/session'
+import { PlacePicker } from '@/features/site/PlacePicker'
 
 const NO_CITY = '__none__'
 const DEFAULT_USE: UseType = 'warehouse'
@@ -37,7 +39,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: { open: bool
   const create = async () => {
     if (!valid || busy) return
     setBusy(true)
-    const preset = lists?.cities.find((c) => c.name === city)
+    const preset = lists?.places.find((c) => c.name === city)
     const location: Location | undefined = preset
       ? { address: '', city: preset.name, lat: preset.lat, lon: preset.lon, altitudeM: preset.altitudeM, terrain: 'suburban', shelter: 'semi_sheltered', source: 'city', mapsUrl: '' }
       : undefined
@@ -47,7 +49,6 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: { open: bool
   }
 
   const uses = (lists?.achRanges ?? []).map((r) => ({ value: r.use, label: te.dyn(`use.${r.use}`) }))
-  const cities = [{ value: NO_CITY, label: t('cityLater') }, ...(lists?.cities ?? []).map((c) => ({ value: c.name, label: c.name }))]
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -74,7 +75,13 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: { open: bool
               <SelectField value={use} options={uses} onChange={setUse} />
             </Field>
             <Field label={t('fieldCity')} hint={t('fieldCityHint')} span={2}>
-              <SelectField value={city} options={cities} onChange={setCity} />
+              <PlacePicker onPick={(place) => setCity(place.name)}>
+                <Button type="button" variant="outline" className="w-full justify-start font-normal" data-testid="project-city">
+                  <MapPinIcon className="text-muted-foreground" />
+                  <span className="flex-1 truncate text-left">{city === NO_CITY ? t('cityLater') : city}</span>
+                  <ChevronDownIcon className="text-muted-foreground" />
+                </Button>
+              </PlacePicker>
             </Field>
           </FieldGrid>
           <DialogFooter>

@@ -24,7 +24,7 @@ impl Layout for RidgeLayout {
             let k = (row / 2) as f64;
             let s = match m.roof.shape {
                 RoofShape::MonoPitch => span - d - row as f64 * step,
-                RoofShape::Gable => {
+                RoofShape::Gable | RoofShape::HalfHip | RoofShape::Hip => {
                     if row % 2 == 0 {
                         span / 2.0 - d - k * step
                     } else {
@@ -50,8 +50,15 @@ impl Layout for RidgeLayout {
             remaining -= in_row;
             // Odd rows are shifted so the turbines do not line up.
             let shift = if row % 2 == 1 && in_row > 1 { 0.25 } else { 0.0 };
+            // A hipped roof is only high between the ends of its ridge: the turbines stay there,
+            // over at least a third of the length so they do not pile up on a pyramid.
+            let (mut lo, mut hi) = m.ridge_extent();
+            if hi - lo < length / 3.0 {
+                let centre = (lo + hi) / 2.0;
+                (lo, hi) = ((centre - length / 6.0).max(0.0), (centre + length / 6.0).min(length));
+            }
             for i in 0..in_row {
-                let t = length * (i as f64 + 0.5 + shift) / in_row as f64;
+                let t = lo + (hi - lo) * (i as f64 + 0.5 + shift) / in_row as f64;
                 let t = t.clamp(margin.min(length / 2.0), (length - margin).max(length / 2.0));
                 let s = s_of(row);
                 points.push(match m.roof.ridge_axis {

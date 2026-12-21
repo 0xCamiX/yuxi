@@ -45,6 +45,7 @@ const model: typeof en = {
   maxHeight: "Punto más alto",
   roof: "Cubierta",
   roofShape: "Forma",
+  turnRidge: "Girar la cumbrera: que vaya en el otro sentido",
   ridge: "Cumbrera",
   roofMaterial: "Material",
   tone: "Tono",

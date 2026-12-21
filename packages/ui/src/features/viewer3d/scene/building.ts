@@ -3,7 +3,7 @@
 // the model on every change.
 
 import * as THREE from 'three'
-import { EXISTING_SUPPLY_DIAMETER_CM, existingSupplySpots, pointOnWall, roofHeight, spanAndRidge, wallLength, wallNormal, WALLS } from '@yuxi/ui/lib/geometry'
+import { EXISTING_SUPPLY_DIAMETER_CM, existingSupplySpots, isHipped, pointOnWall, ridgeExtent, roofHeight, spanAndRidge, wallLength, wallNormal, WALLS } from '@yuxi/ui/lib/geometry'
 import type { BuildingModel, Opening, Proposal, Scenario, SupplyFan, WallId } from '@yuxi/ui/lib/types'
 import type { RoofReadings } from '../contract'
 import { COLOR, LABEL, PALETTE, ROOF_TONE, type Ink } from './colors'
@@ -204,7 +204,26 @@ function addRoof({ group, model, clipping }: SceneContext, visible: boolean, coa
     )
   }
   const vertices: THREE.Vector3[] = []
-  for (let i = 0; i < strips; i++) vertices.push(rows[i][0], rows[i + 1][0], rows[i + 1][1], rows[i][0], rows[i + 1][1], rows[i][1])
+  const edges: THREE.Vector3[] = []
+  if (isHipped(model)) {
+    // Flat slopes: two sides up to the ridge and one or two triangular ends.
+    const [lo, hi] = ridgeExtent(model)
+    const at = (s: number, t: number) => {
+      const [x, y] = toPlan(s, t)
+      return v(x, y, roofHeight(model, x, y) + 0.03)
+    }
+    const mid = span / 2
+    const [a0, a1, b0, b1, r0, r1] = [at(0, 0), at(0, ridge), at(span, 0), at(span, ridge), at(mid, lo), at(mid, hi)]
+    vertices.push(a0, a1, r1, a0, r1, r0, b0, r0, r1, b0, r1, b1, a1, b1, r1)
+    if (model.roof.shape === 'hip') vertices.push(a0, r0, b0)
+    else vertices.push(a0, b0, r0) // The gable end stays a straight edge over its wall.
+    edges.push(a0, a1, a1, b1, b1, b0, b0, a0, r0, r1, a1, r1, b1, r1)
+    if (model.roof.shape === 'hip') edges.push(a0, r0, b0, r0)
+  } else {
+    for (let i = 0; i < strips; i++) vertices.push(rows[i][0], rows[i + 1][0], rows[i + 1][1], rows[i][0], rows[i + 1][1], rows[i][1])
+    for (let i = 0; i <= strips; i += shape === 'arched' ? strips / 2 : 1) edges.push(rows[i][0], rows[i][1])
+    for (let i = 0; i < strips; i++) edges.push(rows[i][0], rows[i + 1][0], rows[i][1], rows[i + 1][1])
+  }
   const translucent = model.roof.material === 'polycarbonate'
   // With readings the roof takes its colour from its temperature; a coated one without them looks painted.
   const heat = readings && readings.aboveC !== null && readings.outdoorC !== null ? roofHeatColor(readings.aboveC, readings.outdoorC) : null
@@ -219,9 +238,6 @@ function addRoof({ group, model, clipping }: SceneContext, visible: boolean, coa
       }),
     ),
   )
-  const edges: THREE.Vector3[] = []
-  for (let i = 0; i <= strips; i += shape === 'arched' ? strips / 2 : 1) edges.push(rows[i][0], rows[i][1])
-  for (let i = 0; i < strips; i++) edges.push(rows[i][0], rows[i + 1][0], rows[i][1], rows[i + 1][1])
   group.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(edges), new THREE.LineBasicMaterial({ color: COLOR.edge, clippingPlanes: clipping })))
 }
 
