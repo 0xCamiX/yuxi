@@ -3,10 +3,11 @@
 // drawn instead of the proposal in use and cannot be edited.
 
 import { useMemo, useState } from 'react'
+import { cn } from 'cn'
 import { WindIcon } from 'lucide-react'
 import { IconButton, Spinner } from '@yuxi/ui/components/fields'
 import { Button } from '@yuxi/ui/components/ui/button'
-import { Glass, ViewportOverlay } from '@yuxi/ui/components/viewport'
+import { BELOW_TOP_BAR, Glass, ViewportOverlay } from '@yuxi/ui/components/viewport'
 import { FacadePlan } from '@yuxi/ui/features/proposal/FacadePlan'
 import { RoofPlan, type PlanUnit } from '@yuxi/ui/features/proposal/RoofPlan'
 import { Viewer3D } from '@yuxi/ui/features/viewer3d/Viewer3D'
@@ -98,7 +99,7 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
       {view === '3d' || !shown ? (
         <Viewer3D model={model} proposal={shown} catalog={catalog} field={flow.field} scenario={flow.field ? scenario : null} spin={spin} />
       ) : view === 'facade' ? (
-        <div className="flex size-full flex-col items-center justify-center gap-3 px-10 pt-16 pb-6" data-testid="proposal-facade">
+        <div className={cn('flex size-full flex-col items-center justify-center gap-3 px-10 pb-6', BELOW_TOP_BAR)} data-testid="proposal-facade">
           <Glass>
             <Segmented
               label={t('facadeWallLabel')}
@@ -130,7 +131,7 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
           {unplaced > 0 && <p className="text-xs text-warning-foreground">{t.n('facadeUnplaced', unplaced)}</p>}
         </div>
       ) : (
-        <div className="flex size-full flex-col items-center justify-center gap-3 px-10 pt-16 pb-6" data-testid="proposal-plan">
+        <div className={cn('flex size-full flex-col items-center justify-center gap-3 px-10 pb-6', BELOW_TOP_BAR)} data-testid="proposal-plan">
           <div className="relative min-h-0 w-full flex-1">
             <RoofPlan className="absolute inset-0" model={model} proposal={shown} selectedGroup={readOnly ? null : selectedGroup} onSelectGroup={readOnly ? undefined : onSelectGroup} onMove={readOnly ? undefined : onMove} fresh={readOnly ? undefined : fresh} />
           </div>
@@ -175,20 +176,6 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             ]}
           />
         </Glass>
-        {view === '3d' && canSimulate && shown && (
-          <Glass className="gap-1 py-1 pr-2 pl-1">
-            <IconButton icon={WindIcon} label={air ? t('airHide') : t('airShow')} side="bottom" variant={air ? 'secondary' : 'ghost'} aria-pressed={air} onClick={toggleAir} data-testid="proposal-air" />
-            {air && flow.loading ? <Spinner className="size-3.5" /> : null}
-            {air && flow.result && <span className="text-muted-foreground tabular-nums">{t('airFigures', { ach: f.num(flow.result.ach, 1), indoor: f.temp(flow.result.indoorTempC) })}</span>}
-          </Glass>
-        )}
-        {view === '3d' && spacingNote && (
-          <Glass className="px-2.5 py-1">
-            <span className="text-muted-foreground tabular-nums" data-testid="viewer-spacing">
-              {spacingNote}
-            </span>
-          </Glass>
-        )}
         {phases && !preview && (
           <Glass>
             <Segmented
@@ -208,6 +195,20 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             <Button size="xs" variant="ghost" onClick={onStopPreview}>
               {t('previewStop')}
             </Button>
+          </Glass>
+        )}
+        {view === '3d' && canSimulate && shown && (
+          <Glass className="gap-1 py-1 pr-2 pl-1">
+            <IconButton icon={WindIcon} label={air ? t('airHide') : t('airShow')} side="bottom" variant={air ? 'secondary' : 'ghost'} aria-pressed={air} onClick={toggleAir} data-testid="proposal-air" />
+            {air && flow.loading ? <Spinner className="size-3.5" /> : null}
+            {air && flow.result && <span className="text-muted-foreground tabular-nums">{t('airFigures', { ach: f.num(flow.result.ach, 1), indoor: f.temp(flow.result.indoorTempC) })}</span>}
+          </Glass>
+        )}
+        {view === '3d' && spacingNote && (
+          <Glass className="px-2.5 py-1">
+            <span className="text-muted-foreground tabular-nums" data-testid="viewer-spacing">
+              {spacingNote}
+            </span>
           </Glass>
         )}
       </ViewportOverlay>
