@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDownIcon, FanIcon, LayersIcon, PlusIcon, RefreshCwIcon, SparklesIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
-import type { PlanUnit } from '@yuxi/ui/features/proposal/RoofPlan'
+import { hasUnit, type PlanMove, type PlanUnit } from '@yuxi/ui/features/proposal/plan-selection'
 import { EmptyState, Notice, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
 import type { Alternative, FanSpec, LayoutStrategy, PhaseFocus, Proposal, ProposalsComparison, Recommendation, TurbineGroup, WallSpot } from '@yuxi/ui/lib/types'
@@ -375,14 +375,17 @@ export default function ProposalStep() {
     setFresh({ key: '', units: [] })
     return true
   }
-  const move = (groupIndex: number, unit: number, position: [number, number]) => {
+  /** One turbine, or the ones picked together, set down somewhere else on the plan. */
+  const move = (moves: PlanMove[]) => {
     changeProposal((p) => {
-      const g = p.groups[groupIndex]
-      if (!g?.positions[unit]) return
-      g.strategy = 'manual'
-      g.positions[unit] = position
+      for (const { group: groupIndex, index, position } of moves) {
+        const g = p.groups[groupIndex]
+        if (!g?.positions[index]) continue
+        g.strategy = 'manual'
+        g.positions[index] = position
+      }
     })
-    if (freshUnits.length > 0) setFresh({ key: layoutKey, units: freshUnits.filter((u) => u.group !== groupIndex || u.index !== unit) })
+    if (freshUnits.length > 0) setFresh({ key: layoutKey, units: freshUnits.filter((u) => !hasUnit(moves, u)) })
   }
   const adding = useRef(false)
   /** One turbine more in the group, in a free spot: the others stay where they are and it is dragged from there. */
