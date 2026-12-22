@@ -1,6 +1,5 @@
 const site = {
   title: "Site data",
-  description: "Everything works offline. Only the photo analysis, the climate download, the map and the place and altitude lookup need internet.",
 
   projectSection: "Project and client",
   projectName: "Project name",
@@ -68,6 +67,11 @@ const site = {
 
   measurementsSection: "Measurements taken on site",
   measurementsDescription: "They give the model its scale: photos alone cannot be measured with confidence.",
+  modelRules: "There is a 3D model already, and it is the one simulated: if the building measures something else, correct it in the model too.",
+  modelDiffers: "These are not the measurements of the 3D model",
+  modelDiffersLine: "{name}: {visit} here, {model} in the model.",
+  modelDiffersText: "The simulation, the proposal and the report use those of the model; changing them here does not update it.",
+  goToModel: "Go to the 3D model",
   length: "Length (walls A and C)",
   width: "Width (walls B and D)",
   eaveHeight: "Eave height",

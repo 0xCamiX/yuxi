@@ -95,6 +95,14 @@ async function shot(name, settle = 500) {
   await page.screenshot({ path: join(output, `${String(++shots).padStart(2, '0')}-${name}.png`) })
 }
 const id = (testId) => page.locator(`[data-testid="${testId}"]`)
+/** Runs a command of the palette, once the previous one has closed it. */
+const command = async (query) => {
+  await page.locator('[cmdk-input]').waitFor({ state: 'hidden' })
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('[cmdk-input]').waitFor()
+  await page.keyboard.type(query)
+  await page.keyboard.press('Enter')
+}
 const step = async (name) => {
   await id(`step-${name}`).click()
   await id(`${name === 'simulation' ? 'simulation' : name}-step`).waitFor({ timeout: 20000 })
@@ -368,8 +376,8 @@ try {
   check(bundle.ok && bundle.data.reports.length === 1, 'the report is stored with the project')
   check(bundle.ok && bundle.data.project.status === 'reported', 'the project status becomes "reported"')
   await shot('report-generated')
-  // Sharing is offered here, but nothing can be published until an administrator sets the service up.
-  await id('report-share').click()
+  // Sharing is offered in the project header, but nothing can be published until an administrator sets the service up.
+  await id('project-share').click()
   await id('share-dialog').waitFor()
   await id('share-dialog').getByText('Sharing is not set up').waitFor({ timeout: 15000 })
   check(true, 'sharing explains that the service is not set up yet')
@@ -430,6 +438,7 @@ try {
   await openPage('/settings.html?tab=ai')
   await shot('settings-ai', 700)
   await openPage('/settings.html?tab=climate')
+  await id('settings-commercial').waitFor()
   check(await id('settings-commercial').getByText('allowed for commercial use (NASA POWER').isVisible(), 'the weather source used by default may be used commercially')
   check(await id('settings-commercial').getByText('evaluation only').first().isVisible(), 'the settings say what still needs a key')
   await shot('settings-climate', 700)
@@ -445,9 +454,9 @@ try {
   await shot('settings-sharing')
   await openPage(`/project.html?id=${projectId}&step=report`)
   await id('report-generate').waitFor({ timeout: 30000 })
-  await page.waitForFunction(() => !document.querySelector('[data-testid="report-share"]')?.hasAttribute('disabled'), null, { timeout: 30000 })
+  await page.waitForFunction(() => !document.querySelector('[data-testid="report-generate"]')?.hasAttribute('disabled'), null, { timeout: 30000 })
   await page.waitForTimeout(2500)
-  await id('report-share').click()
+  await id('project-share').click()
   await id('share-dialog').waitFor()
   check((await id('share-what').innerText()).startsWith('Proposal P1'), 'the dialog says which proposal the link will show')
   await id('share-publish').click()
@@ -456,7 +465,7 @@ try {
   check((await id('share-link-activity').first().innerText()).includes('opened 3 times'), 'the list tells how often the client opened it')
   await shot('share-dialog', 500)
   const published = (await api('shares_list', { projectId })).data
-  check(published.length === 1 && published[0].status === 'active' && published[0].includeReport && published[0].includeOptions && !published[0].includePrices, 'the link carries the report and the options, and no prices unless asked')
+  check(published.length === 1 && published[0].status === 'active' && published[0].includeOptions && !published[0].includePrices && !published[0].includeReport, 'the link carries the options and no prices unless asked, so the report made with prices stays out')
   await id('share-pin-field').fill('4821')
   await id('share-link-update').first().click()
   await page.getByText('The link now shows the project as it is.').waitFor({ timeout: 30000 })
@@ -470,17 +479,11 @@ try {
   await id('share-dialog').waitFor({ state: 'hidden' })
 
   console.log('11. Preferences: Spanish, imperial units, dark theme')
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.keyboard.type('Language: Español')
-  await page.keyboard.press('Enter')
+  await command('Language: Español')
   await page.waitForFunction(() => document.documentElement.lang === 'es')
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.keyboard.type('Usar unidades imperiales')
-  await page.keyboard.press('Enter')
+  await command('Usar unidades imperiales')
   await page.getByText('ft · CFM · °F · mph').waitFor()
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.keyboard.type('Tema: Oscuro')
-  await page.keyboard.press('Enter')
+  await command('Tema: Oscuro')
   await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
   await page.keyboard.press('g')
   await page.keyboard.press('p')
@@ -499,10 +502,7 @@ try {
     ['Idioma: English', () => page.waitForFunction(() => document.documentElement.lang === 'en')],
   ]
   for (const [query, applied] of restore) {
-    await page.keyboard.press('ControlOrMeta+k')
-    await page.locator('[cmdk-input]').waitFor()
-    await page.keyboard.type(query)
-    await page.keyboard.press('Enter')
+    await command(query)
     await applied()
   }
   await page.waitForFunction(() => document.documentElement.lang === 'en' && !document.documentElement.classList.contains('dark'))
@@ -565,7 +565,11 @@ try {
   await page.screenshot({ path: join(output, 'failure.png') }).catch(() => undefined)
 } finally {
   await browser.close()
-  bridge.kill()
+  // Windows keeps the database locked until the bridge has ended.
+  await new Promise((ended) => {
+    bridge.once('exit', ended)
+    bridge.kill()
+  })
   rmSync(data, { recursive: true, force: true })
 }
 

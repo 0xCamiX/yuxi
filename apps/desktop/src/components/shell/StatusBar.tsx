@@ -30,13 +30,13 @@ export function StatusBar() {
   return (
     <footer className="flex h-7 shrink-0 items-stretch justify-between gap-2 border-t bg-muted/40 text-xs text-muted-foreground">
       <div className="flex min-w-0 items-stretch">
-        <span className="flex items-center gap-1.5 px-3" role="status" aria-live="polite" data-save-state={state}>
+        <span className="flex shrink-0 items-center gap-1.5 px-3 whitespace-nowrap" role="status" aria-live="polite" data-save-state={state}>
           {state === 'saving' ? <Spinner className="size-3" /> : state === 'unsaved' ? <PencilLineIcon className="size-3 text-warning" /> : <CheckIcon className="size-3 text-success" />}
           {state === 'saving' ? tc('saving') : state === 'unsaved' ? tc('unsaved') : tc('saved')}
         </span>
         <span className="hidden min-w-0 items-center gap-1.5 truncate px-2 lg:flex">
           <CircleDotIcon className="size-3 shrink-0" />
-          <span className="truncate">{t('statusOffline')}</span>
+          <span className="truncate" title={t('statusOffline')}>{t('statusOffline')}</span>
         </span>
       </div>
       <div className="flex shrink-0 items-stretch">

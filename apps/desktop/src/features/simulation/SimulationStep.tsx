@@ -248,11 +248,7 @@ export default function SimulationStep() {
   const inspector = (
     <Tabs value={tab} onValueChange={setTab} className="h-full min-h-0 gap-0">
       <div className="flex shrink-0 flex-col gap-2.5 border-b px-4 py-3">
-        <div className="flex items-center gap-1">
-          <SelectField className="flex-1" aria-label={t('scenarioPicker')} value={scenario?.id ?? null} options={scenarioOptions} placeholder={t('noScenarios')} disabled={scenarios.length === 0} onChange={setScenarioId} />
-          <IconButton icon={ChevronLeftIcon} label={t('previousScenario')} keys="," disabled={scenarios.length < 2} onClick={() => stepScenario(-1)} />
-          <IconButton icon={ChevronRightIcon} label={t('nextScenario')} keys="." disabled={scenarios.length < 2} onClick={() => stepScenario(1)} />
-        </div>
+        <SelectField aria-label={t('scenarioPicker')} value={scenario?.id ?? null} options={scenarioOptions} placeholder={t('noScenarios')} disabled={scenarios.length === 0} onChange={setScenarioId} />
         <div className="flex items-center gap-2">
           <TabsList className="flex-1">
             <TabsTrigger value="scenario">{t('tabScenario')}</TabsTrigger>

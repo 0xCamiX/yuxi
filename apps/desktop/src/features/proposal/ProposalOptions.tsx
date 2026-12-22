@@ -5,7 +5,7 @@
 import { cn } from 'cn'
 import { CheckIcon, CopyIcon, LayersIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
-import { EmptyState, IconButton, KeyValue, LoadingState, Notice, Pill } from '@yuxi/ui/components/fields'
+import { EmptyState, IconButton, KeyValue, LoadingState, Notice, Pill, Tip } from '@yuxi/ui/components/fields'
 import { useMessage, useT } from '@yuxi/ui/i18n'
 import type { BuildingModel, Catalog, Proposal, ProposalComparison, ProposalsComparison, ScenarioSummary } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
@@ -107,13 +107,22 @@ export function ProposalOptions({ proposals, activeId, model, catalog, currency,
               />
             )}
             <div className="flex flex-wrap items-center justify-end gap-1.5">
-              {!p.phase && hasMeasures(p) && <IconButton icon={LayersIcon} label={t('phaseSplit')} data-testid={`proposal-option-split-${p.id}`} onClick={() => onSplit(p.id)} />}
+              {!p.phase && hasMeasures(p) && (
+                <Tip label={t('phaseSplitHint')}>
+                  <Button size="sm" variant="ghost" className="mr-auto" data-testid={`proposal-option-split-${p.id}`} onClick={() => onSplit(p.id)}>
+                    <LayersIcon />
+                    {t('phaseSplit')}
+                  </Button>
+                </Tip>
+              )}
               <IconButton icon={CopyIcon} label={t('optionDuplicate')} onClick={() => onDuplicate(p.id)} />
               <IconButton icon={Trash2Icon} label={t('optionRemove')} className="text-destructive hover:text-destructive" onClick={() => onRemove(p.id)} />
-              <Button size="sm" variant="ghost" data-testid={`proposal-option-final-${p.id}`} onClick={() => onFinal(p.id, !final)}>
-                {!final && <CheckIcon />}
-                {final ? t('optionUnmarkFinal') : t('optionMarkFinal')}
-              </Button>
+              <Tip label={t('finalHint')}>
+                <Button size="sm" variant="ghost" data-testid={`proposal-option-final-${p.id}`} onClick={() => onFinal(p.id, !final)}>
+                  {!final && <CheckIcon />}
+                  {final ? t('optionUnmarkFinal') : t('optionMarkFinal')}
+                </Button>
+              </Tip>
               <Button size="sm" variant={open ? 'outline' : 'default'} disabled={open} data-testid={`proposal-option-open-${p.id}`} onClick={() => onOpen(p.id)}>
                 {open ? t('optionOpened') : t('optionOpen')}
               </Button>

@@ -72,7 +72,7 @@ const shell = {
   scSwitchLanguage: "Switch language",
   statusEngine: "Engine {version}",
   statusApp: "Version {version}",
-  statusOffline: "Works offline, except photo analysis and climate download",
+  statusOffline: "Works offline, except AI photos, climate, map, place lookup and links",
   help: "Help",
   collapse: "Collapse",
   confirmTitle: "Are you sure?",

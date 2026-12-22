@@ -22,7 +22,7 @@ import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { call } from '@/lib/api'
 import { attempt, notify } from '@/lib/notify'
 import { joinPhases as sumPhases, secondPhase, turbinePositions } from '@/lib/phase-split'
-import { activeProposal, addProposal, firstPhaseOf, hasMeasures, removeProposal, setFinalProposal } from '@/lib/proposals'
+import { activeProposal, addProposal, firstPhaseOf, removeProposal, setFinalProposal } from '@/lib/proposals'
 import { useDraft } from '@/lib/save-queue'
 import { useShortcuts } from '@/lib/shortcuts'
 import { useCatalog } from '@/stores/catalog'
@@ -207,12 +207,6 @@ export default function ProposalStep() {
     setSelectedGroup(0)
     notify.success(t('addedAsOption', { id }))
   }
-  const newOption = (copyOpen: boolean) => {
-    const source = copyOpen ? latest.current : null
-    draft.change((p) => void addProposal(p, source ? { ...source, title: source.title.trim() ? t('copyTitle', { title: source.title.trim() }) : '' } : {}))
-    setSelectedGroup(0)
-    setTab('proposal')
-  }
   const duplicate = (id: string) =>
     draft.change((p) => {
       const source = p.proposals.find((x) => x.id === id)
@@ -294,8 +288,7 @@ export default function ProposalStep() {
     draft.change((p) => setFinalProposal(p, id, final))
     if (final && target) notify.success(t('markedFinal', { title: titleOf(target) }))
   }
-  const remove = async (id: string | undefined = latest.current?.id) => {
-    if (!id) return
+  const remove = async (id: string) => {
     if (!(await confirm({ title: t('removeTitle'), description: t('removeText'), confirmLabel: t('removeConfirm'), destructive: true }))) return
     draft.change((p) => removeProposal(p, id))
     setSelectedGroup(0)
@@ -458,9 +451,10 @@ export default function ProposalStep() {
       if (sizing.quantity > 0) changeProposal((p) => void (p.supplyFans = sizing.fans))
       return sizing
     })
-  /** A proposal to fill with supply fans alone, for a building whose roof cannot take turbines. */
-  const startSupply = () => {
+  /** An empty proposal: to fill by hand, or with supply fans alone where the roof cannot take turbines. */
+  const startEmpty = () => {
     draft.change((p) => void addProposal(p, {}))
+    setSelectedGroup(0)
     setTab('proposal')
   }
   const redistributeSelected = () => {
@@ -528,7 +522,6 @@ export default function ProposalStep() {
             selectedGroup={group}
             onSelectGroup={setSelectedGroup}
             onChange={changeProposal}
-            onFinal={(final) => setFinal(pair ? pair.complete.id : target.id, final)}
             onRedistribute={(index, changes) => void attempt(() => redistribute(index, changes))}
             onAddUnit={addUnit}
             keepManual={keepManual}
@@ -537,8 +530,8 @@ export default function ProposalStep() {
             onAddLouver={addLouver}
             onAddSupplyFan={addSupplyFan}
             onCompensate={compensate}
-            onRemove={() => void remove()}
             onOpenPlan={() => setView('plan')}
+            onOpenOptions={() => changeTab('options')}
           />
         ) : (
           <EmptyState icon={FanIcon} title={t('noProposalTitle')} description={t('noProposalText')}>
@@ -549,7 +542,7 @@ export default function ProposalStep() {
             <Button variant="outline" disabled={!model} data-testid="proposal-start-paint" onClick={startPaint}>
               {t('startPaint')}
             </Button>
-            <Button variant="outline" disabled={!model} data-testid="proposal-start-supply" onClick={startSupply}>
+            <Button variant="outline" disabled={!model} data-testid="proposal-start-supply" onClick={startEmpty}>
               {t('startSupply')}
             </Button>
           </EmptyState>
@@ -584,23 +577,14 @@ export default function ProposalStep() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuItem onSelect={() => newOption(false)} data-testid="proposal-new-blank">{t('newBlank')}</DropdownMenuItem>
-                <DropdownMenuItem disabled={!proposal} onSelect={() => newOption(true)} data-testid="proposal-new-copy">{t('newDuplicate')}</DropdownMenuItem>
-                <DropdownMenuItem disabled={!proposal || !!proposal.phase || !hasMeasures(proposal)} onSelect={() => proposal && split(proposal.id)} data-testid="proposal-new-phase">
-                  {t('phaseSplit')}
-                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={startEmpty} data-testid="proposal-new-blank">{t('newBlank')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={startPaint}>{t('startPaint')}</DropdownMenuItem>
-                {pair && proposals.length > 1 && (
-                  <DropdownMenuItem onSelect={() => changeTab('options')} data-testid="proposal-compare">
-                    {t('compareOptions', { count: proposals.length })}
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem onSelect={startSupply} data-testid="proposal-new-supply">{t('startSupply')}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={startEmpty} data-testid="proposal-new-supply">{t('startSupply')}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         )}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <TabsList className="flex-1">
             <TabsTrigger value="recommendation">{t('tabRecommendation')}</TabsTrigger>
             {pair ? (
@@ -613,20 +597,19 @@ export default function ProposalStep() {
                 </TabsTrigger>
               </>
             ) : (
-              <>
-                <TabsTrigger value="proposal">{t('tabProposal')}</TabsTrigger>
-                <TabsTrigger value="options" data-testid="proposal-tab-options">
-                  {t('tabOptions')}
-                  {proposals.length > 1 && <span className="text-xs text-muted-foreground tabular-nums">{proposals.length}</span>}
-                </TabsTrigger>
-              </>
+              <TabsTrigger value="proposal">{t('tabProposal')}</TabsTrigger>
             )}
+            <TabsTrigger value="options" data-testid="proposal-tab-options">
+              {t('tabOptions')}
+              {proposals.length > (pair ? 2 : 1) && <span className="text-xs text-muted-foreground tabular-nums">{proposals.length}</span>}
+            </TabsTrigger>
           </TabsList>
-          <Tip label={blocked?.text ?? t('recommendHint')} keys={blocked ? undefined : 'mod+enter'}>
+          <Tip label={blocked?.text ?? (pair ? `${t('recommend')}: ${t('recommendHint')}` : t('recommendHint'))} keys={blocked ? undefined : 'mod+enter'}>
             <span className="inline-flex">
-              <Button data-testid="proposal-recommend" disabled={!!blocked || recommending} onClick={recommend}>
+              {/* The two phases take the room of its text. */}
+              <Button size={pair ? 'icon' : 'default'} data-testid="proposal-recommend" aria-label={t('recommend')} disabled={!!blocked || recommending} onClick={recommend}>
                 {recommending ? <Spinner /> : <SparklesIcon />}
-                {t('recommend')}
+                {!pair && t('recommend')}
               </Button>
             </span>
           </Tip>
@@ -657,7 +640,7 @@ export default function ProposalStep() {
       </TabsContent>
       <TabsContent value="options" className="flex min-h-0 flex-col">
         <InspectorBody>
-          {model && !blocked && (
+          {model && (
             <ProposalOptions
               proposals={proposals}
               activeId={proposal?.id ?? null}

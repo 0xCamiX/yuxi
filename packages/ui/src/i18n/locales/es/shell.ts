@@ -74,7 +74,7 @@ const shell: typeof en = {
   scSwitchLanguage: "Cambiar de idioma",
   statusEngine: "Motor {version}",
   statusApp: "Versión {version}",
-  statusOffline: "Funciona sin conexión, salvo el análisis de fotos y la descarga del clima",
+  statusOffline: "Funciona sin conexión, salvo fotos con IA, clima, mapa, búsqueda del lugar y enlaces",
   help: "Ayuda",
   collapse: "Contraer",
   confirmTitle: "¿Está seguro?",
