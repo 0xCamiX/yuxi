@@ -62,6 +62,7 @@
   "error.io": "File error: {detail}",
   "error.keychain": "Could not use the system keychain: {detail}",
   "error.location.link_not_supported": "That is not a Google Maps link. Paste the link the Share button of Google Maps gives, or the coordinates.",
+  "error.network.place_unavailable": "No connection: the place could not be looked up ({detail}).",
   "error.location.link_unreachable": "No connection: the map link could not be opened ({detail}). Paste the coordinates instead.",
   "error.location.link_without_coordinates": "The link does not say where the point is. In Google Maps, press and hold the roof of the building until the pin appears and share that link.",
   "error.location.out_of_range": "The latitude or the longitude is out of range.",

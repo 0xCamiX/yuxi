@@ -19,7 +19,7 @@ import { LouversEditor } from './LouversEditor'
 import { composedTitle, proposalCost } from './proposal-utils'
 import { SupplyFansEditor } from './SupplyFansEditor'
 
-export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, currency, scenarios, targetAch, simulation, simulating, selectedGroup, onSelectGroup, onChange, onFinal, onRedistribute, onAddGroup, onAddLouver, onAddSupplyFan, onCompensate, onRemove, onOpenPlan }: {
+export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, currency, scenarios, targetAch, simulation, simulating, selectedGroup, onSelectGroup, onChange, onFinal, onRedistribute, onAddUnit, keepManual, onKeepManual, onAddGroup, onAddLouver, onAddSupplyFan, onCompensate, onRemove, onOpenPlan }: {
   proposal: Proposal
   model: BuildingModel
   catalog: Catalog | null
@@ -38,6 +38,9 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
   /** Marks this proposal as the final one, or back as a draft. */
   onFinal: (final: boolean) => void
   onRedistribute: (index: number, changes?: Partial<TurbineGroup>) => void
+  onAddUnit: (index: number) => void
+  keepManual: boolean
+  onKeepManual: (keep: boolean) => void
   onAddGroup: () => void
   onAddLouver: () => void
   onAddSupplyFan: () => void
@@ -105,6 +108,9 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
                 })
               }
               onRedistribute={(changes) => onRedistribute(i, changes)}
+              onAddUnit={() => onAddUnit(i)}
+              keepManual={keepManual}
+              onKeepManual={onKeepManual}
               onRemove={() => onChange((p) => void p.groups.splice(i, 1))}
               onOpenPlan={onOpenPlan}
             />

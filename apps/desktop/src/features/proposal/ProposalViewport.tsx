@@ -8,7 +8,7 @@ import { IconButton, Spinner } from '@yuxi/ui/components/fields'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Glass, ViewportOverlay } from '@yuxi/ui/components/viewport'
 import { FacadePlan } from '@yuxi/ui/features/proposal/FacadePlan'
-import { RoofPlan } from '@yuxi/ui/features/proposal/RoofPlan'
+import { RoofPlan, type PlanUnit } from '@yuxi/ui/features/proposal/RoofPlan'
 import { Viewer3D } from '@yuxi/ui/features/viewer3d/Viewer3D'
 import { useT } from '@yuxi/ui/i18n'
 import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
@@ -34,7 +34,7 @@ function firstWall(model: BuildingModel, proposal: Proposal | null): WallId {
   return WALLS.find(withFan) ?? WALLS.find((id) => !model.walls[id].partyWall) ?? 'A'
 }
 
-export function ProposalViewport({ model, catalog, proposal, preview, view, onView, selectedGroup, onSelectGroup, onMove, onMoveFan, onApply, onStopPreview, phases, projectId, scenario, canSimulate }: {
+export function ProposalViewport({ model, catalog, proposal, preview, view, onView, selectedGroup, onSelectGroup, onMove, fresh, onMoveFan, onApply, onStopPreview, phases, projectId, scenario, canSimulate }: {
   model: BuildingModel
   catalog: Catalog | null
   /** Proposal in use (the draft being edited). */
@@ -46,6 +46,8 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   selectedGroup: number
   onSelectGroup: (group: number) => void
   onMove: (group: number, index: number, position: [number, number]) => void
+  /** Turbines just added, still to be dragged to their place. */
+  fresh: PlanUnit[]
   /** Moves a supply fan of the proposal on its wall. */
   onMoveFan: (id: string, spot: WallSpot) => void
   onApply: (alternative: Alternative) => void
@@ -130,13 +132,19 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
       ) : (
         <div className="flex size-full flex-col items-center justify-center gap-3 px-10 pt-16 pb-6" data-testid="proposal-plan">
           <div className="relative min-h-0 w-full flex-1">
-            <RoofPlan className="absolute inset-0" model={model} proposal={shown} selectedGroup={readOnly ? null : selectedGroup} onSelectGroup={readOnly ? undefined : onSelectGroup} onMove={readOnly ? undefined : onMove} />
+            <RoofPlan className="absolute inset-0" model={model} proposal={shown} selectedGroup={readOnly ? null : selectedGroup} onSelectGroup={readOnly ? undefined : onSelectGroup} onMove={readOnly ? undefined : onMove} fresh={readOnly ? undefined : fresh} />
           </div>
           <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <li className="flex items-center gap-1.5">
               <span className="size-2.5 rounded-full bg-primary" />
               {readOnly ? t('legendTurbine') : t('legendTurbineDrag')}
             </li>
+            {!readOnly && fresh.length > 0 && (
+              <li className="flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-primary ring-2 ring-warning" />
+                {t('legendTurbineFresh')}
+              </li>
+            )}
             <li className="flex items-center gap-1.5">
               <span className="h-1 w-3.5 rounded-full bg-foreground/75" />
               {t('legendInlet')}

@@ -5,6 +5,7 @@ pub mod anthropic;
 pub mod http_links;
 pub mod keychain;
 pub mod nasa_power;
+pub mod nominatim;
 pub mod open_meteo;
 pub mod share_http;
 #[cfg(any(test, feature = "simulated-ai"))]
@@ -18,6 +19,7 @@ use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::settings::{AiMode, AiSettings, ShareSettings, WeatherSettings};
 use crate::ports::ai::AiGateway;
 use crate::ports::elevation::ElevationProvider;
+use crate::ports::geocoding::PlaceNames;
 use crate::ports::links::LinkResolver;
 use crate::ports::share::ShareService;
 use crate::ports::weather::WeatherProvider;
@@ -72,6 +74,10 @@ impl ProviderFactory for LiveProviders {
 
     fn elevation(&self, settings: &WeatherSettings) -> Box<dyn ElevationProvider> {
         elevation_provider(settings)
+    }
+
+    fn place_names(&self) -> Box<dyn PlaceNames> {
+        Box::new(nominatim::Nominatim)
     }
 
     fn links(&self) -> Box<dyn LinkResolver> {

@@ -126,12 +126,12 @@ struct LayoutArgs {
     throat_cm: f64,
     #[serde(default)]
     strategy: Option<LayoutStrategy>,
-    /// Turbines already on the roof (phase 1): the new ones keep their spacing from them.
+    /// Turbines already on the roof (phase 1, or placed by hand): the new ones keep their spacing from them.
     #[serde(default)]
     avoid: Vec<[f64; 2]>,
 }
 
-/// Plan positions for `quantity` turbines under a layout strategy. Stateless:
+/// Plan positions for `quantity` turbines under a layout strategy, always as many as asked. Stateless:
 /// the proposal editor calls it while the advisor changes quantities.
 fn turbines_layout(_ctx: &Ctx, args: LayoutArgs) -> AppResult<Vec<[f64; 2]>> {
     Ok(layout::place_around(&args.model, args.quantity.min(300), args.throat_cm, args.strategy.unwrap_or_default(), &args.avoid))

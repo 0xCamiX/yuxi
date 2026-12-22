@@ -15,7 +15,9 @@ use crate::domain::message::{keys, AppError, AppResult, ErrorCode};
 use crate::domain::project::{Consent, Project, SiteMeasurements};
 use crate::domain::settings::{AiMode, AiSettings, Settings, ShareSettings, WeatherSettings};
 use crate::ports::ai::AiGateway;
+use crate::domain::places::NamedPoint;
 use crate::ports::elevation::ElevationProvider;
+use crate::ports::geocoding::PlaceNames;
 use crate::ports::links::{LinkResolver, LinkTarget};
 use crate::ports::secrets::{credential_name, SecretStore, SHARE_KEY};
 use crate::ports::share::ShareService;
@@ -668,6 +670,12 @@ fn the_site_is_located_from_the_shared_map_link() {
     let e = err(&core, "location_from_link", json!({"url": "https://example.com/somewhere"}));
     assert_eq!((e.code, e.key()), (ErrorCode::Validation, keys::ERROR_LOCATION_LINK_NOT_SUPPORTED));
 
+    // The point says what it is called; one at sea has no name, and one off the map is refused.
+    let named = core.dispatch("location_name", json!({"lat": 3.4516, "lon": -76.532})).unwrap();
+    assert_eq!((named["municipality"].as_str(), named["department"].as_str(), named["name"].is_null()), (Some("Cali"), Some("Valle del Cauca"), true));
+    assert!(core.dispatch("location_name", json!({"lat": 5.0, "lon": -79.5})).unwrap().is_null());
+    assert_eq!(err(&core, "location_name", json!({"lat": 95.0, "lon": 0.0})).key(), keys::ERROR_LOCATION_OUT_OF_RANGE);
+
     // The link stays with the project, next to where the point came from.
     let bundle = core.dispatch("project_create", json!({"name": "Bodega", "use": "warehouse"})).unwrap();
     let mut project = bundle["project"].clone();
@@ -1047,11 +1055,29 @@ impl ProviderFactory for StubProviders {
     fn elevation(&self, _settings: &WeatherSettings) -> Box<dyn ElevationProvider> {
         Box::new(StubElevation(self.terrain_m))
     }
+    fn place_names(&self) -> Box<dyn PlaceNames> {
+        Box::new(StubPlaces)
+    }
     fn links(&self) -> Box<dyn LinkResolver> {
         Box::new(StubLinks)
     }
     fn share(&self, settings: &ShareSettings, key: &str) -> AppResult<Box<dyn ShareService>> {
         crate::adapters::share_service(settings, key)
+    }
+}
+
+/// Everything is in Cali, but the sea has no name.
+struct StubPlaces;
+
+impl PlaceNames for StubPlaces {
+    fn name_of(&self, _lat: f64, lon: f64) -> AppResult<Option<NamedPoint>> {
+        Ok((lon > -78.0).then(|| NamedPoint {
+            name: None,
+            locality: Some("Salomia".into()),
+            address: "Calle 44, Salomia".into(),
+            municipality: Some("Cali".into()),
+            department: Some("Valle del Cauca".into()),
+        }))
     }
 }
 

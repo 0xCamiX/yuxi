@@ -5,13 +5,11 @@
 import { useState, type ReactNode } from 'react'
 import { Popover, PopoverContent, PopoverTrigger } from '@yuxi/ui/components/ui/popover'
 import { useT } from '@yuxi/ui/i18n'
+import { fold } from '@yuxi/ui/lib/format'
 import type { Place } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { useSession } from '@/stores/session'
-
-/** Lower case and without accents, so "bogota" finds Bogotá. */
-const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
 export function PlacePicker({ onPick, children, align = 'start' }: { onPick: (place: Place) => void; children: ReactNode; align?: 'start' | 'end' }) {
   const t = useT('site')
@@ -22,7 +20,7 @@ export function PlacePicker({ onPick, children, align = 'start' }: { onPick: (pl
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align={align} className="w-80 p-0" data-testid="place-picker">
-        <Command filter={(value, search) => (fold(value).includes(fold(search.trim())) ? 1 : 0)}>
+        <Command filter={(value, search) => (fold(value).includes(fold(search)) ? 1 : 0)}>
           <CommandInput placeholder={t('placeSearch')} />
           <CommandList className="max-h-72">
             <CommandEmpty>{t('placeNone')}</CommandEmpty>

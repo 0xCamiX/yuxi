@@ -17,6 +17,60 @@ pub struct Place {
     pub altitude_m: f64,
 }
 
+/// What the map calls a point.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedPoint {
+    /// The building, business or spot at the point, when the map names it.
+    pub name: Option<String>,
+    /// Neighbourhood, industrial area or rural district.
+    pub locality: Option<String>,
+    /// Nearest road and number, with the locality. Approximate: it is the closest one mapped.
+    pub address: String,
+    pub municipality: Option<String>,
+    pub department: Option<String>,
+}
+
+/// How far from the centre of a town its municipality may reach (km).
+const TOWN_REACH_KM: f64 = 40.0;
+
+/// Distance between two close points (km), on a flat Earth.
+fn distance_km(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let north = (a.0 - b.0) * 111.2;
+    let east = (a.1 - b.1) * 111.2 * a.0.to_radians().cos();
+    north.hypot(east)
+}
+
+/// Lower case, without accents, only the words.
+fn words(name: &str) -> Vec<String> {
+    let plain: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' => 'a',
+            'é' => 'e',
+            'í' => 'i',
+            'ó' => 'o',
+            'ú' | 'ü' => 'u',
+            c => c,
+        })
+        .collect();
+    plain.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect()
+}
+
+/// The town of the list that `name` speaks of ("Cartagena de Indias", "Comuna 7
+/// de Barrancabermeja"), if the point is within its reach. The longest wins.
+pub fn town_named(name: &str, lat: f64, lon: f64) -> Option<Place> {
+    let said = words(name);
+    places()
+        .into_iter()
+        .filter(|p| {
+            let town = words(p.name);
+            said.windows(town.len()).any(|w| w == town.as_slice()) && distance_km((lat, lon), (p.lat, p.lon)) <= TOWN_REACH_KM
+        })
+        .max_by_key(|p| p.name.len())
+}
+
 /// Department capitals and the towns where industry and warehouses gather, by name.
 pub fn places() -> Vec<Place> {
     let p = |name, department, lat, lon, altitude_m| Place { name, department, lat, lon, altitude_m };
@@ -116,6 +170,18 @@ pub fn places() -> Vec<Place> {
 mod tests {
     use super::*;
     use crate::domain::climate::city_presets;
+
+    #[test]
+    fn official_and_district_names_lead_to_the_town_of_the_list_only_nearby() {
+        let named = |name: &str, lat, lon| town_named(name, lat, lon).map(|p| p.name);
+        assert_eq!(named("Cartagena de Indias", 10.32, -75.50), Some("Cartagena"));
+        assert_eq!(named("SAN JOSE DE CUCUTA", 7.90, -72.50), Some("Cúcuta"));
+        assert_eq!(named("Bogotá ciudad", 4.67, -74.12), Some("Bogotá"));
+        // The same name far away is another place, and part of a word is not the name.
+        assert_eq!(named("Cartagena del Chairá", 1.33, -74.84), None);
+        assert_eq!(named("Bellohorizonte", 6.33, -75.55), None);
+        assert_eq!(named("", 6.33, -75.55), None);
+    }
 
     #[test]
     fn every_town_is_in_colombia_once_and_the_climate_cities_are_among_them() {

@@ -8,7 +8,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { EmptyState, ErrorState, Keys, LoadingState, Spinner, Tip } from '@yuxi/ui/components/fields'
 import { useMessage, useT } from '@yuxi/ui/i18n'
 import type { Commands } from '@yuxi/ui/lib/commands'
-import { hasRole } from '@yuxi/ui/lib/format'
+import { fold, hasRole } from '@yuxi/ui/lib/format'
 import type { ProjectSummary } from '@yuxi/ui/lib/types'
 import { AppShell, Page, confirm, useShellUi } from '@/components/shell'
 import { ApiError, call, pickProjectFile } from '@/lib/api'
@@ -19,11 +19,6 @@ import { useSession } from '@/stores/session'
 import { exportProject } from './export'
 import { NewProjectDialog } from './NewProjectDialog'
 import { ProjectsTable } from './ProjectsTable'
-
-/** Lower case without accents, so "bogota" finds "Bogotá". */
-function fold(text: string): string {
-  return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
-}
 
 function Projects() {
   const t = useT('projects')
