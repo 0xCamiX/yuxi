@@ -21,14 +21,11 @@ export default function SiteStep() {
   return (
     <StepScroll width="wide">
       <div className="flex flex-col gap-4" data-testid="site-step">
-        <header className="flex flex-col gap-0.5">
-          <h2 className="text-base font-semibold">{t('title')}</h2>
-          <p className="text-sm text-muted-foreground">{t('description')}</p>
-        </header>
+        <h2 className="text-base font-semibold">{t('title')}</h2>
         <div className="grid items-start gap-4 xl:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-4">
             <ProjectSection project={project} change={change} />
-            <MeasurementsSection project={project} change={change} />
+            <MeasurementsSection project={project} change={change} envelope={bundle.model?.model.envelope ?? null} />
             <DesignSection project={project} change={change} />
             <LoadsSection project={project} change={change} />
           </div>

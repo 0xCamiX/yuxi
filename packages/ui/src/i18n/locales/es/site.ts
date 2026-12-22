@@ -2,7 +2,6 @@ import type en from '../en/site'
 
 const site: typeof en = {
   title: "Datos de la visita",
-  description: "Todo funciona sin conexión. Solo el análisis de fotos, la descarga del clima, el mapa y la búsqueda del lugar y la altitud necesitan internet.",
 
   projectSection: "Proyecto y cliente",
   projectName: "Nombre del proyecto",
@@ -70,6 +69,11 @@ const site: typeof en = {
 
   measurementsSection: "Medidas tomadas en la visita",
   measurementsDescription: "Dan la escala al modelo: las fotos solas no permiten medir con confianza.",
+  modelRules: "Ya hay un modelo 3D y es el que se simula: si la bodega mide otra cosa, corríjala también en el modelo.",
+  modelDiffers: "Estas medidas no son las del modelo 3D",
+  modelDiffersLine: "{name}: {visit} aquí, {model} en el modelo.",
+  modelDiffersText: "La simulación, la propuesta y el reporte usan las del modelo; cambiarlas aquí no lo actualiza.",
+  goToModel: "Ir al modelo 3D",
   length: "Largo (muros A y C)",
   width: "Ancho (muros B y D)",
   eaveHeight: "Altura al alero",

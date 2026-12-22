@@ -3,7 +3,7 @@
 // language and keeps the history of generated reports.
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { FileDownIcon, Share2Icon } from 'lucide-react'
+import { FileDownIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Field, LoadingState, Notice, Section, SelectField, Spinner, SwitchField, Tip } from '@yuxi/ui/components/fields'
 import { Viewer3D, type Viewer3DHandle } from '@yuxi/ui/features/viewer3d/Viewer3D'
@@ -144,6 +144,13 @@ export default function ReportStep() {
   const setSharing = useShareDialog((s) => s.setOpen)
   // Leaving the step closes the dialog with it.
   useEffect(() => () => useShareDialog.getState().setOpen(false), [])
+  // Asked for from the header while there is nothing to publish: say what is missing instead of waiting in silence.
+  const cannotShare = sharing && !shown && !loading ? (blocked?.text ?? (error ? t('generateUnavailable') : null)) : null
+  useEffect(() => {
+    if (!cannotShare) return
+    notify.info(cannotShare)
+    setSharing(false)
+  }, [cannotShare, setSharing])
   useShortcuts(
     [
       { id: 'report-generate', keys: 'mod+enter', group: 'project', label: t('generate'), run: () => void live.current() },
@@ -170,14 +177,6 @@ export default function ReportStep() {
             <Field label={t('language')} className="w-36">
               <SelectField value={reportLocale} options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l] }))} onChange={setReportLocale} aria-label={t('languageHint')} />
             </Field>
-            <Tip label={unavailable ?? ts('shareButtonHint')}>
-              <span className="inline-flex">
-                <Button variant="outline" data-testid="report-share" disabled={!shown} onClick={() => setSharing(true)}>
-                  <Share2Icon />
-                  {ts('shareButton')}
-                </Button>
-              </span>
-            </Tip>
             <Tip label={unavailable ?? t('generateHint')} keys={unavailable ? undefined : 'mod+enter'}>
               <span className="inline-flex">
                 <Button data-testid="report-generate" disabled={!shown || generating} onClick={generate}>

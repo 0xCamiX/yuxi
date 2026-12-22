@@ -1,6 +1,9 @@
-import { Field, FieldGrid, QuantityField, Section, TextField } from '@yuxi/ui/components/fields'
+import { Button } from '@yuxi/ui/components/ui/button'
+import { Field, FieldGrid, Notice, QuantityField, Section, TextField } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
+import type { BuildingModel, Project } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
+import { useWorkspaceNav } from '@/features/workspace/navigation'
 import type { SectionProps } from './section-props'
 
 /** Plan sketch with the wall naming the whole product uses. */
@@ -25,7 +28,47 @@ function WallDiagram({ lengthM, widthM }: { lengthM: number | null; widthM: numb
   )
 }
 
-export function MeasurementsSection({ project, change }: SectionProps) {
+/** Less than this apart, in metres, two measures are the same one rounded. */
+const SAME_M = 0.05
+
+/**
+ * Once the model exists it is the one simulated: these measurements only gave
+ * it its scale. Says so, and which ones no longer match.
+ */
+function ModelNotice({ measurements, envelope }: { measurements: Project['measurements']; envelope: BuildingModel['envelope'] }) {
+  const t = useT('site')
+  const f = useUnits()
+  const goTo = useWorkspaceNav((s) => s.goTo)
+  const different = [
+    { name: t('length'), visit: measurements.lengthM, model: envelope.lengthM },
+    { name: t('width'), visit: measurements.widthM, model: envelope.widthM },
+    { name: t('eaveHeight'), visit: measurements.eaveHeightM, model: envelope.eaveHeightM },
+  ].filter((m) => m.visit !== null && Math.abs(m.visit - m.model) > SAME_M)
+  if (different.length === 0) return <p className="text-xs leading-snug text-muted-foreground" data-testid="measurements-match">{t('modelRules')}</p>
+  return (
+    <Notice
+      tone="warning"
+      title={t('modelDiffers')}
+      action={
+        <Button size="sm" variant="outline" onClick={() => goTo('model')}>
+          {t('goToModel')}
+        </Button>
+      }
+    >
+      <ul className="tabular-nums" data-testid="measurements-differ">
+        {different.map((m) => (
+          <li key={m.name}>{t('modelDiffersLine', { name: m.name, visit: f.length(m.visit, 2), model: f.length(m.model, 2) })}</li>
+        ))}
+      </ul>
+      <p className="mt-1">{t('modelDiffersText')}</p>
+    </Notice>
+  )
+}
+
+export function MeasurementsSection({ project, change, envelope }: SectionProps & {
+  /** Size of the building in the 3D model; `null` until there is one. */
+  envelope: BuildingModel['envelope'] | null
+}) {
   const t = useT('site')
   const m = project.measurements
   return (
@@ -51,6 +94,11 @@ export function MeasurementsSection({ project, change }: SectionProps) {
         </FieldGrid>
         <WallDiagram lengthM={m.lengthM} widthM={m.widthM} />
       </div>
+      {envelope && (
+        <div className="mt-3">
+          <ModelNotice measurements={m} envelope={envelope} />
+        </div>
+      )}
     </Section>
   )
 }

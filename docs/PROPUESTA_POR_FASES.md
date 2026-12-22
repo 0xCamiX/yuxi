@@ -8,8 +8,8 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
 
 ## Cómo funciona
 
-- En **Propuesta → Nueva opción → Dividir en dos fases**, o con el botón de
-  capas en cada tarjeta de **Opciones**, se elige:
+- En **Propuesta → Opciones**, con **Dividir en dos fases** en la tarjeta de
+  la propuesta, se elige:
   - **La fase 1 instala:** del 10 al 90 % (atajos de 25, 50 y 75 %).
   - **Dónde va la fase 1:**
     - **Sobre las fuentes de calor:** primero los equipos más cercanos a las
@@ -124,8 +124,8 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
 ## Pestañas Fase 1 y Fase 2
 
 - Con una propuesta en dos fases, las pestañas son **Recomendación · Fase 1 ·
-  Fase 2**. La comparación de opciones queda en el menú «Nueva opción» →
-  «Comparar las opciones».
+  Fase 2 · Opciones**. Marcar como final, duplicar, dividir y quitar se hace
+  solo en **Opciones**, en la tarjeta de cada propuesta.
 - Cada fase se edita por su lado: cantidad, modelo y reparto (sobre la
   cumbrera, sobre las fuentes de calor, a mano…). Los equipos de una fase se
   ubican sin encimarse con los de la otra.

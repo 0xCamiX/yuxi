@@ -1,12 +1,13 @@
-// The open proposal: title, note and whether it is the final one, its turbine
-// groups, the thermal paint, how it performs, the inlet louvers and the supply
-// fans it adds and what it all costs.
+// The open proposal: title and note, its turbine groups, the thermal paint, how
+// it performs, the inlet louvers and the supply fans it adds and what it all
+// costs. Marking it as final, duplicating, splitting or removing it is done on
+// its card of the options tab.
 
 import { PlusIcon } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@yuxi/ui/components/ui/table'
-import { Field, Pill, Section, Spinner, SwitchField, TextAreaField, TextField } from '@yuxi/ui/components/fields'
+import { Field, Pill, Section, Spinner, TextAreaField, TextField, Tip } from '@yuxi/ui/components/fields'
 import { useScenarioName } from '@yuxi/ui/features/simulation/labels'
 import { useT } from '@yuxi/ui/i18n'
 import type { BuildingModel, Catalog, FanSpec, Proposal, Scenario, Simulation, SupplySizing, TurbineGroup } from '@yuxi/ui/lib/types'
@@ -19,7 +20,7 @@ import { LouversEditor } from './LouversEditor'
 import { composedTitle, proposalCost } from './proposal-utils'
 import { SupplyFansEditor } from './SupplyFansEditor'
 
-export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, currency, scenarios, targetAch, simulation, simulating, selectedGroup, onSelectGroup, onChange, onFinal, onRedistribute, onAddUnit, keepManual, onKeepManual, onAddGroup, onAddLouver, onAddSupplyFan, onCompensate, onRemove, onOpenPlan }: {
+export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, currency, scenarios, targetAch, simulation, simulating, selectedGroup, onSelectGroup, onChange, onRedistribute, onAddUnit, keepManual, onKeepManual, onAddGroup, onAddLouver, onAddSupplyFan, onCompensate, onOpenPlan, onOpenOptions }: {
   proposal: Proposal
   model: BuildingModel
   catalog: Catalog | null
@@ -35,8 +36,6 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
   selectedGroup: number
   onSelectGroup: (index: number) => void
   onChange: (mutate: (proposal: Proposal) => void) => void
-  /** Marks this proposal as the final one, or back as a draft. */
-  onFinal: (final: boolean) => void
   onRedistribute: (index: number, changes?: Partial<TurbineGroup>) => void
   onAddUnit: (index: number) => void
   keepManual: boolean
@@ -46,8 +45,9 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
   onAddSupplyFan: () => void
   /** Sizes the supply fans of `fan` for the target and puts them in the proposal. */
   onCompensate: (fan: FanSpec) => Promise<SupplySizing | undefined>
-  onRemove: () => void
   onOpenPlan: () => void
+  /** Shows every proposal, where one is marked as final, duplicated, split or removed. */
+  onOpenOptions: () => void
 }) {
   const t = useT('proposal')
   const tc = useT('common')
@@ -73,9 +73,11 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
         }
         description={t('editorHint')}
         actions={
-          <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" data-testid="proposal-remove" onClick={onRemove}>
-            {tc('remove')}
-          </Button>
+          <Tip label={t('seeOptionsHint')}>
+            <Button size="sm" variant="outline" data-testid="proposal-see-options" onClick={onOpenOptions}>
+              {t('seeOptions')}
+            </Button>
+          </Tip>
         }
       >
         <div className="flex flex-col gap-3">
@@ -85,7 +87,6 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
           <Field label={t('noteLabel')} hint={t('noteHint')}>
             <TextAreaField value={proposal.note} rows={2} onChange={(v) => onChange((p) => (p.note = v))} />
           </Field>
-          <SwitchField checked={final} label={t('finalLabel')} description={t('finalHint')} onChange={onFinal} />
         </div>
       </Section>
 

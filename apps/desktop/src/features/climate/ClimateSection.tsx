@@ -35,6 +35,7 @@ export function ClimateSection({ project, provider, busy, onDownload, onUseCity,
   const te = useT('enums')
   const f = useUnits()
   const goTo = useWorkspaceNav((s) => s.goTo)
+  const list = (names: string[]) => new Intl.ListFormat(t.locale, { type: 'conjunction' }).format(names)
   const cities = useSession((s) => s.lists?.cities) ?? []
   const { climate, location } = project
   const hasPoint = location.lat !== null && location.lon !== null
@@ -111,6 +112,8 @@ export function ClimateSection({ project, provider, busy, onDownload, onUseCity,
             {cityPicker}
           </EmptyState>
         )}
+
+        {cities.length > 0 && <p className="text-xs leading-snug text-muted-foreground" data-testid="climate-cities-note">{t('cityPresetNote', { cities: list(cities.map((c) => c.name)) })}</p>}
 
         {climate && climate.months.length > 0 && (
           <>

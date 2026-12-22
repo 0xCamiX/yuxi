@@ -3,6 +3,7 @@
 // auto-saved draft the advisor corrects with what was seen on the visit.
 
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '@yuxi/ui/components/ui/button'
 import { useT } from '@yuxi/ui/i18n'
 import type { Project, WeatherProviderId } from '@yuxi/ui/lib/types'
 import { call } from '@/lib/api'
@@ -11,8 +12,8 @@ import { useDraft } from '@/lib/save-queue'
 import { useShortcuts } from '@/lib/shortcuts'
 import { useBundle, useProject } from '@/stores/project'
 import { StepScroll } from '@/features/workspace/layout'
+import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { ClimateSection, type ClimateTask } from './ClimateSection'
-import { OpeningStatesSection } from './OpeningStatesSection'
 import { ScenariosSection } from './ScenariosSection'
 
 /** A new custom scenario starts as a copy of the design one, so only what differs needs typing. */
@@ -41,6 +42,7 @@ export default function ClimateStep() {
   const bundle = useBundle()
   const saveProject = useProject((s) => s.saveProject)
   const run = useProject((s) => s.run)
+  const goTo = useWorkspaceNav((s) => s.goTo)
   const { value: project, change, flush } = useDraft(bundle.project, saveProject, (e) => notify.error(e))
   const projectId = bundle.project.id
   const [busy, setBusy] = useState<ClimateTask | null>(null)
@@ -81,7 +83,7 @@ export default function ClimateStep() {
     [t],
   )
 
-  const openings = bundle.model?.model.openings
+  const hasOpenings = (bundle.model?.model.openings.length ?? 0) > 0
   return (
     <StepScroll width="wide">
       <div className="flex flex-col gap-4" data-testid="climate-step">
@@ -92,7 +94,14 @@ export default function ClimateStep() {
         {/* The climate and the design month come from the saved project; the location may still be a draft. */}
         <ClimateSection project={{ ...bundle.project, location: project.location, scenarios: project.scenarios }} provider={provider} busy={busy} onDownload={download} onUseCity={useCity} onDesignMonth={designMonth} />
         <ScenariosSection scenarios={project.scenarios} change={change} onAdd={addScenario} />
-        {openings && project.scenarios.length > 0 && <OpeningStatesSection openings={openings} scenarios={project.scenarios} change={change} />}
+        {hasOpenings && project.scenarios.length > 0 && (
+          <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground" data-testid="climate-openings">
+            {t('openingsElsewhere')}
+            <Button variant="link" size="sm" className="h-auto p-0" onClick={() => goTo('simulation')}>
+              {t('goToSimulation')}
+            </Button>
+          </p>
+        )}
       </div>
     </StepScroll>
   )
