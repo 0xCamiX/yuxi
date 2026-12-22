@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { useDefaultLayout } from 'react-resizable-panels'
-import { ViewportHostProvider, type ViewportHost, type ViewportKey } from '@yuxi/ui/components/viewport'
+import { ViewportBars, ViewportHostProvider, type ViewportHost, type ViewportKey } from '@yuxi/ui/components/viewport'
 import { useT } from '@yuxi/ui/i18n'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { enterFullscreen } from '@/lib/fullscreen'
@@ -68,7 +68,7 @@ export function StepSplit({ viewport, inspector, inspectorLabel }: {
         <ViewportHostProvider value={host}>
           {/* The same element in both states, so expanding never restarts the 3D view. */}
           <div className={cn('bg-viewport', expanded ? 'fixed inset-0 z-50' : 'absolute inset-0')} data-testid="step-viewport" data-expanded={expanded || undefined}>
-            {viewport}
+            <ViewportBars>{viewport}</ViewportBars>
           </div>
         </ViewportHostProvider>
       </ResizablePanel>
