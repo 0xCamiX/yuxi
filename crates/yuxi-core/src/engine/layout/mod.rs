@@ -43,8 +43,10 @@ pub fn place(model: &BuildingModel, n: u32, throat_cm: f64, strategy: LayoutStra
 }
 
 /// Like [`place`], leaving out spots too close to the turbines in `taken`
-/// (those of an earlier phase): the layout is asked for more units until `n`
-/// fall clear of them, or the roof runs out.
+/// (those of an earlier phase, or placed by hand), which stay where they are:
+/// the layout is asked for more units until `n` fall clear of them. What it has
+/// no room for goes to the highest spots left, and on a full roof the spacing
+/// gives way, so there are always `n`.
 pub fn place_around(model: &BuildingModel, n: u32, throat_cm: f64, strategy: LayoutStrategy, taken: &[[f64; 2]]) -> Vec<[f64; 2]> {
     if taken.is_empty() || n == 0 {
         return place(model, n, throat_cm, strategy);
@@ -61,6 +63,10 @@ pub fn place_around(model: &BuildingModel, n: u32, throat_cm: f64, strategy: Lay
         if found.len() > best.len() {
             best = found;
         }
+    }
+    while best.len() < n as usize {
+        let around: Vec<[f64; 2]> = taken.iter().chain(&best).copied().collect();
+        best.push(scored::free_spot(model, throat_cm, &around));
     }
     best
 }
@@ -91,6 +97,39 @@ mod tests {
     use crate::domain::building::HeatSource;
 
     #[test]
+    fn units_added_to_a_hand_made_layout_go_to_free_spots() {
+        let m = sample_warehouse();
+        let apart = |a: &[f64; 2], b: &[f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let closest = |added: &[[f64; 2]], taken: &[[f64; 2]]| {
+            let all: Vec<[f64; 2]> = taken.iter().chain(added).copied().collect();
+            let mut least = f64::INFINITY;
+            for i in taken.len()..all.len() {
+                for j in 0..i {
+                    least = least.min(apart(&all[i], &all[j]));
+                }
+            }
+            least
+        };
+        // A few units out of place, as left by hand.
+        let hand = vec![[3.0, 4.0], [9.5, 9.0], [15.0, 11.2], [27.0, 16.0]];
+        let around = |n: u32, taken: &[[f64; 2]]| place_around(&m, n, 50.0, LayoutStrategy::Ridge, taken);
+        let added = around(3, &hand);
+        assert_eq!(added.len(), 3);
+        assert!(closest(&added, &hand) >= spacing(50.0) * 0.75 - 1e-9, "{added:?}");
+        // A roof with its ridge rows taken: one more still gets its own spot, inside the plan.
+        let rows = place(&m, 38, 50.0, LayoutStrategy::Ridge);
+        let one = around(1, &rows);
+        assert!(closest(&one, &rows) >= spacing(50.0) * 0.75 - 1e-9, "{one:?}");
+        // Even past what the roof holds, every unit gets a place apart from the rest.
+        let full = place(&m, 150, 50.0, LayoutStrategy::Uniform);
+        let more = around(10, &full);
+        assert_eq!(more.len(), 10);
+        assert!(closest(&more, &full) > 0.2, "{more:?}");
+        assert!(more.iter().all(|p| (0.0..=30.0).contains(&p[0]) && (0.0..=20.0).contains(&p[1])));
+        assert!(around(0, &hand).is_empty());
+    }
+
+    #[test]
     fn a_later_phase_keeps_clear_of_the_turbines_already_there() {
         let m = sample_warehouse();
         let first = place(&m, 4, 50.0, LayoutStrategy::Ridge);
@@ -98,6 +137,13 @@ mod tests {
         assert_eq!(second.len(), 4);
         for p in &second {
             assert!(first.iter().all(|t| (t[0] - p[0]).hypot(t[1] - p[1]) >= 1.5 * 0.75 - 1e-9), "{p:?} near {first:?}");
+        }
+        // The rows by the ridge do not hold both phases: phase 2 still gets every unit asked for.
+        for strategy in [LayoutStrategy::Ridge, LayoutStrategy::Uniform, LayoutStrategy::HeatSources, LayoutStrategy::AwayFromInlets] {
+            let first = place(&m, 20, 78.0, strategy);
+            for n in [18, 20, 23, 40] {
+                assert_eq!(place_around(&m, n, 78.0, strategy, &first).len(), n as usize, "{strategy:?} with {n}");
+            }
         }
     }
 

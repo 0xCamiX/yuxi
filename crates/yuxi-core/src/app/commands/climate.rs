@@ -5,12 +5,14 @@ use crate::app::registry::{MinRole, Registry};
 use crate::clock;
 use crate::domain::climate::{city_climate, generate_scenarios, summarize};
 use crate::domain::message::{keys, AppError, AppResult};
+use crate::domain::places::NamedPoint;
 use crate::domain::project::{Project, Scenario};
 use crate::services::map_link::{self, Located};
 use serde::{Deserialize, Serialize};
 
 pub fn register(r: &mut Registry) {
     r.register("location_elevation", MinRole::Advisor, location_elevation);
+    r.register("location_name", MinRole::Advisor, location_name);
     r.register("location_from_link", MinRole::Advisor, location_from_link);
     r.register("climate_download", MinRole::Advisor, climate_download);
     r.register("climate_use_city", MinRole::Advisor, climate_use_city);
@@ -26,7 +28,7 @@ fn check_coordinates(lat: f64, lon: f64) -> AppResult<()> {
 }
 
 #[derive(Deserialize)]
-struct ElevationArgs {
+struct PointArgs {
     lat: f64,
     lon: f64,
 }
@@ -37,10 +39,17 @@ struct Elevation {
     elevation_m: f64,
 }
 
-fn location_elevation(ctx: &Ctx, args: ElevationArgs) -> AppResult<Elevation> {
+fn location_elevation(ctx: &Ctx, args: PointArgs) -> AppResult<Elevation> {
     check_coordinates(args.lat, args.lon)?;
     let weather = ctx.repos().settings.settings()?.weather;
     Ok(Elevation { elevation_m: ctx.core.providers().elevation(&weather).elevation_m(args.lat, args.lon)? })
+}
+
+/// What the point is called: the place, its municipality and department.
+/// `null` where the map has no name for it.
+fn location_name(ctx: &Ctx, args: PointArgs) -> AppResult<Option<NamedPoint>> {
+    check_coordinates(args.lat, args.lon)?;
+    ctx.core.providers().place_names().name_of(args.lat, args.lon)
 }
 
 #[derive(Deserialize)]

@@ -964,6 +964,8 @@ export interface AppInfo {
   currency: string
 }
 export interface AchRange { use: UseType; min: number; max: number; suggested: number }
+/** What the map calls a point. `address` is the nearest road mapped, so it is approximate. */
+export interface NamedPoint { name: string | null; locality: string | null; address: string; municipality: string | null; department: string | null }
 export interface Place { name: string; department: string; lat: number; lon: number; altitudeM: number }
 export interface Lists {
   shots: ShotDef[]

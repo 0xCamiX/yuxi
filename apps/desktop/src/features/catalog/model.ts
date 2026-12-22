@@ -1,5 +1,6 @@
 // Blank catalog records and small pure helpers shared by the catalog screens.
 
+import { fold } from '@yuxi/ui/lib/format'
 import type { CurvePoint, RoofMaterial, TurbineBase, TurbineModel } from '@yuxi/ui/lib/types'
 import type { Formatter } from '@yuxi/ui/lib/units'
 
@@ -59,14 +60,8 @@ export function flexNum(f: Formatter, v: number | null | undefined, max = 2): st
   return f.num(v, digits)
 }
 
-const fold = (text: string) =>
-  text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-
 /** Case- and accent-insensitive "contains" over several texts, for the search box. */
 export function matches(query: string, ...texts: string[]): boolean {
-  const q = fold(query.trim())
+  const q = fold(query)
   return q === '' || texts.some((text) => fold(text).includes(q))
 }

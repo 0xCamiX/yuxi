@@ -62,6 +62,7 @@
   "error.io": "Error de archivo: {detail}",
   "error.keychain": "No se pudo usar el llavero del sistema: {detail}",
   "error.location.link_not_supported": "Ese no es un enlace de Google Maps. Pegue el enlace que da el botón Compartir de Google Maps, o las coordenadas.",
+  "error.network.place_unavailable": "Sin conexión: no se pudo consultar cómo se llama el lugar ({detail}).",
   "error.location.link_unreachable": "Sin conexión: no se pudo abrir el enlace del mapa ({detail}). Pegue las coordenadas.",
   "error.location.link_without_coordinates": "El enlace no dice dónde queda el punto. En Google Maps, mantenga presionado el techo del recinto hasta que aparezca el pin y comparta ese enlace.",
   "error.location.out_of_range": "La latitud o la longitud están fuera de rango.",

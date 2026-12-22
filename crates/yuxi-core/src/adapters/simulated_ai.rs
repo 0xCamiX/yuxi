@@ -104,6 +104,10 @@ impl ProviderFactory for SimulatedProviders {
         crate::adapters::elevation_provider(settings)
     }
 
+    fn place_names(&self) -> Box<dyn crate::ports::geocoding::PlaceNames> {
+        Box::new(crate::adapters::nominatim::Nominatim)
+    }
+
     fn links(&self) -> Box<dyn crate::ports::links::LinkResolver> {
         Box::new(crate::adapters::http_links::HttpLinks)
     }

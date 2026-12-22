@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDownIcon, FanIcon, LayersIcon, PlusIcon, RefreshCwIcon, SparklesIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
+import type { PlanUnit } from '@yuxi/ui/features/proposal/RoofPlan'
 import { EmptyState, Notice, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
 import type { Alternative, FanSpec, LayoutStrategy, PhaseFocus, Proposal, ProposalsComparison, Recommendation, TurbineGroup, WallSpot } from '@yuxi/ui/lib/types'
@@ -30,10 +31,14 @@ import { useSession } from '@/stores/session'
 import { ProposalEditor } from './ProposalEditor'
 import { PhaseDialog } from './PhaseDialog'
 import { ProposalOptions } from './ProposalOptions'
-import { newGroup, newLouver, newSupplyFan, proposalTitle, throatOf } from './proposal-utils'
+import { MAX_TURBINES, newGroup, newLouver, newSupplyFan, proposalTitle, throatOf } from './proposal-utils'
 import { ProposalViewport, type ProposalView } from './ProposalViewport'
 import { usePhaseStages } from './stages'
 import { RecommendationPanel } from './RecommendationPanel'
+
+const KEEP_MANUAL_KEY = 'yuxi.proposal.keepManual'
+/** Two units closer than this are the same spot. */
+const SAME_SPOT_M = 0.25
 
 export default function ProposalStep() {
   const t = useT('proposal')
@@ -304,29 +309,110 @@ export default function ProposalStep() {
     setTab('proposal')
   }
 
+  // A layout made by hand is kept when the quantity or the model changes, unless the advisor turns it off.
+  const [keepManual, setKeepManual] = useState(() => localStorage.getItem(KEEP_MANUAL_KEY) !== 'off')
+  const changeKeepManual = (keep: boolean) => {
+    localStorage.setItem(KEEP_MANUAL_KEY, keep ? 'on' : 'off')
+    setKeepManual(keep)
+  }
+  /** What the hand-made layout being edited belongs to: its own marks and removed units go with it. */
+  const layoutKey = `${editing?.id}|${editing?.groups.length ?? 0}`
+  // Units just added, ringed on the plan until they are dragged to their place.
+  const [fresh, setFresh] = useState<{ key: string; units: PlanUnit[] }>({ key: '', units: [] })
+  const freshUnits = fresh.key === layoutKey ? fresh.units : []
+  // Units a lower quantity took out, to put them back where they were if it goes up again (typing "40" over "38" passes by "4").
+  const removed = useRef<{ key: string; units: [number, number][] }>({ key: '', units: [] })
+
+  /** Units of every other group and of the other phase: what the ones added to `index` keep clear of. */
+  const otherUnits = (index: number): [number, number][] => [...otherPhase(), ...(latest.current?.groups ?? []).flatMap((g, i) => (i === index ? [] : g.positions))]
+
   // Each layout request supersedes the one before it (typing "12" asks for 1, then for 12).
   const layoutRequest = useRef(0)
-  /** Applies model, quantity or strategy changes and asks the core for new positions. */
-  const redistribute = async (index: number, changes: Partial<TurbineGroup> = {}) => {
+  /**
+   * Changes the quantity or the model of a hand-made group without moving its units: fewer drops the last
+   * ones, more puts back those dropped before and places the rest in free spots.
+   */
+  const resize = async (index: number, base: TurbineGroup, changes: Partial<TurbineGroup>) => {
+    if (!model) return
+    const request = ++layoutRequest.current
+    const key = `${layoutKey}|${index}`
+    const stash = removed.current.key === key ? removed.current.units : []
+    const quantity = changes.quantity ?? base.positions.length
+    const kept = base.positions.slice(0, quantity)
+    const cut = base.positions.slice(quantity)
+    const free = stash.filter((s) => kept.every((k) => Math.hypot(k[0] - s[0], k[1] - s[1]) >= SAME_SPOT_M))
+    const back = free.slice(0, quantity - kept.length)
+    const missing = quantity - kept.length - back.length
+    const throatCm = throatOf(catalog, changes.modelId ?? base.modelId)
+    const added = missing > 0 ? await call('turbines_layout', { model, quantity: missing, throatCm, avoid: [...otherUnits(index), ...kept, ...back] }) : []
+    if (request !== layoutRequest.current) return
+    removed.current = { key, units: [...cut, ...free.slice(back.length)] }
+    const positions = [...kept, ...back, ...added]
+    changeProposal((p) => {
+      if (p.groups[index]) Object.assign(p.groups[index], changes, { quantity: positions.length, positions })
+    })
+    const firstAdded = positions.length - added.length
+    setFresh({ key: layoutKey, units: [...freshUnits.filter((u) => u.group !== index || u.index < quantity), ...added.map((_, i) => ({ group: index, index: firstAdded + i }))] })
+  }
+  /**
+   * Applies model, quantity or strategy changes and asks the core for new positions. A layout made by hand
+   * stays when only the quantity or the model changes; any other way of losing it is asked first.
+   * Returns whether the units were laid out again.
+   */
+  const redistribute = async (index: number, changes: Partial<TurbineGroup> = {}): Promise<boolean> => {
     const base = latest.current?.groups[index]
-    if (!base || !model) return
+    if (!base || !model) return false
+    if (keepManual && base.strategy === 'manual') {
+      if (!changes.strategy && (changes.quantity !== undefined || changes.modelId !== undefined)) {
+        await resize(index, base, changes)
+        return false
+      }
+      if (!(await confirm({ title: t('discardManualTitle'), description: t('discardManualText'), confirmLabel: t('redistribute'), destructive: true }))) return false
+    }
     const next = { ...base, ...changes }
     // A hand-made layout cannot be recomputed: fall back to the default strategy.
     const strategy: LayoutStrategy = next.strategy === 'manual' ? 'ridge' : next.strategy
     const request = ++layoutRequest.current
     const positions = await call('turbines_layout', { model, quantity: next.quantity, throatCm: throatOf(catalog, next.modelId), strategy, avoid: otherPhase() })
-    if (request !== layoutRequest.current) return
+    if (request !== layoutRequest.current) return false
     changeProposal((p) => {
       if (p.groups[index]) Object.assign(p.groups[index], changes, { strategy, positions })
     })
+    removed.current = { key: '', units: [] }
+    setFresh({ key: '', units: [] })
+    return true
   }
-  const move = (groupIndex: number, unit: number, position: [number, number]) =>
+  const move = (groupIndex: number, unit: number, position: [number, number]) => {
     changeProposal((p) => {
       const g = p.groups[groupIndex]
       if (!g?.positions[unit]) return
       g.strategy = 'manual'
       g.positions[unit] = position
     })
+    if (freshUnits.length > 0) setFresh({ key: layoutKey, units: freshUnits.filter((u) => u.group !== groupIndex || u.index !== unit) })
+  }
+  const adding = useRef(false)
+  /** One turbine more in the group, in a free spot: the others stay where they are and it is dragged from there. */
+  const addUnit = (index: number) => {
+    const base = latest.current?.groups[index]
+    if (!base) return void addGroup()
+    if (!model || adding.current || base.positions.length >= MAX_TURBINES) return
+    adding.current = true
+    void attempt(async () => {
+      const [spot] = await call('turbines_layout', { model, quantity: 1, throatCm: throatOf(catalog, base.modelId), avoid: [...otherUnits(index), ...base.positions] })
+      if (!spot) return
+      changeProposal((p) => {
+        const g = p.groups[index]
+        if (!g) return
+        g.strategy = 'manual'
+        g.positions.push(spot)
+        g.quantity = g.positions.length
+      })
+      setFresh({ key: layoutKey, units: [...freshUnits, { group: index, index: base.positions.length }] })
+      setSelectedGroup(index)
+      setView('plan')
+    }).finally(() => (adding.current = false))
+  }
   const addGroup = () =>
     attempt(async () => {
       const fresh = newGroup(latest.current, catalog)
@@ -379,7 +465,9 @@ export default function ProposalStep() {
   }
   const redistributeSelected = () => {
     if (preview || !latest.current?.groups[group]) return void notify.info(t('redistributeNeedsProposal'))
-    attempt(() => redistribute(group), { success: t('redistributed') })
+    void attempt(async () => {
+      if (await redistribute(group)) notify.success(t('redistributed'))
+    })
   }
 
   // Shortcuts call the latest handlers without re-registering on every render.
@@ -405,6 +493,7 @@ export default function ProposalStep() {
       selectedGroup={group}
       onSelectGroup={setSelectedGroup}
       onMove={move}
+      fresh={freshUnits}
       onMoveFan={moveFan}
       onApply={apply}
       onStopPreview={() => setPreviewId(null)}
@@ -441,6 +530,9 @@ export default function ProposalStep() {
             onChange={changeProposal}
             onFinal={(final) => setFinal(pair ? pair.complete.id : target.id, final)}
             onRedistribute={(index, changes) => void attempt(() => redistribute(index, changes))}
+            onAddUnit={addUnit}
+            keepManual={keepManual}
+            onKeepManual={changeKeepManual}
             onAddGroup={addGroup}
             onAddLouver={addLouver}
             onAddSupplyFan={addSupplyFan}

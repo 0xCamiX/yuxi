@@ -363,6 +363,8 @@ pub mod keys {
         ERROR_NETWORK_WEATHER_UNREACHABLE = "error.network.weather_unreachable";
         /// `detail`
         ERROR_NETWORK_ELEVATION_UNAVAILABLE = "error.network.elevation_unavailable";
+        /// `detail`
+        ERROR_NETWORK_PLACE_UNAVAILABLE = "error.network.place_unavailable";
         ERROR_LOCATION_OUT_OF_RANGE = "error.location.out_of_range";
         ERROR_LOCATION_LINK_NOT_SUPPORTED = "error.location.link_not_supported";
         /// `detail`

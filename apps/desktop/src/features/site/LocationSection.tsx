@@ -1,16 +1,17 @@
 // Where the building is. Exact coordinates drive the climate download and the
 // air density, so there are four ways to give them: the Google Maps link the
 // client shares (or pasted coordinates), the map, a town centre or the photos'
-// GPS; the altitude can then be looked up for that point.
+// GPS. A new point is then looked up by itself: what the place is called, its
+// municipality and the altitude of the terrain.
 
-import { lazy, Suspense, useMemo, useState } from 'react'
-import { BuildingIcon, CameraIcon, ChevronDownIcon, ExternalLinkIcon, MapIcon, MountainIcon, XIcon } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { BuildingIcon, CameraIcon, ChevronDownIcon, ExternalLinkIcon, MapIcon, MapPinnedIcon, XIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Input } from '@yuxi/ui/components/ui/input'
 import { Field, FieldGrid, IconButton, Notice, NumberField, Pill, QuantityField, Section, SelectField, Spinner, TextField, Tip } from '@yuxi/ui/components/fields'
 import { useMessage, useT } from '@yuxi/ui/i18n'
 import { isWebLink, parseCoordinates } from '@yuxi/ui/lib/format'
-import type { LocationSource, Photo, Shelter, Terrain } from '@yuxi/ui/lib/types'
+import type { LocationSource, NamedPoint, Photo, Shelter, Terrain } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { call, openMapLink } from '@/lib/api'
 import { attempt, notify } from '@/lib/notify'
@@ -18,6 +19,11 @@ import { useSession } from '@/stores/session'
 import { ReasonTip } from '@/features/workspace/ReasonTip'
 import type { SectionProps } from './section-props'
 import { PlacePicker } from './PlacePicker'
+import { nearestTown, sameName } from './places'
+import { SpotCard, type Spot } from './SpotCard'
+
+/** How long a typed coordinate must rest before it is looked up. */
+const TYPING_MS = 1200
 
 const MapPickerDialog = lazy(() => import('./MapPickerDialog'))
 
@@ -111,52 +117,86 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
   const t = useT('site')
   const tc = useT('common')
   const te = useT('enums')
-  const f = useUnits()
   const lists = useSession((s) => s.lists)
   const location = project.location
   const [mapOpen, setMapOpen] = useState(false)
   // Opened at least once: from then on the dialog stays mounted so it can animate out.
   const [mapLoaded, setMapLoaded] = useState(false)
-  const [elevation, setElevation] = useState<'idle' | 'offer' | 'busy'>('idle')
+  // What was found at the point; null until it is looked up.
+  const [spot, setSpot] = useState<Spot | null>(null)
   const point = location.lat !== null && location.lon !== null ? { lat: location.lat, lon: location.lon } : null
   const cityCentre = (lists?.places ?? []).find((c) => c.name === location.city)
   const gps = photos.flatMap((p) => (p.gps ? [p.gps] : []))
 
-  const setPoint = (lat: number, lon: number, source: LocationSource) => {
+  // Only the last point asked for counts, and none once the section is gone.
+  const lookup = useRef(0)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(
+    () => () => {
+      lookup.current = -1
+      clearTimeout(timer.current)
+    },
+    [],
+  )
+  /** The address the last lookup wrote: a newer one may replace it, never one the advisor typed. */
+  const foundAddress = useRef('')
+
+  /** Looks up the name of the point and the altitude of its terrain, and fills them in. */
+  const identify = async (lat: number, lon: number) => {
+    clearTimeout(timer.current)
+    const request = ++lookup.current
+    setSpot({ status: 'busy' })
+    const [name, ground] = await Promise.allSettled([call('location_name', { lat, lon }), call('location_elevation', { lat, lon })])
+    if (request !== lookup.current) return
+    const place: NamedPoint | null = name.status === 'fulfilled' ? name.value : null
+    const altitude = ground.status === 'fulfilled' ? Math.round(ground.value.elevationM) : null
+    const before = latest.current
+    // "Yumbo, zona Acopi" already says the municipality: it stays as typed.
+    const city = place?.municipality && !sameName(before.city, place.municipality) ? place.municipality : null
     change((p) => {
-      p.location.lat = Number(lat.toFixed(6))
-      p.location.lon = Number(lon.toFixed(6))
+      if (altitude !== null) p.location.altitudeM = altitude
+      if (city !== null) p.location.city = city
+      // Without network the address stays; with an answer, the one of the previous point no longer applies.
+      if (name.status === 'fulfilled' && (p.location.address.trim() === '' || p.location.address === foundAddress.current)) {
+        p.location.address = place?.address ?? ''
+        foundAddress.current = p.location.address
+      }
+    })
+    if (name.status === 'rejected' && altitude === null) return setSpot({ status: 'failed', nearest: nearestTown(lists?.places ?? [], lat, lon) })
+    setSpot({
+      status: 'done',
+      place,
+      named: name.status === 'fulfilled',
+      nearest: place ? null : nearestTown(lists?.places ?? [], lat, lon),
+      altitude,
+      altitudeBefore: altitude !== null && Math.round(before.altitudeM) !== altitude ? before.altitudeM : null,
+      cityBefore: city !== null && before.city.trim() !== '' ? before.city : null,
+    })
+  }
+  const latest = useRef(location)
+  latest.current = location
+
+  const setPoint = (lat: number, lon: number, source: LocationSource) => {
+    const at = { lat: Number(lat.toFixed(6)), lon: Number(lon.toFixed(6)) }
+    change((p) => {
+      p.location.lat = at.lat
+      p.location.lon = at.lon
       p.location.source = source
     })
-    // The altitude probably no longer matches: offer to look it up.
-    setElevation('offer')
+    void identify(at.lat, at.lon)
   }
-
-  const lookUpElevation = async () => {
-    if (!point || elevation === 'busy') return
-    setElevation('busy')
-    const result = await attempt(() => call('location_elevation', point))
-    if (!result) return setElevation('offer')
-    change((p) => {
-      p.location.altitudeM = Math.round(result.elevationM)
-    })
-    notify.success(t('elevationFound', { altitude: f.length(result.elevationM, 0) }))
-    setElevation('idle')
+  /** A coordinate being typed is looked up once it settles. */
+  const typed = (lat: number | null, lon: number | null) => {
+    clearTimeout(timer.current)
+    lookup.current++
+    setSpot(null)
+    if (lat !== null && lon !== null) timer.current = setTimeout(() => void identify(lat, lon), TYPING_MS)
   }
-
-  const elevationButton = (
-    <ReasonTip reason={!point && t('elevationNeedsPoint')} label={t('lookUpElevationHint')}>
-      <Button variant="outline" size="sm" disabled={!point || elevation === 'busy'} onClick={lookUpElevation} data-testid="site-elevation">
-        {elevation === 'busy' ? <Spinner /> : <MountainIcon />}
-        {t('lookUpElevation')}
-      </Button>
-    </ReasonTip>
-  )
 
   return (
     <Section title={t('locationSection')} description={t('locationDescription')}>
       <div className="flex flex-col gap-4" data-testid="site-location">
-        <Notice title={t('whyCoordinatesTitle')}>{t('whyCoordinates')}</Notice>
+        {(!point || location.source === 'city') && <Notice title={t('whyCoordinatesTitle')}>{t('whyCoordinates')}</Notice>}
 
         <CoordinatesBox
           onApply={(lat, lon, link) => {
@@ -195,7 +235,8 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
                 p.location = { ...p.location, city: c.name, lat: c.lat, lon: c.lon, altitudeM: c.altitudeM, source: 'city' }
               })
               // The town brings its own altitude; the map opens on it to set the exact point of the building.
-              setElevation('idle')
+              lookup.current++
+              setSpot(null)
               notify.success(t('placePicked', { city: c.name }))
               setMapLoaded(true)
               setMapOpen(true)
@@ -215,8 +256,33 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
               </Button>
             </Tip>
           )}
-          {elevationButton}
+          <ReasonTip reason={!point && t('identifyNeedsPoint')} label={t('identifyHint')}>
+            <Button variant="outline" size="sm" disabled={!point || spot?.status === 'busy'} onClick={() => point && void identify(point.lat, point.lon)} data-testid="site-identify">
+              {spot?.status === 'busy' ? <Spinner /> : <MapPinnedIcon />}
+              {t('identify')}
+            </Button>
+          </ReasonTip>
         </div>
+
+        {spot && (
+          <SpotCard
+            spot={spot}
+            address={location.address}
+            onUseAddress={(address) => {
+              foundAddress.current = address
+              change((p) => void (p.location.address = address))
+            }}
+            onAltitudeBack={(altitude) => {
+              change((p) => void (p.location.altitudeM = altitude))
+              setSpot((now) => (now?.status === 'done' ? { ...now, altitude: null, altitudeBefore: null } : now))
+            }}
+            onCityBack={(city) => {
+              change((p) => void (p.location.city = city))
+              setSpot((now) => (now?.status === 'done' ? { ...now, cityBefore: null } : now))
+            }}
+            onRetry={() => point && void identify(point.lat, point.lon)}
+          />
+        )}
 
         <FieldGrid columns={3}>
           <Field label={t('latitude')}>
@@ -232,7 +298,7 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
                   p.location.lat = v
                   p.location.source = 'manual'
                 })
-                if (v !== null && location.lon !== null) setElevation('offer')
+                typed(v, location.lon)
               }}
             />
           </Field>
@@ -249,7 +315,7 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
                   p.location.lon = v
                   p.location.source = 'manual'
                 })
-                if (v !== null && location.lat !== null) setElevation('offer')
+                typed(location.lat, v)
               }}
             />
           </Field>
@@ -261,12 +327,7 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
               max={5000}
               decimals={0}
               step={10}
-              onChange={(v) => {
-                change((p) => {
-                  p.location.altitudeM = v ?? 0
-                })
-                setElevation('idle')
-              }}
+              onChange={(v) => change((p) => void (p.location.altitudeM = v ?? 0))}
             />
           </Field>
         </FieldGrid>
@@ -277,26 +338,6 @@ export function LocationSection({ project, change, photos }: SectionProps & { ph
             {point ? te.dyn(`locationSource.${location.source}`) : t('noCoordinates')}
           </Pill>
         </div>
-
-        {elevation !== 'idle' && point && (
-          <Notice
-            tone="info"
-            title={t('elevationOfferTitle')}
-            action={
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button variant="ghost" size="sm" onClick={() => setElevation('idle')}>
-                  {t('elevationDismiss')}
-                </Button>
-                <Button size="sm" disabled={elevation === 'busy'} onClick={lookUpElevation} data-testid="site-elevation-offer">
-                  {elevation === 'busy' && <Spinner />}
-                  {t('lookUpElevation')}
-                </Button>
-              </div>
-            }
-          >
-            {t('elevationOffer')}
-          </Notice>
-        )}
 
         <FieldGrid columns={2}>
           <Field label={t('city')}>

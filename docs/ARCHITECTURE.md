@@ -59,6 +59,7 @@ src/
     ai.rs            AiGateway: send a vision request, test a credential
     weather.rs       WeatherProvider: hourly series for a coordinate and year
     elevation.rs     ElevationProvider
+    geocoding.rs     PlaceNames (place and municipality of a coordinate)
     links.rs         LinkResolver: follows a shared map link
     share.rs         ShareService: the service that hosts the links clients open
     secrets.rs       SecretStore
@@ -69,6 +70,7 @@ src/
     open_meteo.rs    WeatherProvider + ElevationProvider
     nasa_power.rs    WeatherProvider (free for commercial use, coarser grid)
     http_links.rs    LinkResolver over HTTP (Google Maps short links)
+    nominatim.rs     PlaceNames over OpenStreetMap's Nominatim (one request at a time, with attribution)
     share_http.rs    ShareService over HTTP (the `apps/share` app); share_memory.rs for tests and the dev bridge
     keychain.rs      SecretStore over the OS keychain; in-memory variant for tests
     sqlite/          Repositories over rusqlite, schema migrations, project archive (.yuxi)

@@ -1,11 +1,12 @@
 // One group of identical turbines: model, quantity, neck, base and how the
 // units are spread over the roof. Changing model, quantity or strategy asks
-// the core for new positions; dragging on the roof plan makes it manual.
+// the core for new positions; dragging on the roof plan makes it manual, and
+// then the units stay put unless the advisor turns that off.
 
-import { AlignHorizontalSpaceAroundIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
+import { AlignHorizontalSpaceAroundIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@yuxi/ui/components/ui/button'
-import { Field, FieldGrid, IconButton, Notice, NumberField, QuantityField, SelectField, Tip } from '@yuxi/ui/components/fields'
+import { Field, FieldGrid, IconButton, Notice, NumberField, QuantityField, SelectField, SwitchField, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
 import { alignInRows, rowAxis } from '@yuxi/ui/lib/align'
 import type { BuildingModel, Catalog, LayoutStrategy, TurbineGroup } from '@yuxi/ui/lib/types'
@@ -16,7 +17,7 @@ const STRATEGIES: LayoutStrategy[] = ['ridge', 'uniform', 'heat_sources', 'away_
 /** Select value for "let the core pick the base"; base ids never look like this. */
 const AUTO_BASE = '__auto__'
 
-export function GroupEditor({ group, index, count, model, catalog, selected, onSelect, onChange, onRedistribute, onRemove, onOpenPlan }: {
+export function GroupEditor({ group, index, count, model, catalog, selected, onSelect, onChange, onRedistribute, onAddUnit, keepManual, onKeepManual, onRemove, onOpenPlan }: {
   group: TurbineGroup
   index: number
   /** Groups in the proposal: the last one cannot be removed here. */
@@ -28,6 +29,11 @@ export function GroupEditor({ group, index, count, model, catalog, selected, onS
   onChange: (mutate: (group: TurbineGroup) => void) => void
   /** Applies the changes and lays the units out again with the group's strategy. */
   onRedistribute: (changes?: Partial<TurbineGroup>) => void
+  /** Adds one unit in a free spot, leaving the others where they are. */
+  onAddUnit: () => void
+  /** Whether a layout made by hand survives a change of quantity or model. */
+  keepManual: boolean
+  onKeepManual: (keep: boolean) => void
   onRemove: () => void
   onOpenPlan: () => void
 }) {
@@ -88,8 +94,15 @@ export function GroupEditor({ group, index, count, model, catalog, selected, onS
           </Button>
         </Tip>
       </div>
+      {group.strategy === 'manual' && <SwitchField checked={keepManual} onChange={onKeepManual} label={t('keepManual')} description={keepManual ? t('keepManualOn') : t('keepManualOff')} />}
       {group.strategy === 'manual' && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Tip label={t('addUnitHint', { model: turbines.find((x) => x.id === group.modelId)?.name ?? group.modelId })}>
+            <Button variant="outline" size="sm" data-testid="proposal-add-unit" disabled={group.positions.length >= MAX_TURBINES} onClick={onAddUnit}>
+              <PlusIcon />
+              {t('addUnit')}
+            </Button>
+          </Tip>
           <Tip label={t('alignRowsHint')}>
             <Button variant="outline" size="sm" data-testid="proposal-align-rows" disabled={group.positions.length < 2} onClick={() => onChange((g) => (g.positions = alignInRows(g.positions, rowAxis(model))))}>
               <AlignHorizontalSpaceAroundIcon />

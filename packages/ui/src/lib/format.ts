@@ -2,6 +2,9 @@
 
 import type { Locale, Role, WallId } from './types'
 
+/** Lower case and without accents, so "bogota" finds Bogotá. */
+export const fold = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim()
+
 const TAG: Record<Locale, string> = { en: 'en-US', es: 'es-CO' }
 
 export function formatNumber(v: number | null | undefined, digits: number, locale: Locale): string {

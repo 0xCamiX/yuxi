@@ -7,7 +7,7 @@
 // sign-in.
 
 import type {
-  AppInfo, BuildingModel, Catalog, CatalogChange, Estimate, FanModel, FanSpec, Finding, FlowField, JobState, LayoutStrategy, Lists, Measurement,
+  AppInfo, BuildingModel, Catalog, CatalogChange, Estimate, FanModel, FanSpec, Finding, FlowField, JobState, LayoutStrategy, Lists, Measurement, NamedPoint,
   ModelCalibration, ModelVersion, PhaseFocus, Photo, Preferences, Project, ProjectBundle, ProjectSummary, Proposal, ProposalsComparison, Recommendation, ReportData,
   RoofCoating, Settings, ShareLink, ShareOptions, SimResult, Simulation, SupplySizing, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
 } from './types'
@@ -78,6 +78,8 @@ export interface Commands {
   // --- Location, climate and scenarios -------------------------------------
   /** Terrain elevation from a 90 m digital elevation model. Needs network. */
   location_elevation: { args: { lat: number; lon: number }; result: { elevationM: number } }
+  /** What the point is called (OpenStreetMap): place, municipality and department; null where the map has no name for it. Needs network. */
+  location_name: { args: { lat: number; lon: number }; result: NamedPoint | null }
   /** Reads the point out of a Google Maps link. Short links (the Share button) need network; `url` comes back as given. */
   location_from_link: { args: { url: string }; result: { lat: number; lon: number; url: string } }
   /** Downloads last calendar year from the configured weather provider and regenerates the default scenarios. */
@@ -97,7 +99,7 @@ export interface Commands {
   /** Every proposal of the project simulated side by side, to choose the final one. */
   proposals_compare: { args: { projectId: string }; result: ProposalsComparison }
   /** Public. Plan positions for `quantity` turbines under a layout strategy. */
-  turbines_layout: { args: { model: BuildingModel; quantity: number; throatCm: number; strategy?: LayoutStrategy; /** Turbines of an earlier phase the new ones keep clear of. */ avoid?: [number, number][] }; result: [number, number][] }
+  turbines_layout: { args: { model: BuildingModel; quantity: number; throatCm: number; strategy?: LayoutStrategy; /** Turbines already there (of the other phase, or placed by hand) the new ones keep clear of. */ avoid?: [number, number][] }; result: [number, number][] }
   /** Fewest supply fans of `fan` that bring `proposal` (as it stands in the editor) to the target in the design scenario, placed on the free walls. Its own supply fans are the ones replaced. */
   supply_fans_size: { args: { projectId: string; proposal: Proposal; fan: FanSpec }; result: SupplySizing }
   /** First phase of `proposal` (as it stands in the editor): `share` of its equipment, in the same places, over the heat sources or spread. Not saved: the editor adds it as a new proposal. */

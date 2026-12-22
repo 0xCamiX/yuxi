@@ -13,7 +13,10 @@ import { useUnits } from '@yuxi/ui/lib/units'
 /** Arrow-key step in metres; Shift moves a whole metre. */
 const NUDGE_M = 0.25
 
-export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove, className }: {
+/** One turbine of a proposal: its group and its place in it. */
+export interface PlanUnit { group: number; index: number }
+
+export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove, fresh, className }: {
   model: BuildingModel
   proposal: Proposal
   /** Group whose turbines are emphasized. */
@@ -21,6 +24,8 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
   onSelectGroup?: (group: number) => void
   /** Called with the new plan position (metres) when a turbine is dropped or nudged. */
   onMove?: (group: number, index: number, position: [number, number]) => void
+  /** Turbines just added, ringed until they are dragged to their place. */
+  fresh?: PlanUnit[]
   className?: string
 }) {
   const t = useT('proposal')
@@ -130,6 +135,11 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
           )
         }),
       )}
+      {fresh?.map((u) => {
+        const at = proposal.groups[u.group]?.positions[u.index]
+        if (!at || (drag?.group === u.group && drag.index === u.index)) return null
+        return <circle key={`fresh-${u.group}-${u.index}`} cx={at[0]} cy={y(at[1])} r={radius * 1.7} strokeWidth={radius * 0.35} className="pointer-events-none fill-none stroke-warning" data-testid="plan-fresh" />
+      })}
       {/* While dragging: how far it is from the nearest turbine. */}
       {drag?.nearest != null && (
         <text x={drag.x} y={y(drag.y) - radius * 2.2} fontSize={margin * 0.42} fontWeight={600} textAnchor="middle" strokeWidth={margin * 0.08} paintOrder="stroke" className="pointer-events-none fill-foreground stroke-background tabular-nums" data-testid="plan-distance">
