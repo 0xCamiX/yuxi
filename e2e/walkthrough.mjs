@@ -308,6 +308,31 @@ try {
   await page.keyboard.press('v')
   await id('roof-plan').waitFor()
   await shot('proposal-roof-plan')
+  // A box over the left half of the roof picks its turbines; dragging one moves them all by the same distance.
+  const layout = async () => (await api('project_get', { id: projectId })).data.project.proposals.find((p) => p.id === 'P1').groups.flatMap((g) => g.positions)
+  const before = await layout()
+  const spots = await page.locator('[data-testid="roof-plan"] [data-unit]').evaluateAll((all) => all.map((c) => c.getBoundingClientRect()).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })))
+  const xs = spots.map((s) => s.x)
+  const middle = (Math.min(...xs) + Math.max(...xs)) / 2
+  const expected = spots.map((s, i) => i).filter((i) => spots[i].x < middle)
+  await page.mouse.move(Math.min(...xs) - 20, Math.min(...spots.map((s) => s.y)) - 20)
+  await page.mouse.down()
+  await page.mouse.move(middle, Math.max(...spots.map((s) => s.y)) + 20, { steps: 6 })
+  await page.mouse.up()
+  check((await id('plan-picked').getAttribute('data-count')) === String(expected.length) && expected.length > 1, 'a box over the roof plan picks the turbines inside it')
+  const held = spots[expected[0]]
+  await page.mouse.move(held.x, held.y)
+  await page.mouse.down()
+  await page.mouse.move(held.x + 40, held.y, { steps: 6 })
+  await page.mouse.up()
+  await saved()
+  const after = await layout()
+  const shifts = after.map((p, i) => [p[0] - before[i][0], p[1] - before[i][1]])
+  const [dx, dy] = shifts[expected[0]]
+  check(dx !== 0 && shifts.every((s, i) => (expected.includes(i) ? Math.abs(s[0] - dx) < 0.02 && Math.abs(s[1] - dy) < 0.02 : s[0] === 0 && s[1] === 0)), 'the picked turbines move together and the others stay')
+  await shot('proposal-roof-plan-picked')
+  await page.keyboard.press('Escape')
+  check((await id('plan-picked').getAttribute('data-count')) === '0', 'Escape lets go of the picked turbines')
   await page.keyboard.press('v')
   // A third option with air supply fans alone, sized by the core for the target.
   await id('proposal-new').click()

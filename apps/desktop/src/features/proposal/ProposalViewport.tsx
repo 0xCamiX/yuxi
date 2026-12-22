@@ -9,7 +9,8 @@ import { IconButton, Spinner } from '@yuxi/ui/components/fields'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { BELOW_TOP_BAR, Glass, ViewportOverlay } from '@yuxi/ui/components/viewport'
 import { FacadePlan } from '@yuxi/ui/features/proposal/FacadePlan'
-import { RoofPlan, type PlanUnit } from '@yuxi/ui/features/proposal/RoofPlan'
+import { stillPicked, type PickedUnit, type PlanMove, type PlanUnit } from '@yuxi/ui/features/proposal/plan-selection'
+import { RoofPlan } from '@yuxi/ui/features/proposal/RoofPlan'
 import { Viewer3D } from '@yuxi/ui/features/viewer3d/Viewer3D'
 import { useT } from '@yuxi/ui/i18n'
 import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
@@ -46,7 +47,7 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   onView: (view: ProposalView) => void
   selectedGroup: number
   onSelectGroup: (group: number) => void
-  onMove: (group: number, index: number, position: [number, number]) => void
+  onMove: (moves: PlanMove[]) => void
   /** Turbines just added, still to be dragged to their place. */
   fresh: PlanUnit[]
   /** Moves a supply fan of the proposal on its wall. */
@@ -89,6 +90,9 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   const spin = flow.result ? { windMs: flow.result.assumptions.turbineWindMs, fraction: flow.result.assumptions.spinFraction } : null
   // Only the open proposal is edited; the other stages are drawn read-only.
   const readOnly = !!preview || (!!staged && !staged.editable)
+  // Turbines picked on the plan to move together; a layout that changes lets go of them.
+  const [picks, setPicks] = useState<PickedUnit[]>([])
+  const picked = readOnly || !shown ? [] : stillPicked(picks, shown)
   const [wall, setWall] = useState<WallId>(() => firstWall(model, proposal))
   const unplaced = model.existingVentilation.filter((v) => v.kind === 'supply_fan' && !v.wall).reduce((sum, v) => sum + v.quantity, 0)
   const fansOn = (id: WallId) =>
@@ -133,7 +137,7 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
       ) : (
         <div className={cn('flex size-full flex-col items-center justify-center gap-3 px-10 pb-6', BELOW_TOP_BAR)} data-testid="proposal-plan">
           <div className="relative min-h-0 w-full flex-1">
-            <RoofPlan className="absolute inset-0" model={model} proposal={shown} selectedGroup={readOnly ? null : selectedGroup} onSelectGroup={readOnly ? undefined : onSelectGroup} onMove={readOnly ? undefined : onMove} fresh={readOnly ? undefined : fresh} />
+            <RoofPlan className="absolute inset-0" model={model} proposal={shown} selectedGroup={readOnly ? null : selectedGroup} onSelectGroup={readOnly ? undefined : onSelectGroup} onMove={readOnly ? undefined : onMove} picked={picked} onPick={readOnly ? undefined : setPicks} fresh={readOnly ? undefined : fresh} />
           </div>
           <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <li className="flex items-center gap-1.5">
@@ -156,6 +160,20 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             </li>
             <li className="tabular-nums">{t('legendSize', { length: f.length(model.envelope.lengthM, 1), width: f.length(model.envelope.widthM, 1) })}</li>
           </ul>
+          {!readOnly && shown.groups.some((g) => g.positions.length > 1) && (
+            <div className="flex min-h-6 flex-wrap items-center justify-center gap-x-2 text-center text-xs" role="status" data-testid="plan-picked" data-count={picked.length}>
+              {picked.length === 0 ? (
+                <span className="text-muted-foreground">{t('planPickHint')}</span>
+              ) : (
+                <>
+                  <span className="font-medium">{t.n('planPicked', picked.length)}</span>
+                  <Button size="xs" variant="outline" onClick={() => setPicks([])} data-testid="plan-picked-clear">
+                    {t('planPickClear')}
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
           {spacingNote && (
             <p className="text-center text-xs text-muted-foreground tabular-nums" data-testid="plan-spacing">
               {spacingNote}

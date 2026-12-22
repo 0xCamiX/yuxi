@@ -111,6 +111,11 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
 - Al arrastrar un extractor en la planta de cubierta, si pasa a menos de
   0,6 m de la fila o la columna de otro, se pega a ella y aparece una línea
   guía.
+- Para mover varios a la vez se dibuja un recuadro con el mouse desde un
+  espacio libre de la planta: los que quedan adentro se seleccionan. Al
+  arrastrar uno de ellos se mueven todos y conservan la separación entre sí;
+  ninguno sale de la cubierta. Las flechas los corren 0,25 m (1 m con Mayús).
+  Mayús o Ctrl con clic agrega o quita uno, y Esc quita la selección.
 - Con la distribución «A mano», el botón **«Alinear en filas»** pone los
   extractores en filas rectas paralelas a la cumbrera. Los que estén a menos
   de 1,5 m quedan en la misma fila, y uno que quedó solo se une a la fila más
