@@ -4,7 +4,7 @@
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
-import { FileDownIcon } from 'lucide-react'
+import { CircleHelpIcon, FileDownIcon } from 'lucide-react'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@yuxi/ui/components/ui/table'
 import { TooltipProvider } from '@yuxi/ui/components/ui/tooltip'
 import { listenOnWindow, ViewportHostProvider, type ViewportHost } from '@yuxi/ui/components/viewport'
@@ -12,10 +12,12 @@ import { RoofPlan } from '@yuxi/ui/features/proposal/RoofPlan'
 import { useScenarioName } from '@yuxi/ui/features/simulation/labels'
 import { LOCALE_NAMES, LOCALES, useMessage, useT } from '@yuxi/ui/i18n'
 import { formatDate } from '@yuxi/ui/lib/format'
+import { isOnRoof } from '@yuxi/ui/lib/geometry'
 import { SHARE_FILES, type BuildingModel, type Locale, type Proposal, type ReportPhase, type ReportPhases, type ShareSnapshot, type SharedOption, type SimResult } from '@yuxi/ui/lib/types'
 import { METRIC, useUnits } from '@yuxi/ui/lib/units'
 import { usePreferences } from '@yuxi/ui/stores/preferences'
 import type { Variant } from './Scene'
+import { SceneHelp } from './SceneHelp'
 
 const Scene = lazy(() => import('./Scene'))
 
@@ -82,7 +84,9 @@ function PhasesSection({ phases, model, today, prices, money }: { phases: Report
       <p className="text-sm">{what}</p>
       {plan.groups.some((g) => g.positions.length > 0) && (
         <div className="relative h-40 rounded-lg border bg-background p-2 sm:h-52">
-          <RoofPlan className="absolute inset-2" model={model} proposal={plan} selectedGroup={plan.groups.length - 1} />
+          <div className="absolute inset-2">
+            <RoofPlan model={model} proposal={plan} selectedGroup={plan.groups.length - 1} />
+          </div>
         </div>
       )}
       {result}
@@ -132,6 +136,10 @@ export default function ShareViewer({ token }: { token: string }) {
   // The simulation can fill the whole screen: the browser's full screen where it allows it, else the window.
   const [expanded, setExpanded] = useState(false)
   const sceneBox = useRef<HTMLDivElement>(null)
+  // How to use the view: open in the page, and one press away on the whole screen, where it would take the view's place.
+  const [helpInPage, setHelpInPage] = useState(true)
+  const [helpOnScreen, setHelpOnScreen] = useState(false)
+  const help = expanded ? helpOnScreen : helpInPage
   const toggleExpanded = () => {
     const next = !expanded
     setExpanded(next)
@@ -239,8 +247,9 @@ export default function ShareViewer({ token }: { token: string }) {
 
           <Section title={t('pageSceneTitle')} hint={t('pageSceneHint')} testId="share-scene">
             <div ref={sceneBox} className={cn('flex flex-col gap-3', expanded && 'fixed inset-0 z-50 bg-background p-3')} data-testid="share-scene-box">
+            <div className="flex flex-wrap items-center justify-between gap-2">
             {hasProposal && (
-              <div role="group" aria-label={t('pageSceneShow')} className="flex gap-1 self-start rounded-lg border bg-card p-1 text-sm">
+              <div role="group" aria-label={t('pageSceneShow')} className="flex gap-1 rounded-lg border bg-card p-1 text-sm">
                 {(['current', 'proposed'] as const).map((v) => (
                   <button
                     key={v}
@@ -255,6 +264,18 @@ export default function ShareViewer({ token }: { token: string }) {
                 ))}
               </div>
             )}
+              <button
+                type="button"
+                aria-expanded={help}
+                aria-controls="share-help"
+                onClick={() => (expanded ? setHelpOnScreen(!help) : setHelpInPage(!help))}
+                className={cn('flex items-center gap-1.5 rounded-lg border bg-card px-3 py-2 text-sm font-medium', help ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
+                data-testid="share-help"
+              >
+                <CircleHelpIcon className="size-4" aria-hidden />
+                {t('pageHelpTitle')}
+              </button>
+            </div>
             <div className={cn('overflow-hidden rounded-xl border', expanded ? 'min-h-0 flex-1' : 'h-[62vh] min-h-80')}>
               <ViewportHostProvider value={host}>
                 <Suspense fallback={<p className="flex h-full items-center justify-center text-sm text-muted-foreground">{t('pageSceneLoading')}</p>}>
@@ -262,6 +283,16 @@ export default function ShareViewer({ token }: { token: string }) {
                 </Suspense>
               </ViewportHostProvider>
             </div>
+            {help && (
+              <SceneHelp
+                id="share-help"
+                expanded={expanded}
+                compares={hasProposal}
+                heat={snapshot.model.heatSources.some((h) => h.xM !== null && h.yM !== null)}
+                air={snapshot.files.includes(variant === 'proposed' ? SHARE_FILES.fieldProposed : SHARE_FILES.fieldCurrent)}
+                className={expanded ? 'max-h-[45%] shrink-0 overflow-y-auto' : undefined}
+              />
+            )}
             </div>
           </Section>
 
@@ -305,9 +336,14 @@ export default function ShareViewer({ token }: { token: string }) {
                   <div className="flex flex-col gap-2">
                     <h3 className="text-sm font-semibold">{t('pagePlanTitle')}</h3>
                     <div className="relative h-64 rounded-xl border bg-card p-3 sm:h-80">
-                      <RoofPlan className="absolute inset-3" model={snapshot.model} proposal={snapshot.proposal} />
+                      <div className="absolute inset-3">
+                        <RoofPlan model={snapshot.model} proposal={snapshot.proposal} />
+                      </div>
                     </div>
-                    <p className="text-xs text-muted-foreground">{t('pagePlanHint')}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {t('pagePlanHint')}
+                      {snapshot.model.existingVentilation.some((v) => isOnRoof(v) && (v.roofSpots?.length ?? 0) > 0) && ` ${t('pagePlanExisting')}`}
+                    </p>
                   </div>
                 )}
               </>

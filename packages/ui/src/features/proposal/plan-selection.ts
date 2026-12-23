@@ -1,8 +1,9 @@
 // Several turbines picked on the roof plan and moved as one.
 
-import type { Proposal } from '@yuxi/ui/lib/types'
-
 export type PlanPoint = [number, number]
+
+/** Groups of units with their places: a proposal, or the equipment already on the roof. */
+export interface PlanGroups { groups: { positions: PlanPoint[] }[] }
 
 /** One turbine of a proposal: its group and its place in it. */
 export interface PlanUnit { group: number; index: number }
@@ -17,9 +18,9 @@ export const sameUnit = (a: PlanUnit, b: PlanUnit) => a.group === b.group && a.i
 
 export const hasUnit = (units: PlanUnit[], unit: PlanUnit) => units.some((u) => sameUnit(u, unit))
 
-export const unitsOf = (proposal: Proposal): PickedUnit[] => proposal.groups.flatMap((g, group) => g.positions.map((at, index) => ({ group, index, at })))
+export const unitsOf = (proposal: PlanGroups): PickedUnit[] => proposal.groups.flatMap((g, group) => g.positions.map((at, index) => ({ group, index, at })))
 
-export const stillPicked = (picked: PickedUnit[], proposal: Proposal): PickedUnit[] =>
+export const stillPicked = (picked: PickedUnit[], proposal: PlanGroups): PickedUnit[] =>
   picked.filter((u) => {
     const now = proposal.groups[u.group]?.positions[u.index]
     return now !== undefined && now[0] === u.at[0] && now[1] === u.at[1]

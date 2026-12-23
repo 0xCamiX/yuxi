@@ -14,8 +14,8 @@ import { RoofPlan } from '@yuxi/ui/features/proposal/RoofPlan'
 import { Viewer3D } from '@yuxi/ui/features/viewer3d/Viewer3D'
 import { useT } from '@yuxi/ui/i18n'
 import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
-import { WALLS } from '@yuxi/ui/lib/geometry'
-import type { Alternative, BuildingModel, Catalog, Proposal, Scenario, WallId, WallSpot } from '@yuxi/ui/lib/types'
+import { fanWall, isOnRoof, WALLS } from '@yuxi/ui/lib/geometry'
+import type { Alternative, BuildingModel, Catalog, ExistingVentilation, Proposal, Scenario, WallId, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { Segmented } from '@/features/simulation/Segmented'
 import { useStageField, type PhaseStages } from './stages'
@@ -30,9 +30,9 @@ const STAGE_TEXT = {
   complete: ['stageComplete', 'stageCompleteHint'],
 } as const
 
-/** The wall to show first: the first one with a supply fan, else the first that is not a party wall. */
+/** The wall to show first: the first one with a fan, else the first that is not a party wall. */
 function firstWall(model: BuildingModel, proposal: Proposal | null): WallId {
-  const withFan = (id: WallId) => (proposal?.supplyFans ?? []).some((x) => x.wall === id) || model.existingVentilation.some((v) => v.kind === 'supply_fan' && v.wall === id)
+  const withFan = (id: WallId) => (proposal?.supplyFans ?? []).some((x) => x.wall === id) || model.existingVentilation.some((v) => fanWall(v) === id)
   return WALLS.find(withFan) ?? WALLS.find((id) => !model.walls[id].partyWall) ?? 'A'
 }
 
@@ -94,9 +94,12 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   const [picks, setPicks] = useState<PickedUnit[]>([])
   const picked = readOnly || !shown ? [] : stillPicked(picks, shown)
   const [wall, setWall] = useState<WallId>(() => firstWall(model, proposal))
-  const unplaced = model.existingVentilation.filter((v) => v.kind === 'supply_fan' && !v.wall).reduce((sum, v) => sum + v.quantity, 0)
+  const unitsOfExisting = (which: (v: ExistingVentilation) => boolean) => model.existingVentilation.filter(which).reduce((sum, v) => sum + v.quantity, 0)
+  const unplaced = unitsOfExisting((v) => (v.kind === 'supply_fan' || (v.kind === 'exhaust_fan' && !v.onRoof)) && !v.wall)
+  const hasExhaustInWalls = model.existingVentilation.some((v) => v.kind === 'exhaust_fan' && fanWall(v))
+  const hasPlacedOnRoof = model.existingVentilation.some((v) => isOnRoof(v) && (v.roofSpots?.length ?? 0) > 0)
   const fansOn = (id: WallId) =>
-    (shown?.supplyFans ?? []).filter((x) => x.wall === id).length + model.existingVentilation.filter((v) => v.kind === 'supply_fan' && v.wall === id).reduce((sum, v) => sum + v.quantity, 0)
+    (shown?.supplyFans ?? []).filter((x) => x.wall === id).length + unitsOfExisting((v) => fanWall(v) === id)
 
   return (
     <>
@@ -123,6 +126,12 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
               <span className="size-2.5 rounded-full border border-dashed border-muted-foreground bg-muted-foreground/45" />
               {t('legendExistingFan')}
             </li>
+            {hasExhaustInWalls && (
+              <li className="flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full border border-dashed border-muted-foreground bg-background" />
+                {t('legendExistingExhaust')}
+              </li>
+            )}
             <li className="flex items-center gap-1.5">
               <span className="size-2.5 rounded-full bg-primary" />
               {readOnly ? t('legendProposedFan') : t('legendProposedFanDrag')}
@@ -148,6 +157,12 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
               <li className="flex items-center gap-1.5">
                 <span className="size-2.5 rounded-full bg-primary ring-2 ring-warning" />
                 {t('legendTurbineFresh')}
+              </li>
+            )}
+            {hasPlacedOnRoof && (
+              <li className="flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full border border-dashed border-muted-foreground bg-muted-foreground/30" />
+                {t('legendExistingExhaust')}
               </li>
             )}
             <li className="flex items-center gap-1.5">

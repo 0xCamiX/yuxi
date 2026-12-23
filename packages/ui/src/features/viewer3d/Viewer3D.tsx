@@ -73,7 +73,8 @@ export const Viewer3D = forwardRef<Viewer3DHandle, Viewer3DProps>(function Viewe
   const te = useT('enums')
   const f = useUnits()
   const theme = useViewportTheme(bare)
-  const [view, setView] = useState<ViewOptions>(() => ({ ...DEFAULT_VIEW, heatLabels: savedHeatLabels(), heatAir: savedHeatAir() }))
+  // The pictures of the report keep the roof off: they are there to show the air inside.
+  const [view, setView] = useState<ViewOptions>(() => ({ ...DEFAULT_VIEW, roof: DEFAULT_VIEW.roof && !bare, heatLabels: savedHeatLabels(), heatAir: savedHeatAir() }))
   const heatUnit = useHeatUnit((x) => x.unit)
   const [paused, setPaused] = useState(false)
   const [unavailable, setUnavailable] = useState(false)

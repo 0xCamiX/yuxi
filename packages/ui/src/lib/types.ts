@@ -160,12 +160,16 @@ export interface ExistingVentilation {
   throatCm: number | null
   areaM2: number | null
   flowM3h: number | null
-  /** Supply fans: the wall they are in. */
+  /** Supply and exhaust fans: the wall they are in. */
   wall: WallId | null
-  /** Supply fans: where each unit is on its wall. Fewer than `quantity` (or none) when not recorded: the rest are spread along the wall. */
+  /** Fans in a wall: where each unit is on it. Fewer than `quantity` (or none) when not recorded: the rest are spread along the wall. */
   spots?: WallSpot[]
-  /** Supply fans: diameter of the ring; null when unknown (60 cm is taken). */
+  /** Supply and exhaust fans: diameter of the ring; null when unknown (60 cm is taken). */
   diameterCm?: number | null
+  /** Exhaust fans: on the roof instead of in a wall. */
+  onRoof?: boolean
+  /** Wind turbines, and exhaust fans on the roof: where each unit is on the plan. Fewer than `quantity` (or none) when not recorded: the rest are spread along the ridge. */
+  roofSpots?: [number, number][]
   confidence: number
   photos: string[]
   origin: DataOrigin

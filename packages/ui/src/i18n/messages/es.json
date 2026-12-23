@@ -158,6 +158,7 @@
   "finding.envelope.length_not_positive": "El largo debe ser mayor que cero.",
   "finding.envelope.plan_dimension_large": "Una dimensión en planta supera los {limit:length_m}; confirme la medida.",
   "finding.envelope.width_not_positive": "El ancho debe ser mayor que cero.",
+  "finding.existing.exhaust_on_party_wall": "El extractor está en el muro {wall}, que es medianero: ahí no puede sacar el aire y no se cuenta. Cambie su ubicación.",
   "finding.existing.size_missing": "Falta el dato de tamaño o caudal; no se cuenta en la simulación.",
   "finding.existing.supply_on_party_wall": "El inyector está en el muro {wall}, que es medianero: ahí no puede tomar aire de afuera y no se cuenta. Cambie su muro.",
   "finding.existing.supply_wall_missing": "Indique en qué muro está el inyector: mientras tanto su caudal cuenta, pero sin el viento de ese muro.",

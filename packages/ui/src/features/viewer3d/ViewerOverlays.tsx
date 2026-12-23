@@ -30,7 +30,8 @@ export interface ViewOptions {
 /** How much one press of a zoom button changes the camera's distance. */
 const ZOOM_STEP = 1.35
 
-export const DEFAULT_VIEW: ViewOptions = { roof: false, dimensions: true, person: true, cut: 0, heatLabels: 'small', heatAir: true }
+/** The building opens with its roof on, as it is seen from outside; the house button lifts it. */
+export const DEFAULT_VIEW: ViewOptions = { roof: true, dimensions: true, person: true, cut: 0, heatLabels: 'small', heatAir: true }
 export const HEAT_LABELS: HeatLabels[] = ['large', 'small', 'hidden']
 export const MAX_CUT = 0.95
 

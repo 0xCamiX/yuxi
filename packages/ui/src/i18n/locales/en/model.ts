@@ -239,7 +239,7 @@ const model = {
   heatHeight: "Height (z)",
   heatPosition: "Position of the centre",
   heatBase: "Base above the floor",
-  heatDragHint: "Drag the red box in the 3D view, or type the position. Arrow keys nudge the selected one.",
+  heatDragHint: "Drag the red box in the 3D view, or type the position. Arrow keys nudge the selected one. If the roof covers it, lift it with the house button.",
   roofHeat: "The roof as a heat source",
   roofHeatText: "Under the sun the roof is the largest heat source of the building. Two readings describe it: on top of the roof, and right below it at the highest part.",
   roofMeasuredAbove: "Measured on top of the roof",
@@ -272,6 +272,19 @@ const model = {
   ventSpotPosition: "Along the wall",
   ventSpotHeight: "Height",
   ventSpotsNoWall: "Choose the wall to place each fan on it.",
+  ventPlace: "Where it is",
+  ventPlaceHint: "On a facade, or on the roof.",
+  ventPlacePick: "Choose the place",
+  ventOnRoof: "On the roof",
+  ventSpotsNoPlace: "Choose the facade or the roof to place each fan. Until then its flow counts all the same.",
+  ventExhaustUnit: "Unit {number}",
+  ventRoofUnitLabel: "Unit {number}, at {x} along wall A and {y} from it. Move it with the arrow keys.",
+  ventRoofAlong: "Along wall A",
+  ventRoofFrom: "From wall A",
+  ventRoofSpread: "Not placed yet: they are shown spread along the ridge.",
+  ventRoofHint: "Drag them on the roof seen from above, with wall A at the bottom, or type the centre of each one.",
+  ventRoofSeveral: "To move several together, draw a box around them and drag one.",
+  ventRoofPick: "Pick one on the plan to type its place.",
 }
 
 export default model

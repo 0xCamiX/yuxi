@@ -148,6 +148,7 @@ const report: typeof en = {
   pdfSpacingInRow: "Separación entre extractores en la fila: {value}",
   pdfSpacingBetweenRows: "Entre filas: {value}",
   pdfSpacingClosest: "Los dos más cercanos: {value}, de centro a centro",
+  pdfPlanExisting: "En gris, los extractores que ya existen.",
   pdfPlanCaption: "Posición de los extractores en la cubierta, vista desde arriba. La posición final se ajusta en la instalación según la estructura.",
   pdfInlets: "Entradas de aire: suman {inlet} de área efectiva, {ratio} veces la de las gargantas ({throat}). Dejan pasar cerca del {pass} del caudal que los extractores moverían sin restricción.",
   pdfInletsSufficient: "Son suficientes para que los extractores rindan.",

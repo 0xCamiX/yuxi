@@ -3,7 +3,7 @@
 // the quote in the organization's currency.
 
 import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
-import { roofPlanLines } from '@yuxi/ui/lib/geometry'
+import { existingRoofSpots, isOnRoof, roofPlanLines } from '@yuxi/ui/lib/geometry'
 import type { ReportPhase, StageItem } from '@yuxi/ui/lib/types'
 import { CONTENT_WIDTH, INK, MARGIN, MUTED, type Cell } from './pdf-kit'
 import { resultOf, wording, type ReportContext } from './pdf-sections'
@@ -45,8 +45,12 @@ function roofPlan(ctx: ReportContext, dots: PlanDots[] = [{ positions: (ctx.d.pr
   doc.setLineDashPattern([1.2, 1], 0).setDrawColor(154, 165, 171)
   for (const [[x1, y1], [x2, y2]] of roofPlanLines(m)) doc.line(x0 + x1 * scale, y0 + (W - y1) * scale, x0 + x2 * scale, y0 + (W - y2) * scale)
   doc.setLineDashPattern([], 0)
-  doc.setFillColor(...sheet.accent).setDrawColor(...sheet.accent).setLineWidth(0.35)
   const radius = Math.max(0.9, 0.5 * scale)
+  // What was already on the roof, where the advisor placed it.
+  const existing = m.existingVentilation.filter((v) => isOnRoof(v) && (v.roofSpots?.length ?? 0) > 0).flatMap((v) => existingRoofSpots(m, v))
+  doc.setFillColor(172, 180, 185)
+  for (const [px, py] of existing) doc.circle(x0 + px * scale, y0 + (W - py) * scale, radius, 'F')
+  doc.setFillColor(...sheet.accent).setDrawColor(...sheet.accent).setLineWidth(0.35)
   for (const set of dots) for (const [px, py] of set.positions) doc.circle(x0 + px * scale, y0 + (W - py) * scale, radius, set.hollow ? 'S' : 'F')
 
   sheet.font(8, INK, true)
@@ -56,7 +60,7 @@ function roofPlan(ctx: ReportContext, dots: PlanDots[] = [{ positions: (ctx.d.pr
   sheet.text('D', x0 - 4.5, y0 + planH / 2 + 1)
   sheet.font(8.5, MUTED)
   const note = spacingNote(ctx, dots.flatMap((group) => group.positions))
-  const captionLines = sheet.lines(note ? `${caption}\n${note}` : caption, CONTENT_WIDTH - planW - 16)
+  const captionLines = sheet.lines([caption, existing.length > 0 && ctx.text.t('pdfPlanExisting'), note].filter(Boolean).join('\n'), CONTENT_WIDTH - planW - 16)
   doc.text(captionLines, x0 + planW + 9, y0 + 4)
   // The caption may run longer than the plan: the next text starts below both.
   sheet.y = Math.max(y0 + planH + 9, y0 + 4 + captionLines.length * doc.getLineHeight() / doc.internal.scaleFactor + 4)

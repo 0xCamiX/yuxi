@@ -243,14 +243,6 @@ struct Network {
     two_zones: bool,
 }
 
-/// Height an existing supply fan is taken to blow in at: the model does not
-/// record it, so a usual mounting height under the eave.
-pub fn existing_supply_height(m: &BuildingModel) -> f64 {
-    let ceiling = &m.roof.ceiling;
-    let top = if ceiling.exists && ceiling.height_m > 0.0 { ceiling.height_m } else { m.envelope.eave_height_m };
-    2.5_f64.min(top * 0.6)
-}
-
 /// Effective area of a wall opening with the given degree of opening.
 pub fn effective_area(o: &Opening, state: f64) -> f64 {
     let free = match o.kind {
@@ -427,11 +419,13 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
             ExistingVentKind::WindTurbine => {
                 if let Some(d) = v.throat_cm.filter(|d| *d > 0.0) {
                     let generic = generic_turbine(d);
+                    // Each at the height of the roof where it was placed; at the top when nobody said where.
+                    let heights: Vec<f64> = if v.roof_spots.is_empty() { vec![] } else { v.roof_positions(m).iter().map(|p| m.roof_height_at(p[0], p[1])).collect() };
                     add_turbine(
                         &generic,
                         v.quantity,
                         0.3,
-                        &[],
+                        &heights,
                         TurbineEntry { id: v.id.clone(), kind: PathKind::Existing, name: description(v), existing_kind: Some(v.kind) },
                         &mut paths,
                         &mut groups,
@@ -459,20 +453,36 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
                 }
             }
             ExistingVentKind::ExhaustFan => {
+                // On a party wall it has nowhere to blow the air out: it does not count, and a finding says so.
+                let wall = v.fan_wall();
+                if wall.is_some_and(|w| m.walls.get(w).party_wall) {
+                    continue;
+                }
                 if let Some(q) = v.flow_m3h.filter(|q| *q > 0.0) {
+                    let cp = wall.map(|w| cp_of[&w]);
+                    let z = if v.is_roof_fan() {
+                        v.roof_height_m(m)
+                    } else if wall.is_some() {
+                        v.wall_height_m(m)
+                    } else {
+                        m.envelope.eave_height_m * 0.8
+                    };
+                    // One on the roof draws the air right under it: the attic's, unless it comes down with a duct.
+                    let from = if v.is_roof_fan() && ceiling.connection != CeilingConnection::Ducts { roof_zone } else { 0 };
                     let g = groups.len();
                     groups.push(Group {
+                        wall,
                         quantity: Some(v.quantity),
                         name: description(v),
                         existing_kind: Some(v.kind),
-                        ..Group::new(v.id.clone(), PathKind::Existing, 0.0, m.envelope.eave_height_m * 0.8, None)
+                        ..Group::new(v.id.clone(), PathKind::Existing, 0.0, z, cp)
                     });
                     paths.push(Path { fan: None,
-                        from: 0,
+                        from,
                         to: Node::Outside,
-                        z: m.envelope.eave_height_m * 0.8,
+                        z,
                         cda: 0.0,
-                        cp: 0.0,
+                        cp: cp.unwrap_or(0.0),
                         suction: 0.0,
                         fixed_flow: q * v.quantity as f64 / 3600.0,
                         group: g,
@@ -487,8 +497,7 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
                 }
                 if let Some(q) = v.flow_m3h.filter(|q| *q > 0.0) {
                     // At the mean height of its units: where they were placed, or the usual height.
-                    let spots = v.supply_spots(m, existing_supply_height(m));
-                    let z = spots.iter().map(|s| s.height_m).sum::<f64>() / spots.len().max(1) as f64;
+                    let z = v.wall_height_m(m);
                     // Without a known wall it blows in all the same, with no wind on it.
                     let cp = wall.map_or(0.0, |w| cp_of[&w]);
                     let g = groups.len();
@@ -521,21 +530,21 @@ fn build(input: &SimInput, rho_o: f64, v_turbine: f64, assumptions: &mut Assumpt
 
     // A fan cannot move air into or out of a room that has no other way for it:
     // an exhaust fan with no inlet, a supply fan with no outlet.
-    let zone0_conductance: f64 = paths.iter().filter(|p| p.from == 0 || p.to == Node::Zone(0)).map(|p| p.cda).sum();
-    if zone0_conductance <= 0.0 {
-        let mut supply_blocked = false;
-        for p in paths.iter_mut().filter(|p| p.fixed_flow != 0.0 || p.fan.is_some()) {
-            if p.fixed_flow > 0.0 {
-                notices.push(Message::new(keys::ENGINE_FAN_WITHOUT_INLET));
-            } else {
-                supply_blocked = true;
-            }
-            p.fixed_flow = 0.0;
-            p.fan = None;
+    // Through the grilles of the ceiling, the room and the attic share their openings.
+    let joined = paths.iter().any(|p| p.to == Node::Zone(1) && p.cda > 0.0);
+    let open_to_outside = [0, 1].map(|zone| paths.iter().any(|p| p.to == Node::Outside && p.cda > 0.0 && (joined || p.from == zone)));
+    let mut supply_blocked = false;
+    for p in paths.iter_mut().filter(|p| (p.fixed_flow != 0.0 || p.fan.is_some()) && !open_to_outside[p.from]) {
+        if p.fixed_flow > 0.0 {
+            notices.push(Message::new(keys::ENGINE_FAN_WITHOUT_INLET));
+        } else {
+            supply_blocked = true;
         }
-        if supply_blocked {
-            notices.push(Message::new(keys::ENGINE_SUPPLY_FAN_WITHOUT_OUTLET));
-        }
+        p.fixed_flow = 0.0;
+        p.fan = None;
+    }
+    if supply_blocked {
+        notices.push(Message::new(keys::ENGINE_SUPPLY_FAN_WITHOUT_OUTLET));
     }
     Network { paths, groups, two_zones }
 }
@@ -1149,6 +1158,8 @@ pub(crate) mod tests {
             wall: None,
             spots: vec![],
             diameter_cm: None,
+            on_roof: false,
+            roof_spots: vec![],
             throat_cm: None,
             area_m2: None,
             flow_m3h: Some(5000.0),
@@ -1163,7 +1174,7 @@ pub(crate) mod tests {
     }
 
     fn existing(id: &str, kind: ExistingVentKind, description: &str, throat_cm: Option<f64>, area_m2: Option<f64>, flow_m3h: Option<f64>) -> ExistingVentilation {
-        ExistingVentilation { id: id.into(), kind, quantity: 2, description: description.into(), throat_cm, area_m2, flow_m3h, wall: None, spots: vec![], diameter_cm: None, confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor }
+        ExistingVentilation { id: id.into(), kind, quantity: 2, description: description.into(), throat_cm, area_m2, flow_m3h, wall: None, spots: vec![], diameter_cm: None, on_roof: false, roof_spots: vec![], confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor }
     }
 
     #[test]
@@ -1375,13 +1386,13 @@ pub(crate) mod tests {
         let mut x = existing("X1", ExistingVentKind::SupplyFan, "Old wall fans", None, None, Some(5000.0));
         x.wall = Some(WallId::B);
         // Without recorded spots: spread along the wall at the usual height.
-        let usual = existing_supply_height(&m);
-        let spread = x.supply_spots(&m, usual);
+        let usual = x.usual_height_m(&m);
+        let spread = x.wall_spots(&m);
         let length = m.wall_length(WallId::B);
         assert_eq!(spread, vec![WallSpot { position_m: length * 0.25, height_m: usual }, WallSpot { position_m: length * 0.75, height_m: usual }]);
         // One recorded, the other spread; a spot past the end of the wall is pulled back to it.
         x.spots = vec![WallSpot { position_m: length + 5.0, height_m: 4.0 }];
-        assert_eq!(x.supply_spots(&m, usual), vec![WallSpot { position_m: length, height_m: 4.0 }, WallSpot { position_m: length * 0.5, height_m: usual }]);
+        assert_eq!(x.wall_spots(&m), vec![WallSpot { position_m: length, height_m: 4.0 }, WallSpot { position_m: length * 0.5, height_m: usual }]);
         // Both recorded: the path is at their mean height and still blows in all their flow.
         x.spots = vec![WallSpot { position_m: 3.0, height_m: 3.0 }, WallSpot { position_m: 9.0, height_m: 4.0 }];
         m.existing_ventilation = vec![x];
@@ -1390,7 +1401,85 @@ pub(crate) mod tests {
         assert!((p.height_m - 3.5).abs() < 1e-9 && (p.inflow_m3h - 10000.0).abs() < 1e-6, "{p:?}");
         // Models saved before read with no spots and no diameter.
         let old: ExistingVentilation = serde_json::from_value(serde_json::json!({ "id": "X2", "kind": "supply_fan", "quantity": 1, "flowM3h": 4000.0, "wall": "A" })).unwrap();
-        assert_eq!((old.spots.len(), old.diameter_cm, old.supply_diameter_m()), (0, None, 0.6));
+        assert_eq!((old.spots.len(), old.diameter_cm, old.fan_diameter_m(), old.on_roof, old.roof_spots.len()), (0, None, 0.6, false, 0));
         assert_eq!(serde_json::to_value(WallSpot { position_m: 1.0, height_m: 2.0 }).unwrap(), serde_json::json!({ "positionM": 1.0, "heightM": 2.0 }));
+    }
+
+    #[test]
+    fn installed_exhaust_fans_go_in_a_wall_or_on_the_roof() {
+        use crate::domain::building::WallSpot;
+        let mut m = sample_warehouse();
+        m.existing_ventilation = vec![existing("X1", ExistingVentKind::ExhaustFan, "", None, None, Some(5000.0))];
+        let sc = test_scenario(2.0, 28.0, 750.0);
+        let path = |m: &BuildingModel| run(m, &sc, &[]).paths.into_iter().find(|p| p.id == "X1");
+        // Nobody said where it is: it counts as it always did, with nothing to correct.
+        let unplaced = path(&m).unwrap();
+        assert_eq!((unplaced.wall, unplaced.height_m, unplaced.cp), (None, m.envelope.eave_height_m * 0.8, None));
+        assert!(m.validate().iter().all(|f| f.element != "X1"));
+
+        // In a wall: high on it until placed, then where its units are.
+        m.existing_ventilation[0].wall = Some(WallId::B);
+        let spread = m.existing_ventilation[0].wall_spots(&m);
+        assert!(spread.len() == 2 && spread.iter().all(|s| s.height_m == m.envelope.eave_height_m * 0.8));
+        m.existing_ventilation[0].spots = vec![WallSpot { position_m: 3.0, height_m: 4.0 }, WallSpot { position_m: 9.0, height_m: 5.0 }];
+        let placed = path(&m).unwrap();
+        assert_eq!((placed.wall, placed.height_m), (Some(WallId::B), 4.5));
+        assert!(placed.cp.is_some() && (placed.outflow_m3h - unplaced.outflow_m3h).abs() < 1e-6 && (placed.outflow_m3h - 10000.0).abs() < 1.0);
+
+        // On a party wall it cannot blow out.
+        m.walls.b.party_wall = true;
+        assert!(path(&m).is_none());
+        assert!(m.validate().iter().any(|f| f.element == "X1" && f.message.key == keys::FINDING_EXISTING_EXHAUST_ON_PARTY_WALL && f.message.params["wall"] == "B"));
+
+        // On the roof the wall no longer matters: at the height of the roof under each unit.
+        m.existing_ventilation[0].on_roof = true;
+        m.existing_ventilation[0].roof_spots = vec![[5.0, 2.0], [25.0, 10.0]];
+        let above = path(&m).unwrap();
+        assert_eq!(above.wall, None);
+        assert!((above.height_m - (m.roof_height_at(5.0, 2.0) + m.roof_height_at(25.0, 10.0)) / 2.0).abs() < 1e-9);
+        assert!((above.outflow_m3h - 10000.0).abs() < 1.0);
+        assert!(m.validate().iter().all(|f| f.element != "X1"));
+        let json = serde_json::to_value(&m.existing_ventilation[0]).unwrap();
+        assert_eq!((&json["onRoof"], &json["roofSpots"][0][0]), (&serde_json::json!(true), &serde_json::json!(5.0)));
+    }
+
+    #[test]
+    fn an_exhaust_fan_on_the_roof_draws_from_the_attic_unless_it_has_a_duct() {
+        use crate::domain::building::Ceiling;
+        let mut m = sample_warehouse();
+        let mut x = existing("X1", ExistingVentKind::ExhaustFan, "", None, None, Some(5000.0));
+        x.on_roof = true;
+        m.existing_ventilation = vec![x];
+        let sc = test_scenario(0.0, 28.0, 0.0);
+        let with = |connection: CeilingConnection, grille_area_m2: f64, m: &BuildingModel| {
+            let mut m = m.clone();
+            m.roof.ceiling = Ceiling { exists: true, height_m: 4.0, connection, grille_area_m2, grilles: vec![] };
+            run(&m, &sc, &[])
+        };
+        // With a duct, or through the grilles, the room renews its air.
+        for r in [with(CeilingConnection::Ducts, 0.0, &m), with(CeilingConnection::Grilles, 4.0, &m)] {
+            assert!((r.fresh_air_m3h - 10000.0).abs() < 150.0, "{}", r.fresh_air_m3h);
+            assert!(!r.notices.iter().any(|n| n.key == keys::ENGINE_FAN_WITHOUT_INLET));
+        }
+        // A closed attic gives it no air, and neither does a building with no opening at all.
+        m.openings.clear();
+        for connection in [CeilingConnection::Ducts, CeilingConnection::Grilles] {
+            let r = with(connection, 4.0, &m);
+            assert_eq!(r.notices.iter().filter(|n| n.key == keys::ENGINE_FAN_WITHOUT_INLET).count(), 1);
+            assert!(r.fresh_air_m3h < 1e-6 && r.paths.iter().find(|p| p.id == "X1").unwrap().outflow_m3h < 1e-6);
+        }
+    }
+
+    #[test]
+    fn existing_turbines_work_at_the_height_of_the_roof_where_they_are() {
+        let mut m = sample_warehouse();
+        m.existing_ventilation = vec![existing("X1", ExistingVentKind::WindTurbine, "", Some(60.0), None, None)];
+        let sc = test_scenario(0.0, 24.0, 700.0);
+        let path = |m: &BuildingModel| run(m, &sc, &[]).paths.into_iter().find(|p| p.id == "X1").unwrap();
+        let at_the_top = path(&m);
+        assert!((at_the_top.height_m - m.max_height() - 0.3).abs() < 1e-9);
+        m.existing_ventilation[0].roof_spots = vec![[10.0, 1.0], [20.0, 1.0]];
+        let by_the_eave = path(&m);
+        assert!(by_the_eave.height_m < at_the_top.height_m && by_the_eave.outflow_m3h < at_the_top.outflow_m3h);
     }
 }

@@ -202,7 +202,7 @@ impl Context<'_> {
     }
 
     fn ridge(&self, turbine: &TurbineModel, n: u32) -> Vec<[f64; 2]> {
-        layout::place(self.model, n, turbine.throat_cm, LayoutStrategy::Ridge)
+        layout::place_around(self.model, n, turbine.throat_cm, LayoutStrategy::Ridge, &[])
     }
 
     /// Louvers needed for the inlets to double the throat area.

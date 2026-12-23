@@ -1,16 +1,17 @@
 // Roof seen from above with the position of each turbine. Wall A is at the
 // bottom, as in the capture guide. With `onMove`, a turbine can be dragged (or
 // nudged with the arrow keys when focused) to another place, and a box drawn
-// from a free spot picks several, which then move together.
+// from a free spot picks several, which then move together. The equipment
+// already installed on the roof is drawn in grey where it was placed.
 
 import { useRef, useState } from 'react'
 import { cn } from 'cn'
 import { useT } from '@yuxi/ui/i18n'
 import { nearestDistance, snapToGuides } from '@yuxi/ui/lib/align'
-import { pointOnWall, roofPlanLines } from '@yuxi/ui/lib/geometry'
-import type { BuildingModel, Proposal } from '@yuxi/ui/lib/types'
+import { existingRoofSpots, isOnRoof, pointOnWall, roofPlanLines } from '@yuxi/ui/lib/geometry'
+import type { BuildingModel, ExistingVentilation, Proposal } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
-import { hasUnit, sameUnit, shiftWithin, unitsInBox, unitsOf, type PickedUnit, type PlanMove, type PlanPoint, type PlanUnit } from './plan-selection'
+import { hasUnit, sameUnit, shiftWithin, unitsInBox, unitsOf, type PickedUnit, type PlanGroups, type PlanMove, type PlanPoint, type PlanUnit } from './plan-selection'
 
 /** Arrow-key step in metres; Shift moves a whole metre. */
 const NUDGE_M = 0.25
@@ -32,9 +33,16 @@ function unitAt(target: EventTarget, units: PickedUnit[]): PickedUnit | undefine
   return id === null ? undefined : units.find((u) => `${u.group}-${u.index}` === id)
 }
 
-export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove, picked = [], onPick, fresh, className }: {
+/** What the plan draws: the places of the units, and the air inlets a proposal adds. */
+export type PlanContents = PlanGroups & Partial<Pick<Proposal, 'inletLouvers' | 'supplyFans'>>
+
+export function RoofPlan({ model, proposal, existing, unitLabel, selectedGroup, onSelectGroup, onMove, picked = [], onPick, fresh, className }: {
   model: BuildingModel
-  proposal: Proposal
+  proposal: PlanContents
+  /** Installed ventilation to draw; by default the model's. */
+  existing?: ExistingVentilation[]
+  /** Names a unit that can be moved; by default, a turbine of the proposal. */
+  unitLabel?: (unit: PickedUnit) => string
   /** Group whose turbines are emphasized. */
   selectedGroup?: number | null
   onSelectGroup?: (group: number) => void
@@ -180,7 +188,7 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
         <line key={`ridge-${i}`} x1={x1} y1={y(y1)} x2={x2} y2={y(y2)} strokeWidth={stroke * 0.8} strokeDasharray={`${size * 0.02} ${size * 0.012}`} className="stroke-muted-foreground/70" />
       ))}
       {/* Air inlets on their wall (supply fans by the width of their ring) and heat sources, to judge the layout. */}
-      {[...model.openings, ...proposal.inletLouvers, ...(proposal.supplyFans ?? []).map((fan) => ({ id: fan.id, wall: fan.wall, positionM: fan.positionM, widthM: fan.diameterCm / 100, openableFraction: 1 }))]
+      {[...model.openings, ...(proposal.inletLouvers ?? []), ...(proposal.supplyFans ?? []).map((fan) => ({ id: fan.id, wall: fan.wall, positionM: fan.positionM, widthM: fan.diameterCm / 100, openableFraction: 1 }))]
         .filter((o) => !model.walls[o.wall].partyWall && o.openableFraction > 0)
         .map((o) => {
           const [x1, y1] = pointOnWall(model, o.wall, o.positionM - o.widthM / 2)
@@ -190,6 +198,16 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
       {model.heatSources.map((h) =>
         h.xM === null || h.yM === null ? null : <rect key={h.id} x={h.xM - radius} y={y(h.yM) - radius} width={2 * radius} height={2 * radius} rx={radius * 0.2} className="fill-warning/85" />,
       )}
+      {/* One nobody placed is left out: a guess would pass for its place. */}
+      {(existing ?? model.existingVentilation)
+        .filter((v) => isOnRoof(v) && (v.roofSpots?.length ?? 0) > 0)
+        .flatMap((v) =>
+          existingRoofSpots(model, v).map(([ex, ey], i) => (
+            <circle key={`${v.id}-${i}`} cx={ex} cy={y(ey)} r={radius * 0.9} strokeWidth={radius * 0.25} strokeDasharray={`${radius * 0.5} ${radius * 0.3}`} className="fill-muted-foreground/30 stroke-muted-foreground" data-testid="plan-existing">
+              <title>{v.id}</title>
+            </circle>
+          )),
+        )}
       {drag?.guideY != null && <line x1={0} x2={L} y1={y(drag.guideY)} y2={y(drag.guideY)} strokeWidth={stroke * 0.7} strokeDasharray={`${size * 0.012} ${size * 0.008}`} className="pointer-events-none stroke-primary" data-testid="plan-guide" />}
       {drag?.guideX != null && <line y1={0} y2={W} x1={drag.guideX} x2={drag.guideX} strokeWidth={stroke * 0.7} strokeDasharray={`${size * 0.012} ${size * 0.008}`} className="pointer-events-none stroke-primary" data-testid="plan-guide" />}
       {units.map((unit) => {
@@ -210,7 +228,7 @@ export function RoofPlan({ model, proposal, selectedGroup, onSelectGroup, onMove
             role={onMove ? 'button' : undefined}
             tabIndex={onMove ? 0 : undefined}
             aria-pressed={onMove && onPick ? inPick : undefined}
-            aria-label={onMove ? t('planTurbineLabel', { number: i + 1, group: gi + 1, x: f.length(at[0], 2), y: f.length(at[1], 2) }) : undefined}
+            aria-label={onMove ? (unitLabel?.(unit) ?? t('planTurbineLabel', { number: i + 1, group: gi + 1, x: f.length(at[0], 2), y: f.length(at[1], 2) })) : undefined}
             className={cn('outline-none focus-visible:stroke-foreground', inPick ? 'stroke-foreground focus-visible:fill-foreground' : 'stroke-background', dimmed ? 'fill-primary/45' : 'fill-primary', onMove && (moving ? 'cursor-grabbing' : 'cursor-grab'))}
             onFocus={() => onSelectGroup?.(gi)}
           />

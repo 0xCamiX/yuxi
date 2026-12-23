@@ -3,7 +3,7 @@
 // existing ones from their throat diameter.
 
 import * as THREE from 'three'
-import { roofHeight, spreadAlongRidge } from '@yuxi/ui/lib/geometry'
+import { existingRoofSpots, roofHeight } from '@yuxi/ui/lib/geometry'
 import type { Catalog, Proposal } from '@yuxi/ui/lib/types'
 import type { SceneContext } from './building'
 import { existingSpinKey } from '../spin'
@@ -120,7 +120,7 @@ function installTurbines(ctx: SceneContext, positions: [number, number][], spec:
   return rotors
 }
 
-const MAX_EXISTING_UNITS = 40
+const MAX_EXISTING_UNITS = 300
 
 /** Proposed groups and the wind turbines already on the roof. Returns every head, for the spin animation. */
 export function addTurbines(ctx: SceneContext, proposal: Proposal | null | undefined, catalog: Catalog | null | undefined): THREE.Object3D[] {
@@ -131,8 +131,8 @@ export function addTurbines(ctx: SceneContext, proposal: Proposal | null | undef
   }
   for (const item of ctx.model.existingVentilation) {
     if (item.kind !== 'wind_turbine' || !item.throatCm) continue
-    // Their real position is unknown: they are shown spread along the ridge.
-    rotors.push(...installTurbines(ctx, spreadAlongRidge(ctx.model, Math.min(item.quantity, MAX_EXISTING_UNITS)), { throatCm: item.throatCm, nominalIn: null, neckM: 0.3, spinKey: existingSpinKey(item.throatCm), existingId: item.id }))
+    // Where each was placed; those nobody placed are shown spread along the ridge.
+    rotors.push(...installTurbines(ctx, existingRoofSpots(ctx.model, { ...item, quantity: Math.min(item.quantity, MAX_EXISTING_UNITS) }), { throatCm: item.throatCm, nominalIn: null, neckM: 0.3, spinKey: existingSpinKey(item.throatCm), existingId: item.id }))
   }
   return rotors
 }
