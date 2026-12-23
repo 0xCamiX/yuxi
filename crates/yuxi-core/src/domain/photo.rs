@@ -28,6 +28,8 @@ pub struct ShotDef {
 
 /// Shot of the main facade: its GPS heading gives the building's orientation.
 pub const SHOT_FACADE_A: &str = "facade_A";
+/// Pictures of a thermal camera: a record of where the heat is, never sent to the AI.
+pub const SHOT_THERMAL: &str = "thermal";
 
 /// Minimum capture guide of a project.
 pub fn shots() -> Vec<ShotDef> {
@@ -45,6 +47,7 @@ pub fn shots() -> Vec<ShotDef> {
         s("roof_outside", false, false),
         s("opening", false, true),
         s("heat_source", false, true),
+        s(SHOT_THERMAL, false, true),
         s("other", false, true),
     ]
 }
@@ -78,6 +81,14 @@ pub struct Gps {
     pub heading_deg: Option<f64>,
 }
 
+/// What a thermal picture shows: the point of the building and its reading.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ThermalPoint {
+    pub place: String,
+    pub temp_c: Option<f64>,
+}
+
 /// A photo as stored: what the UI sees plus the files on disk and the cached
 /// per-photo analysis.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -104,6 +115,9 @@ pub struct PhotoRecord {
     pub included: bool,
     pub gps: Option<Gps>,
     pub captured_at: Option<String>,
+    /// Only on pictures of a thermal camera.
+    #[serde(default)]
+    pub thermal: Option<ThermalPoint>,
     /// Per-photo analysis Claude returned; kept so it is not paid for twice.
     #[serde(default)]
     pub analysis: Option<Value>,
@@ -134,6 +148,7 @@ impl PhotoRecord {
             included: self.included,
             gps: self.gps.clone(),
             captured_at: self.captured_at.clone(),
+            thermal: self.thermal.clone(),
             analysis: self.analysis.as_ref().map(|a| PhotoAnalysisSummary { view: text(a, "view"), description: text(a, "description"), usefulness: text(a, "usefulness") }),
             created_at: self.created_at.clone(),
         }
@@ -164,6 +179,7 @@ pub struct Photo {
     pub included: bool,
     pub gps: Option<Gps>,
     pub captured_at: Option<String>,
+    pub thermal: Option<ThermalPoint>,
     pub analysis: Option<PhotoAnalysisSummary>,
     pub created_at: String,
 }
@@ -214,7 +230,8 @@ pub fn review_guide(photos: &[PhotoRecord], skipped: &[String]) -> Vec<ShotStatu
     shots()
         .into_iter()
         .map(|s| {
-            let count = photos.iter().filter(|p| p.shot == s.id && p.included).count();
+            // Thermal pictures are never analysed, so being left out does not discount them.
+            let count = photos.iter().filter(|p| p.shot == s.id && (p.included || s.id == SHOT_THERMAL)).count();
             let is_skipped = skipped.iter().any(|x| x == s.id);
             ShotStatus { shot: s.id.to_string(), required: s.required, photos: count, skipped: is_skipped, missing: s.required && count == 0 && !is_skipped }
         })
@@ -244,6 +261,7 @@ pub(crate) mod tests {
             included: true,
             gps: None,
             captured_at: None,
+            thermal: None,
             analysis: None,
             analysis_signature: None,
             created_at: String::new(),
@@ -289,16 +307,19 @@ pub(crate) mod tests {
     #[test]
     fn the_guide_lists_ids_only_and_flags_what_is_missing() {
         let ids: Vec<&str> = shots().iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["facade_A", "facade_B", "facade_C", "facade_D", "corner_AB", "corner_BC", "corner_CD", "corner_DA", "roof_inside", "roof_outside", "opening", "heat_source", "other"]);
+        assert_eq!(ids, ["facade_A", "facade_B", "facade_C", "facade_D", "corner_AB", "corner_BC", "corner_CD", "corner_DA", "roof_inside", "roof_outside", "opening", "heat_source", "thermal", "other"]);
         assert_eq!(serde_json::to_value(&shots()[10]).unwrap(), serde_json::json!({"id": "opening", "required": false, "multiple": true}));
         let mut excluded = test_photo("b", "F02", "facade_B");
         excluded.included = false;
-        let status = review_guide(&[test_photo("a", "F01", "facade_A"), excluded], &["facade_C".to_string()]);
+        let mut thermal = test_photo("c", "F03", SHOT_THERMAL);
+        thermal.included = false;
+        let status = review_guide(&[test_photo("a", "F01", "facade_A"), excluded, thermal], &["facade_C".to_string()]);
         let of = |id: &str| status.iter().find(|s| s.shot == id).unwrap().clone();
         assert!(!of("facade_A").missing && of("facade_A").photos == 1);
         assert!(of("facade_B").missing);
         assert!(!of("facade_C").missing && of("facade_C").skipped);
         assert!(!of("roof_outside").missing);
+        assert_eq!(of("thermal").photos, 1);
         assert_eq!(status.iter().filter(|s| s.missing).count(), 7);
     }
 }

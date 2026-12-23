@@ -19,13 +19,13 @@ Two workspaces share the repository: an npm one (`apps/*`, `packages/*`) whose t
 ```
 apps/
   desktop/           The desktop app: its screens, shell and stores (src/), and the Tauri shell (src-tauri/)
-  share/             Shared links: the page a client opens and the API the desktop app publishes to. Deployed on Vercel
+  share/             Shared links: the page a client opens and the API the desktop app publishes to; and the site visit form. Deployed on Vercel
 packages/
   ui/                What both apps draw with, in source form: 3D viewer, design system, dictionaries and the contract with the core
 crates/
   yuxi-core/         All calculation, storage and network calls
   yuxi-dev/          HTTP bridge for development and tests. Not shipped
-e2e/                 End-to-end tests of the desktop app and of a shared link
+e2e/                 End-to-end tests of the desktop app, of a shared link and of the site visit form
 ```
 
 - **A source package.** `packages/ui` is not built on its own: each app compiles it with its own bundler. Everything names it `@yuxi/ui/...`, its own files included; the alias points at `packages/ui/src` in the Astro and TypeScript configuration of each app. In the desktop app, `@/...` is the app's own `src`.
@@ -174,6 +174,7 @@ An advisor can publish a read-only page of a project for the client. It needs a 
 - **The link is the secret.** The service stores a hash of the token, so the address exists only in the client's hands and in the installation's SQLite (`shares` table). A link can carry a PIN, expires, can be replaced under the same address (revisions that switch in one step) and can be revoked. A project with links still open cannot be deleted.
 - **One UI.** The page draws with the desktop UI's own components (`Viewer3D`, `RoofPlan`, the dictionaries and the unit formatting), imported from the UI package (`@yuxi/ui/...`). The package is exactly what this page reaches, so nothing of the desktop app (Tauri bridge, session, screens) is in what the client downloads; the page sets the language and units itself, in `stores/preferences`.
 - **A document, not a shell.** The desktop app is a fixed shell whose panels scroll; that rule (`html, body { overflow: hidden }`) lives in `apps/desktop/src/styles/shell.css`, not in the UI package's `globals.css`, which this page imports for the design tokens. The 3D view is mounted with `scrollsWithPage`: a wheel turn or a vertical swipe that starts on it keeps moving the page, and zoom is a pinch or the wheel with Ctrl/Cmd held. `e2e/share-link.mjs` scrolls with a real wheel and a real touch gesture, because `scrollIntoView` moves a document that a person cannot.
+- **The site visit form is part of the same deployment, not of the service.** `/visita` is a static page that keeps its data on the phone and hands over a `.yuxi` archive, so a visit enters through `project_import` like any other project and the core needs no second way in. Thermal pictures are photos with the shot `thermal` and a `ThermalPoint` (place and reading); `photo_update` keeps them out of the AI analysis, which false colours would mislead.
 - The key that authorizes publishing belongs to the organization and lives in the OS keychain (`ports/secrets.rs`, `SHARE_KEY`); the address of the service is `Settings.share.base_url`.
 
 ## Testing
@@ -183,6 +184,7 @@ An advisor can publish a read-only page of a project for the client. It needs a 
 - `npm run e2e`: Playwright drives the built UI against the real core through the dev bridge (`crates/yuxi-dev`) with the simulated AI.
 - `npm run share:test`: the sharing service through its HTTP face with storage in memory, and its Postgres store on PGlite with the real migration.
 - `npm run e2e:share`: the real core publishes over HTTP to the web app and a phone-sized browser opens the link.
+- `npm run e2e:visit`: a phone-sized browser fills the site visit form, also without network, and the real core imports the file it makes.
 
 ## Glossary (legacy Spanish -> English)
 

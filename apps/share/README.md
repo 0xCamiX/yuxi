@@ -13,6 +13,15 @@ It is the `@yuxi/share` workspace of the repository (`npm install` at the root i
 
 A link can be replaced (same address, new revision), expire, ask for a PIN (5 wrong attempts lock it for 15 minutes) and be revoked (its files are deleted).
 
+## The site visit form
+
+`/visita` (`src/pages/visita.astro`, `src/visit/`) is a static page with no server behind it. The advisor fills it on the phone, at the building, and it hands over a `.yuxi` archive for the Import button of the desktop app.
+
+- `visit.ts` holds the answers and their conversion to a `Project` and a `BuildingModel`. Whatever was not measured is assumed as the core would and marked, so the app asks for it. The defaults per use and the typical openings mirror the core (`domain/catalog.rs`, `services/reconstruction.rs`): change both together.
+- `archive.ts` writes the archive (`crates/yuxi-core/src/adapters/sqlite/archive.rs` reads it).
+- Answers live in `localStorage` and thermal pictures in IndexedDB (`photo-store.ts`), only on that phone. The original of each picture travels untouched, because thermal cameras write their readings inside the file.
+- `public/visita-sw.js` keeps the page to open it without signal. It answers only under `/visita`.
+
 ## Commands
 
 | To | Command (from the repository root) |
@@ -21,6 +30,7 @@ A link can be replaced (same address, new revision), expire, ask for a PIN (5 wr
 | Tests: the API in memory, the Postgres store on PGlite | `npm run share:test` |
 | Type-check | `npm run typecheck -w @yuxi/share` |
 | End-to-end: the real core publishes, a phone-sized browser opens the link | `cargo build -p yuxi-dev && npm run e2e:share` |
+| End-to-end: a phone-sized browser fills the visit form and the real core imports its file | `cargo build -p yuxi-dev && npm run share:build && npm run e2e:visit` |
 | New migration after changing `src/server/db/schema.ts` | `npm run db:generate -w @yuxi/share` |
 
 `astro dev` detaches; stop it with `npx astro dev stop` inside `apps/share/`.

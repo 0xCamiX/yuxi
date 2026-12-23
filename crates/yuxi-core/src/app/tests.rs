@@ -835,6 +835,12 @@ fn reconstruction_with_consent_credential_and_budget() {
     // A single shot takes one photo: assigning another one frees the first.
     let second = r["imported"][1]["id"].as_str().unwrap();
     f.core.dispatch("photo_update", json!({"id": second, "shot": "facade_A"})).unwrap();
+    // A thermal picture keeps its point and is never analysed, even if asked to.
+    let thermal = f.core.dispatch("photo_update", json!({"id": photo_id, "shot": "thermal", "included": true, "thermal": {"place": "Roof", "tempC": 52.5}})).unwrap();
+    assert_eq!((&thermal["included"], &thermal["thermal"]), (&json!(false), &json!({"place": "Roof", "tempC": 52.5})));
+    assert_eq!(f.core.dispatch("photo_update", json!({"id": photo_id, "included": true})).unwrap()["thermal"]["place"], "Roof");
+    let back = f.core.dispatch("photo_update", json!({"id": photo_id, "shot": ""})).unwrap();
+    assert_eq!((&back["included"], &back["thermal"]), (&json!(true), &Value::Null));
     let photos = f.core.dispatch("project_get", json!({"id": id})).unwrap()["photos"].clone();
     assert_eq!((photos[0]["shot"].as_str(), photos[1]["shot"].as_str()), (Some(""), Some("facade_A")));
     assert!(f.core.dispatch("photo_image", json!({"id": photo_id})).unwrap()["url"].as_str().unwrap().starts_with("data:image/jpeg;base64,"));

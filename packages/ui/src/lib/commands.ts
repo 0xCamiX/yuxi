@@ -9,7 +9,7 @@
 import type {
   AppInfo, BuildingModel, Catalog, CatalogChange, Estimate, FanModel, FanSpec, Finding, FlowField, JobState, LayoutStrategy, Lists, Measurement, NamedPoint,
   ModelCalibration, ModelVersion, PhaseFocus, Photo, Preferences, Project, ProjectBundle, ProjectSummary, Proposal, ProposalsComparison, Recommendation, ReportData,
-  RoofCoating, Settings, ShareLink, ShareOptions, SimResult, Simulation, SupplySizing, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
+  RoofCoating, Settings, ShareLink, ShareOptions, SimResult, Simulation, SupplySizing, ThermalPoint, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
 } from './types'
 
 export interface Commands {
@@ -51,7 +51,7 @@ export interface Commands {
 
   // --- Photos ---------------------------------------------------------------
   photos_import: { args: { projectId: string; paths: string[] }; result: { imported: Photo[]; errors: { file: string; error: AppErrorJson }[] } }
-  photo_update: { args: { id: string; shot?: string; included?: boolean }; result: Photo }
+  photo_update: { args: { id: string; shot?: string; included?: boolean; thermal?: ThermalPoint }; result: Photo }
   photo_delete: { args: { id: string }; result: null }
   /** JPEG data URL: thumbnail by default, the full analysis copy with `full`. */
   photo_image: { args: { id: string; full?: boolean }; result: { url: string } }

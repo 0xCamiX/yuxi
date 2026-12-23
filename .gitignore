@@ -6,6 +6,7 @@ apps/desktop/src-tauri/gen/
 .DS_Store
 e2e/output/
 e2e/output-share/
+e2e/output-visit/
 .astro/
 .vercel/
 .turbo/
