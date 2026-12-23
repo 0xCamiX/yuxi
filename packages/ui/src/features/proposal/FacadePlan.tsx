@@ -1,12 +1,12 @@
-// One wall seen from outside, with its openings and every supply fan on it:
-// the ones already installed (grey) and the ones the proposal adds (in the
-// accent colour). A fan that can be moved is dragged, or nudged with the arrow
+// One wall seen from outside, with its openings and every fan on it: the ones
+// already installed (grey: filled when they blow air in, hollow when they take
+// it out) and the supply fans the proposal adds (in the accent colour). A fan that can be moved is dragged, or nudged with the arrow
 // keys when focused, to the place it goes on the facade.
 
 import { useRef, useState } from 'react'
 import { cn } from 'cn'
 import { useT } from '@yuxi/ui/i18n'
-import { EXISTING_SUPPLY_DIAMETER_CM, existingSupplySpots, fanHeightRange, maxHeight, wallLength, wallTop } from '@yuxi/ui/lib/geometry'
+import { EXISTING_FAN_DIAMETER_CM, existingWallSpots, fanHeightRange, fanWall, maxHeight, wallLength, wallTop } from '@yuxi/ui/lib/geometry'
 import type { BuildingModel, ExistingVentilation, Opening, SupplyFan, WallId, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 
@@ -16,7 +16,7 @@ const NUDGE_M = 0.25
 const PROFILE_STEPS = 24
 
 /** A fan drawn on the facade: one unit of an installed group, or one of the proposal. */
-type FanMark = { kind: 'existing' | 'proposed'; id: string; index: number; label: string; spot: WallSpot; diameterCm: number }
+type FanMark = { kind: 'existing' | 'proposed'; exhaust: boolean; id: string; index: number; label: string; spot: WallSpot; diameterCm: number }
 
 export function FacadePlan({ model, wall, proposed = [], louvers = [], existing, selectedId, onSelect, onMoveProposed, onMoveExisting, className }: {
   model: BuildingModel
@@ -52,11 +52,11 @@ export function FacadePlan({ model, wall, proposed = [], louvers = [], existing,
 
   const marks: FanMark[] = [
     ...(existing ?? model.existingVentilation)
-      .filter((v) => v.kind === 'supply_fan' && v.wall === wall)
+      .filter((v) => fanWall(v) === wall)
       .flatMap((v) =>
-        existingSupplySpots(model, v).map((spot, index) => ({ kind: 'existing' as const, id: v.id, index, label: v.quantity > 1 ? `${v.id}·${index + 1}` : v.id, spot, diameterCm: v.diameterCm ?? EXISTING_SUPPLY_DIAMETER_CM })),
+        existingWallSpots(model, v).map((spot, index) => ({ kind: 'existing' as const, exhaust: v.kind === 'exhaust_fan', id: v.id, index, label: v.quantity > 1 ? `${v.id}·${index + 1}` : v.id, spot, diameterCm: v.diameterCm ?? EXISTING_FAN_DIAMETER_CM })),
       ),
-    ...proposed.filter((fan) => fan.wall === wall).map((fan) => ({ kind: 'proposed' as const, id: fan.id, index: 0, label: fan.id, spot: { positionM: fan.positionM, heightM: fan.heightM }, diameterCm: fan.diameterCm })),
+    ...proposed.filter((fan) => fan.wall === wall).map((fan) => ({ kind: 'proposed' as const, exhaust: false, id: fan.id, index: 0, label: fan.id, spot: { positionM: fan.positionM, heightM: fan.heightM }, diameterCm: fan.diameterCm })),
   ]
   const movable = (m: FanMark) => (m.kind === 'proposed' ? !!onMoveProposed : !!onMoveExisting)
   const move = (m: FanMark, spot: WallSpot) => (m.kind === 'proposed' ? onMoveProposed?.(m.id, spot) : onMoveExisting?.(m.id, m.index, spot))
@@ -150,11 +150,11 @@ export function FacadePlan({ model, wall, proposed = [], louvers = [], existing,
               strokeDasharray={m.kind === 'existing' ? `${r * 0.35} ${r * 0.2}` : undefined}
               role={canMove ? 'button' : 'img'}
               tabIndex={canMove ? 0 : undefined}
-              aria-label={t(m.kind === 'existing' ? 'facadeExistingFan' : 'facadeProposedFan', { id: m.label, position: f.length(spot.positionM, 2), height: f.length(spot.heightM, 2) }) + (canMove ? ` ${t('facadeMoveHint')}` : '')}
+              aria-label={t(m.kind === 'proposed' ? 'facadeProposedFan' : m.exhaust ? 'facadeExistingExhaust' : 'facadeExistingFan', { id: m.label, position: f.length(spot.positionM, 2), height: f.length(spot.heightM, 2) }) + (canMove ? ` ${t('facadeMoveHint')}` : '')}
               data-testid={`facade-fan-${m.kind}-${m.label}`}
               className={cn(
                 'outline-none focus-visible:stroke-foreground',
-                m.kind === 'existing' ? 'fill-muted-foreground/45 stroke-muted-foreground' : 'fill-primary/80 stroke-primary',
+                m.kind === 'proposed' ? 'fill-primary/80 stroke-primary' : m.exhaust ? 'fill-background stroke-muted-foreground' : 'fill-muted-foreground/45 stroke-muted-foreground',
                 selected && 'stroke-foreground',
                 canMove && (moving ? 'cursor-grabbing' : 'cursor-grab'),
               )}
@@ -186,7 +186,7 @@ export function FacadePlan({ model, wall, proposed = [], louvers = [], existing,
 
       <g fontSize={font} textAnchor="middle" className="pointer-events-none fill-muted-foreground tabular-nums">
         <text x={L / 2} y={y(0) + margin * 0.55}>{t('facadeWidth', { wall, length: f.length(L, 1) })}</text>
-        <text x={0} y={y(0) + margin * 0.95} textAnchor="start">{`↑ ${t('facadeLeft')}`}</text>
+        <text x={0} y={y(0) + margin * 0.88} textAnchor="start">{`↑ ${t('facadeLeft')}`}</text>
         {party && (
           <text x={L / 2} y={y(H / 2)} fontWeight={600}>
             {t('facadeParty')}

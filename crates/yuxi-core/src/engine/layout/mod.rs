@@ -43,11 +43,13 @@ pub fn place(model: &BuildingModel, n: u32, throat_cm: f64, strategy: LayoutStra
 }
 
 /// Like [`place`], leaving out spots too close to the turbines in `taken`
-/// (those of an earlier phase, or placed by hand), which stay where they are:
+/// (those of an earlier phase, or placed by hand) and to the units already
+/// installed on the roof at a recorded place, which stay where they are:
 /// the layout is asked for more units until `n` fall clear of them. What it has
 /// no room for goes to the highest spots left, and on a full roof the spacing
 /// gives way, so there are always `n`.
 pub fn place_around(model: &BuildingModel, n: u32, throat_cm: f64, strategy: LayoutStrategy, taken: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let taken: Vec<[f64; 2]> = taken.iter().copied().chain(model.existing_ventilation.iter().flat_map(|v| v.recorded_on_roof(model))).collect();
     if taken.is_empty() || n == 0 {
         return place(model, n, throat_cm, strategy);
     }
@@ -94,7 +96,7 @@ pub(crate) fn round2(v: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::domain::building::tests::sample_warehouse;
-    use crate::domain::building::HeatSource;
+    use crate::domain::building::{ExistingVentKind, ExistingVentilation, HeatSource};
 
     #[test]
     fn units_added_to_a_hand_made_layout_go_to_free_spots() {
@@ -143,6 +145,29 @@ mod tests {
             let first = place(&m, 20, 78.0, strategy);
             for n in [18, 20, 23, 40] {
                 assert_eq!(place_around(&m, n, 78.0, strategy, &first).len(), n as usize, "{strategy:?} with {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn new_turbines_dodge_the_units_already_on_the_roof() {
+        let mut m = sample_warehouse();
+        let free = place(&m, 8, 50.0, LayoutStrategy::Ridge);
+        // One right where the layout would put a new turbine.
+        let mut x: ExistingVentilation = serde_json::from_value(serde_json::json!({ "id": "X1", "kind": "exhaust_fan", "quantity": 1, "description": "", "throatCm": null, "areaM2": null, "flowM3h": 5000.0, "confidence": 1.0, "origin": "advisor" })).unwrap();
+        x.roof_spots = vec![free[2]];
+        let around = |m: &BuildingModel, strategy| place_around(m, 8, 50.0, strategy, &[]);
+        // In a wall it takes no room on the roof, nor does a turbine nobody has placed.
+        m.existing_ventilation = vec![x.clone()];
+        assert_eq!(around(&m, LayoutStrategy::Ridge), free);
+        m.existing_ventilation = vec![ExistingVentilation { kind: ExistingVentKind::WindTurbine, roof_spots: vec![], ..x.clone() }];
+        assert_eq!(around(&m, LayoutStrategy::Ridge), free);
+        for (kind, on_roof) in [(ExistingVentKind::ExhaustFan, true), (ExistingVentKind::WindTurbine, false)] {
+            m.existing_ventilation = vec![ExistingVentilation { kind, on_roof, ..x.clone() }];
+            for strategy in [LayoutStrategy::Ridge, LayoutStrategy::Uniform, LayoutStrategy::HeatSources, LayoutStrategy::AwayFromInlets] {
+                let new = around(&m, strategy);
+                assert_eq!(new.len(), 8);
+                assert!(new.iter().all(|p| (p[0] - free[2][0]).hypot(p[1] - free[2][1]) >= spacing(50.0) * 0.75 - 1e-9), "{strategy:?}: {new:?}");
             }
         }
     }

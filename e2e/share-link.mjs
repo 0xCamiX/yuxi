@@ -141,6 +141,15 @@ try {
   check(/Renovaciones de aire por hora/i.test(text) && /→/.test(await id('share-summary').innerText()), 'the summary compares today with the proposal')
   await id('share-scene').locator('canvas').waitFor({ timeout: 60000 })
   await shot('link-top', 3500)
+  // The client is told how to use the view, with the gestures of the device they hold.
+  check((await id('viewer-roof').getAttribute('aria-pressed')) === 'true', 'the 3D view opens with the roof on')
+  const help = await id('share-help-panel').innerText()
+  check(/con los dedos/i.test(help) && !/botón izquierdo/.test(help) && ['Techo.', 'Corte.', 'Centrar.', 'Medidas.', 'Pausa.', 'Pantalla completa.'].every((name) => help.includes(name)), 'the page says how to use the view on a phone and what each button does')
+  await id('share-help-panel').scrollIntoViewIfNeeded()
+  await shot('link-help', 400)
+  await id('share-help').click()
+  check((await id('share-help-panel').count()) === 0, 'the guide folds away')
+  await id('share-help').click()
   // A person scrolls with the wheel or a finger, not with `scrollIntoView`: the document itself has to
   // move, also when the gesture starts on the 3D view, which fills most of a phone's screen.
   const touch = await context.newCDPSession(page)
@@ -149,7 +158,16 @@ try {
       await page.mouse.move(x, y)
       await page.mouse.wheel(0, 400)
     },
-    finger: (x, y) => touch.send('Input.synthesizeScrollGesture', { x: Math.round(x), y: Math.round(y), yDistance: -300, gestureSourceType: 'touch' }),
+    // Touch by touch: `Input.synthesizeScrollGesture` moves no page at all in some browsers (Edge on Windows).
+    finger: async (x, y) => {
+      const at = (dy) => [{ x: Math.round(x), y: Math.round(y - dy) }]
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) })
+      for (let dy = 20; dy <= 300; dy += 20) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(dy) })
+        await page.waitForTimeout(16)
+      }
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    },
   }
   /** How far the document moves when the gesture starts on that part of the page. */
   const scrolledFrom = async (testId, gesture) => {
@@ -160,17 +178,17 @@ try {
     await page.waitForTimeout(500)
     return (await page.evaluate(() => window.scrollY)) - before
   }
-  for (const [testId, where] of [['share-summary', 'the text'], ['share-scene', 'the 3D view']]) {
+  for (const [testId, where] of [['share-summary', 'the text'], ['viewer3d', 'the 3D view']]) {
     for (const gesture of ['wheel', 'finger']) {
       const moved = await scrolledFrom(testId, gesture)
       check(moved > 50, `the page scrolls with the ${gesture} on ${where} (${Math.round(moved)} px)`)
     }
   }
   // The wheel left to the page is not lost on the view: it says how to zoom, and with Ctrl held it does.
-  await scrolledFrom('share-scene', 'wheel')
+  await scrolledFrom('viewer3d', 'wheel')
   check(await id('viewer-zoom-hint').isVisible(), 'a wheel turn on the 3D view says how to zoom')
   await page.keyboard.down('Control')
-  const withCtrl = await scrolledFrom('share-scene', 'wheel')
+  const withCtrl = await scrolledFrom('viewer3d', 'wheel')
   await page.keyboard.up('Control')
   check(withCtrl === 0, 'with Ctrl held the wheel zooms the 3D view and the page stays where it is')
   await page.evaluate(() => window.scrollTo(0, 0))

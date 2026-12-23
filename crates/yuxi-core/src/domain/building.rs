@@ -503,17 +503,25 @@ pub struct ExistingVentilation {
     /// Mechanical exhaust and supply fans: flow per unit.
     #[serde(default)]
     pub flow_m3h: Option<f64>,
-    /// Supply fans: the wall they are in.
+    /// Supply and exhaust fans: the wall they are in.
     #[serde(default)]
     pub wall: Option<WallId>,
-    /// Supply fans: where each unit is on its wall. Empty when it was never
+    /// Fans in a wall: where each unit is on it. Empty when it was never
     /// recorded (models saved before, or read from the photos): the units are
     /// then taken as spread along the wall at the usual height.
     #[serde(default)]
     pub spots: Vec<WallSpot>,
-    /// Supply fans: diameter of the ring, to draw them and find where the air enters.
+    /// Supply and exhaust fans: diameter of the ring, to draw them and find where the air crosses.
     #[serde(default)]
     pub diameter_cm: Option<f64>,
+    /// Exhaust fans: they are on the roof instead of in a wall.
+    #[serde(default)]
+    pub on_roof: bool,
+    /// Wind turbines, and exhaust fans on the roof: where each unit is on the
+    /// plan. Empty when it was never recorded: the units are then taken as
+    /// spread along the ridge.
+    #[serde(default)]
+    pub roof_spots: Vec<[f64; 2]>,
     #[serde(default = "one")]
     pub confidence: f64,
     #[serde(default)]
@@ -532,23 +540,80 @@ pub struct WallSpot {
     pub height_m: f64,
 }
 
-/// Diameter taken for an installed supply fan whose size was not recorded.
-pub const EXISTING_SUPPLY_DIAMETER_CM: f64 = 60.0;
+/// Diameter taken for an installed fan whose size was not recorded.
+pub const EXISTING_FAN_DIAMETER_CM: f64 = 60.0;
+
+/// Mean of some heights; 0 without any.
+fn mean(heights: impl ExactSizeIterator<Item = f64>) -> f64 {
+    let n = heights.len().max(1) as f64;
+    heights.sum::<f64>() / n
+}
 
 impl ExistingVentilation {
-    /// Where each unit of an installed supply fan is: the recorded spots, and
-    /// for the units without one, an even spread along the wall at `default_height_m`.
-    pub fn supply_spots(&self, model: &BuildingModel, default_height_m: f64) -> Vec<WallSpot> {
+    /// The wall a fan is in: `None` when it is on the roof, when nobody said
+    /// where it is, and for what is never in a wall.
+    pub fn fan_wall(&self) -> Option<WallId> {
+        match self.kind {
+            ExistingVentKind::SupplyFan => self.wall,
+            ExistingVentKind::ExhaustFan if !self.on_roof => self.wall,
+            _ => None,
+        }
+    }
+
+    /// An exhaust fan mounted on the roof.
+    pub fn is_roof_fan(&self) -> bool {
+        self.kind == ExistingVentKind::ExhaustFan && self.on_roof
+    }
+
+    /// Height a fan in a wall is taken to be at when it was not recorded:
+    /// supply fans blow in low, over the people; exhaust fans draw the warm
+    /// air from under the eave (or the ceiling).
+    pub fn usual_height_m(&self, model: &BuildingModel) -> f64 {
+        let ceiling = &model.roof.ceiling;
+        let top = if ceiling.exists && ceiling.height_m > 0.0 { ceiling.height_m } else { model.envelope.eave_height_m };
+        if self.kind == ExistingVentKind::ExhaustFan { top * 0.8 } else { 2.5_f64.min(top * 0.6) }
+    }
+
+    /// Where each unit of a fan in a wall is: the recorded spots, and for the
+    /// units without one, an even spread along the wall at the usual height.
+    pub fn wall_spots(&self, model: &BuildingModel) -> Vec<WallSpot> {
         let n = self.quantity as usize;
         let length = model.wall_length(self.wall.unwrap_or(WallId::A));
         let mut spots: Vec<WallSpot> = self.spots.iter().take(n).map(|s| WallSpot { position_m: s.position_m.clamp(0.0, length), height_m: s.height_m.max(0.0) }).collect();
         let missing = n - spots.len();
-        spots.extend((0..missing).map(|i| WallSpot { position_m: length * (i as f64 + 0.5) / missing as f64, height_m: default_height_m }));
+        let height_m = self.usual_height_m(model);
+        spots.extend((0..missing).map(|i| WallSpot { position_m: length * (i as f64 + 0.5) / missing as f64, height_m }));
         spots
     }
 
-    pub fn supply_diameter_m(&self) -> f64 {
-        self.diameter_cm.filter(|d| *d > 0.0).unwrap_or(EXISTING_SUPPLY_DIAMETER_CM) / 100.0
+    /// Mean height of the units of a fan in a wall.
+    pub fn wall_height_m(&self, model: &BuildingModel) -> f64 {
+        mean(self.wall_spots(model).iter().map(|s| s.height_m))
+    }
+
+    /// Where each unit on the roof is, in plan: the recorded places, and for
+    /// the units without one, an even spread along the ridge.
+    pub fn roof_positions(&self, model: &BuildingModel) -> Vec<[f64; 2]> {
+        let n = self.quantity as usize;
+        let e = &model.envelope;
+        let mut places: Vec<[f64; 2]> = self.roof_spots.iter().take(n).map(|p| [p[0].clamp(0.0, e.length_m), p[1].clamp(0.0, e.width_m)]).collect();
+        places.extend(model.spread_along_ridge(n - places.len()));
+        places
+    }
+
+    /// The places taken on the roof, once the advisor has said where the units are.
+    pub fn recorded_on_roof(&self, model: &BuildingModel) -> Vec<[f64; 2]> {
+        let on_roof = self.is_roof_fan() || self.kind == ExistingVentKind::WindTurbine;
+        if on_roof && !self.roof_spots.is_empty() { self.roof_positions(model) } else { vec![] }
+    }
+
+    /// Mean height of the roof under the units on it.
+    pub fn roof_height_m(&self, model: &BuildingModel) -> f64 {
+        mean(self.roof_positions(model).iter().map(|p| model.roof_height_at(p[0], p[1])))
+    }
+
+    pub fn fan_diameter_m(&self) -> f64 {
+        self.diameter_cm.filter(|d| *d > 0.0).unwrap_or(EXISTING_FAN_DIAMETER_CM) / 100.0
     }
 }
 
@@ -745,6 +810,27 @@ impl BuildingModel {
             RoofShape::HalfHip => (0.0, ridge - end),
             _ => (0.0, ridge),
         }
+    }
+
+    /// `n` places evenly spread along the ridge, for what is on the roof at an
+    /// unknown place. The 3D view draws them with the same rule.
+    pub fn spread_along_ridge(&self, n: usize) -> Vec<[f64; 2]> {
+        let (span, _) = self.span_and_ridge();
+        let across = match self.roof.shape {
+            RoofShape::MonoPitch => span - 0.8,
+            RoofShape::Gable | RoofShape::HalfHip | RoofShape::Hip => span / 2.0 + 0.7,
+            RoofShape::Arched | RoofShape::Flat => span / 2.0,
+        };
+        let (lo, hi) = self.ridge_extent();
+        (0..n)
+            .map(|i| {
+                let along = lo + (hi - lo) * (i as f64 + 0.5) / n as f64;
+                match self.roof.ridge_axis {
+                    RidgeAxis::Length => [along, across],
+                    RidgeAxis::Width => [across, along],
+                }
+            })
+            .collect()
     }
 
     /// Highest point of the roof.
@@ -1004,13 +1090,15 @@ impl BuildingModel {
             if missing {
                 f.push(Finding::warning(&v.id, Message::new(keys::FINDING_EXISTING_SIZE_MISSING)));
             }
-            if v.kind == ExistingVentKind::SupplyFan {
-                match v.wall {
-                    None => f.push(Finding::warning(&v.id, Message::new(keys::FINDING_EXISTING_SUPPLY_WALL_MISSING))),
-                    Some(w) if self.walls.get(w).party_wall => f.push(Finding::warning(&v.id, Message::new(keys::FINDING_EXISTING_SUPPLY_ON_PARTY_WALL).with("wall", w.letter()))),
-                    Some(_) => {}
+            match v.fan_wall() {
+                None if v.kind == ExistingVentKind::SupplyFan => f.push(Finding::warning(&v.id, Message::new(keys::FINDING_EXISTING_SUPPLY_WALL_MISSING))),
+                Some(w) if self.walls.get(w).party_wall => {
+                    let key = if v.kind == ExistingVentKind::SupplyFan { keys::FINDING_EXISTING_SUPPLY_ON_PARTY_WALL } else { keys::FINDING_EXISTING_EXHAUST_ON_PARTY_WALL };
+                    f.push(Finding::warning(&v.id, Message::new(key).with("wall", w.letter())));
                 }
+                _ => {}
             }
+            // An exhaust fan nobody placed counts all the same: its flow does not depend on where it is.
         }
         if self.openings.iter().filter(|o| o.openable_fraction > 0.0).count() == 0 {
             f.push(Finding::warning("openings", Message::new(keys::FINDING_OPENINGS_NO_INLETS)));

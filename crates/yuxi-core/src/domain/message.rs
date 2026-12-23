@@ -528,6 +528,8 @@ pub mod keys {
         FINDING_EXISTING_SUPPLY_WALL_MISSING = "finding.existing.supply_wall_missing";
         /// `wall`
         FINDING_EXISTING_SUPPLY_ON_PARTY_WALL = "finding.existing.supply_on_party_wall";
+        /// `wall`
+        FINDING_EXISTING_EXHAUST_ON_PARTY_WALL = "finding.existing.exhaust_on_party_wall";
         FINDING_OPENINGS_NO_INLETS = "finding.openings.no_inlets";
         /// `count`
         FINDING_QUESTIONS_CRITICAL_OPEN = "finding.questions.critical_open";

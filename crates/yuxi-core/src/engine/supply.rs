@@ -6,7 +6,7 @@
 //! That is what lets the quantity be found by bisection, like the turbines.
 
 use super::layout::round2;
-use crate::domain::building::{BuildingModel, ExistingVentKind, Opening, SupplyFan, WallId};
+use crate::domain::building::{BuildingModel, Opening, SupplyFan, WallId};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -85,12 +85,10 @@ fn free_stretches(model: &BuildingModel, extra: &[Opening], bottom: f64, top: f6
     let installed: Vec<Opening> = model
         .existing_ventilation
         .iter()
-        .filter(|v| v.kind == ExistingVentKind::SupplyFan)
         .filter_map(|v| {
-            let wall = v.wall?;
-            let d = v.supply_diameter_m();
-            let spots = v.supply_spots(model, super::network::existing_supply_height(model));
-            Some(spots.into_iter().map(move |s| Opening { wall, position_m: s.position_m, width_m: d, height_m: d, sill_height_m: (s.height_m - d / 2.0).max(0.0), ..SupplyFan::footprint_like() }))
+            let wall = v.fan_wall()?;
+            let d = v.fan_diameter_m();
+            Some(v.wall_spots(model).into_iter().map(move |s| Opening { wall, position_m: s.position_m, width_m: d, height_m: d, sill_height_m: (s.height_m - d / 2.0).max(0.0), ..SupplyFan::footprint_like() }))
         })
         .flatten()
         .collect();
@@ -282,7 +280,7 @@ mod tests {
 
     #[test]
     fn new_fans_dodge_the_ones_already_installed() {
-        use crate::domain::building::{DataOrigin, ExistingVentilation, WallSpot};
+        use crate::domain::building::{DataOrigin, ExistingVentKind, ExistingVentilation, WallSpot};
         let mut m = sample_warehouse();
         for id in [WallId::A, WallId::C, WallId::D] {
             m.walls.get_mut(id).party_wall = true;
@@ -299,6 +297,8 @@ mod tests {
             wall: Some(WallId::B),
             spots: vec![WallSpot { position_m: 10.0, height_m: 2.5 }],
             diameter_cm: Some(60.0),
+            on_roof: false,
+            roof_spots: vec![],
             confidence: 1.0,
             photos: vec![],
             origin: DataOrigin::Advisor,
@@ -307,6 +307,11 @@ mod tests {
         for f in place(&m, &[], 60, &spec(60.0, 8000.0), &[]) {
             assert!((f.position_m - 10.0).abs() >= 0.3 + 0.3 + 0.3 - 1e-9, "{f:?} hits X1");
         }
+        // An exhaust fan at that height takes its place on the wall too; on the roof it leaves it free.
+        m.existing_ventilation[0].kind = ExistingVentKind::ExhaustFan;
+        assert!(capacity(&m, &[], &spec(60.0, 8000.0)) < free);
+        m.existing_ventilation[0].on_roof = true;
+        assert_eq!(capacity(&m, &[], &spec(60.0, 8000.0)), free);
     }
 
     #[test]

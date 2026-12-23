@@ -547,6 +547,8 @@ pub fn convert(text: &str, project: &Project, photos: &[PhotoRecord], previous: 
             wall: None,
             spots: vec![],
             diameter_cm: None,
+            on_roof: false,
+            roof_spots: vec![],
             confidence: confidence(v.confidence),
             photos: only_real(&v.photos),
             origin: DataOrigin::Ai,
@@ -925,7 +927,7 @@ pub(crate) mod tests {
         m.openings.push(opening("V1", OpeningKind::Window, WallId::A, 5.0, 1.0, 1.0, 1.0, 0.5));
         m.heat_sources.push(HeatSource { origin: DataOrigin::Ai, ..HeatSource::new("H1", "", None) });
         m.existing_ventilation.push(ExistingVentilation {
-            id: "X1".into(), kind: ExistingVentKind::WindTurbine, quantity: 1, description: String::new(), throat_cm: None, area_m2: None, flow_m3h: None, wall: None, spots: vec![], diameter_cm: None, confidence: 1.0,
+            id: "X1".into(), kind: ExistingVentKind::WindTurbine, quantity: 1, description: String::new(), throat_cm: None, area_m2: None, flow_m3h: None, wall: None, spots: vec![], diameter_cm: None, on_roof: false, roof_spots: vec![], confidence: 1.0,
             photos: vec![], origin: DataOrigin::Ai,
         });
         let model = serde_json::to_value(&m).unwrap();

@@ -116,23 +116,33 @@ export function pitchDegrees(m: BuildingModel): number {
   return (Math.atan(rise(m) / run) * 180) / Math.PI
 }
 
-/** Diameter taken for an installed supply fan whose size was not recorded (core: EXISTING_SUPPLY_DIAMETER_CM). */
-export const EXISTING_SUPPLY_DIAMETER_CM = 60
+/** Diameter taken for an installed fan whose size was not recorded (core: EXISTING_FAN_DIAMETER_CM). */
+export const EXISTING_FAN_DIAMETER_CM = 60
 
-/** Height the core takes for an installed supply fan whose place was not recorded (core: existing_supply_height). */
-export function existingSupplyHeight(m: BuildingModel): number {
-  const c = m.roof.ceiling
-  const top = c.exists && c.heightM > 0 ? c.heightM : m.envelope.eaveHeightM
-  return Math.min(2.5, top * 0.6)
+/** The wall an installed fan is in; null when it is on the roof or nobody said where it is (core: fan_wall). */
+export function fanWall(v: ExistingVentilation): WallId | null {
+  return v.kind === 'supply_fan' || (v.kind === 'exhaust_fan' && !v.onRoof) ? v.wall : null
 }
 
-/** Where each unit of an installed supply fan is: the recorded spots, and the rest spread along its wall (core: supply_spots). */
-export function existingSupplySpots(m: BuildingModel, v: ExistingVentilation): WallSpot[] {
+/** Whether it is on the roof at places of the plan: wind turbines, and exhaust fans mounted there. */
+export function isOnRoof(v: ExistingVentilation): boolean {
+  return v.kind === 'wind_turbine' || (v.kind === 'exhaust_fan' && !!v.onRoof)
+}
+
+/** Height the core takes for an installed fan whose place was not recorded (core: usual_height_m). */
+function usualFanHeight(m: BuildingModel, v: ExistingVentilation): number {
+  const c = m.roof.ceiling
+  const top = c.exists && c.heightM > 0 ? c.heightM : m.envelope.eaveHeightM
+  return v.kind === 'exhaust_fan' ? top * 0.8 : Math.min(2.5, top * 0.6)
+}
+
+/** Where each unit of an installed fan is on its wall: the recorded spots, and the rest spread along it (core: wall_spots). */
+export function existingWallSpots(m: BuildingModel, v: ExistingVentilation): WallSpot[] {
   const n = Math.max(0, Math.round(v.quantity))
   const length = wallLength(m, v.wall ?? 'A')
   const spots = (v.spots ?? []).slice(0, n).map((s) => ({ positionM: Math.min(Math.max(s.positionM, 0), length), heightM: Math.max(s.heightM, 0) }))
   const missing = n - spots.length
-  for (let i = 0; i < missing; i++) spots.push({ positionM: (length * (i + 0.5)) / missing, heightM: existingSupplyHeight(m) })
+  for (let i = 0; i < missing; i++) spots.push({ positionM: (length * (i + 0.5)) / missing, heightM: usualFanHeight(m, v) })
   return spots
 }
 
@@ -160,4 +170,12 @@ export function spreadAlongRidge(m: BuildingModel, n: number): [number, number][
     const t = lo + ((hi - lo) * (i + 0.5)) / n
     return m.roof.ridgeAxis === 'length' ? [t, s] : [s, t]
   })
+}
+
+/** Where each unit on the roof is, in plan: the recorded places, and the rest spread along the ridge (core: roof_positions). */
+export function existingRoofSpots(m: BuildingModel, v: ExistingVentilation): [number, number][] {
+  const n = Math.max(0, Math.round(v.quantity))
+  const { lengthM, widthM } = m.envelope
+  const spots = (v.roofSpots ?? []).slice(0, n).map(([x, y]): [number, number] => [Math.min(Math.max(x, 0), lengthM), Math.min(Math.max(y, 0), widthM)])
+  return [...spots, ...spreadAlongRidge(m, n - spots.length)]
 }

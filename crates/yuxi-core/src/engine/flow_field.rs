@@ -6,7 +6,7 @@
 //! buoyancy: it shows the path, it does not replace a CFD study.
 
 use super::layout;
-use super::network::{self, PathKind, PathResult, SimResult};
+use super::network::{PathKind, PathResult, SimResult};
 use super::physics::AIR_CP;
 use crate::domain::building::{BuildingModel, CeilingConnection, CeilingGrille, ExistingVentKind, Opening, SupplyFan, WallId};
 use crate::domain::message::{keys, Message};
@@ -133,12 +133,13 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
     // opening, or inside the square the fan's ring takes.
     // Each footprint carries the share of its path's flow it lets through.
     let mut fans: Vec<(Opening, f64)> = proposal.into_iter().flat_map(|p| p.supply_fans.iter()).map(|f| (f.footprint(), 1.0)).collect();
-    // Supply fans already installed: each unit where it is on its wall (spread
-    // along it when not recorded), sharing the flow of their one path.
-    for v in model.existing_ventilation.iter().filter(|v| v.kind == ExistingVentKind::SupplyFan) {
-        let wall = v.wall.unwrap_or(WallId::A);
-        let d = v.supply_diameter_m();
-        let spots = v.supply_spots(model, network::existing_supply_height(model));
+    // Fans already in the walls: each unit where it is on its wall (spread
+    // along it when not recorded), sharing the flow of their one path. A supply
+    // fan nobody placed blows in through wall A.
+    for v in &model.existing_ventilation {
+        let Some(wall) = v.fan_wall().or((v.kind == ExistingVentKind::SupplyFan).then_some(WallId::A)) else { continue };
+        let d = v.fan_diameter_m();
+        let spots = v.wall_spots(model);
         let share = 1.0 / spots.len().max(1) as f64;
         for s in spots {
             fans.push((Opening { id: v.id.clone(), wall, position_m: s.position_m, width_m: d, height_m: d, sill_height_m: (s.height_m - d / 2.0).max(0.0), ..SupplyFan::footprint_like() }, share));
@@ -146,8 +147,8 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
     }
     let all = model.openings.iter().chain(proposal.into_iter().flat_map(|p| p.inlet_louvers.iter())).map(|o| (o, 1.0)).chain(fans.iter().map(|(o, share)| (o, *share)));
     for (o, share) in all {
-        let blows_in = |t: &&PathResult| t.kind == PathKind::Existing && t.existing_kind == Some(ExistingVentKind::SupplyFan);
-        let Some(t) = result.paths.iter().find(|t| t.id == o.id && (matches!(t.kind, PathKind::Opening | PathKind::ProposedLouver | PathKind::SupplyFan) || blows_in(t))) else {
+        let wall_fan = |t: &&PathResult| t.kind == PathKind::Existing && matches!(t.existing_kind, Some(ExistingVentKind::SupplyFan | ExistingVentKind::ExhaustFan));
+        let Some(t) = result.paths.iter().find(|t| t.id == o.id && (matches!(t.kind, PathKind::Opening | PathKind::ProposedLouver | PathKind::SupplyFan) || wall_fan(t))) else {
             continue;
         };
         let (inflow, outflow) = (share * t.inflow_m3h / 3600.0, share * t.outflow_m3h / 3600.0);
@@ -228,12 +229,20 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
                 add(&t.id, on_roof(&grid, &positions), net, &mut boundaries);
             }
             PathKind::Existing => {
-                // Supply fans are in the walls, drawn with the openings.
-                if with_ceiling || t.existing_kind == Some(ExistingVentKind::SupplyFan) {
+                let item = model.existing_ventilation.iter().find(|v| v.id == t.id);
+                // Fans in the walls go with the openings.
+                if t.existing_kind == Some(ExistingVentKind::SupplyFan) || item.is_some_and(|v| v.fan_wall().is_some()) {
                     continue;
                 }
-                let quantity = model.existing_ventilation.iter().find(|v| v.id == t.id).map_or(1, |v| v.quantity.max(1));
-                let positions = ridge(quantity.min(40), 50.0);
+                // Under a ceiling, only a fan with a duct reaches the occupied space.
+                let ducted = ceiling.connection == CeilingConnection::Ducts && item.is_some_and(|v| v.is_roof_fan());
+                if with_ceiling && !ducted {
+                    continue;
+                }
+                let positions = match item {
+                    Some(v) if !v.roof_spots.is_empty() => v.roof_positions(model),
+                    _ => ridge(item.map_or(1, |v| v.quantity.max(1)).min(40), 50.0),
+                };
                 add(&t.id, on_roof(&grid, &positions), net, &mut boundaries);
             }
             PathKind::Ceiling => {
@@ -729,6 +738,32 @@ mod tests {
         assert!(through(small) > 0.0 && through(large) > 2.0 * through(small), "{} vs {}", through(large), through(small));
         // The turbines are above the ceiling: they are not outlets of the room.
         assert!(!c.sinks.iter().any(|s| s.id == "turbine-31"));
+    }
+
+    #[test]
+    fn installed_exhaust_fans_take_the_air_out_where_they_are() {
+        use crate::domain::building::{DataOrigin, ExistingVentilation, WallSpot};
+        let mut m = sample_warehouse();
+        m.existing_ventilation = vec![ExistingVentilation {
+            id: "X1".into(), kind: ExistingVentKind::ExhaustFan, quantity: 2, description: String::new(), throat_cm: None, area_m2: None, flow_m3h: Some(8000.0),
+            wall: Some(WallId::B), spots: vec![WallSpot { position_m: 4.0, height_m: 3.0 }, WallSpot { position_m: 14.0, height_m: 3.0 }], diameter_cm: None,
+            on_roof: false, roof_spots: vec![[6.0, 4.0], [24.0, 15.0]], confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor,
+        }];
+        let sinks = |m: &BuildingModel| {
+            let sc = test_scenario(0.0, 27.0, 750.0);
+            let r = simulate(&SimInput { model: m, site: site(), scenario: &sc, loads: &InternalLoads::default(), turbines: &[], extra_louvers: &[], supply_fans: &[], fan_models: &[], roof_absorptance: None });
+            let sinks: Vec<FlowPoint> = compute(m, &r, None, 12_000).sinks.into_iter().filter(|s| s.id == "X1").collect();
+            assert!(!sinks.is_empty());
+            sinks
+        };
+        // In wall B (x = length), around both units.
+        let in_wall = sinks(&m);
+        assert!(in_wall.iter().all(|s| (s.x - m.envelope.length_m).abs() < 1e-9 && [4.0, 14.0].iter().any(|y| (s.y - y).abs() <= 0.31)));
+        assert!([4.0, 14.0].iter().all(|y| in_wall.iter().any(|s| (s.y - y).abs() <= 0.31)));
+        // On the roof, at both places of the plan.
+        m.existing_ventilation[0].on_roof = true;
+        let above: Vec<(f64, f64)> = sinks(&m).iter().map(|s| (s.x, s.y)).collect();
+        assert_eq!(above, vec![(6.0, 4.0), (24.0, 15.0)]);
     }
 
     #[test]

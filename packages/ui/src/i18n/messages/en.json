@@ -158,6 +158,7 @@
   "finding.envelope.length_not_positive": "The length must be greater than zero.",
   "finding.envelope.plan_dimension_large": "A plan dimension exceeds {limit:length_m}; confirm the measurement.",
   "finding.envelope.width_not_positive": "The width must be greater than zero.",
+  "finding.existing.exhaust_on_party_wall": "The exhaust fan is on wall {wall}, a party wall: it cannot blow the air out there and is not counted. Change where it is.",
   "finding.existing.size_missing": "The size or the flow is missing; it is not counted in the simulation.",
   "finding.existing.supply_on_party_wall": "The supply fan is on wall {wall}, a party wall: it cannot take outdoor air there and is not counted. Change its wall.",
   "finding.existing.supply_wall_missing": "Say which wall the supply fan is in: until then its flow counts, but without the wind on that wall.",

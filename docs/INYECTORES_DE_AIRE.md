@@ -62,6 +62,19 @@ Pedido (18 de diciembre de 2026): poder indicar dónde va cada inyector sobre ca
 | Vista 3D | Dibuja también los inyectores existentes (aro gris); un clic los selecciona en el modelo. |
 | Compensar al objetivo | Los inyectores nuevos ya no quedan encima de los existentes: los esquiva como a las ventanas. |
 
+## Cuarta entrega: extractores ya instalados, en fachada o sobre la cubierta
+
+Pedido (22 y 23 de diciembre de 2026): poder ubicar un extractor existente en la fachada, o sobre la cubierta si va instalado allí.
+
+| Tema | Lo construido |
+| --- | --- |
+| «Dónde está» | En «Ventilación que ya existe», un ventilador de extracción se pone en uno de los muros o «Sobre la cubierta». En el muro, cada unidad se arrastra en el alzado o se escribe su centro, como los inyectores. En la cubierta se arrastra sobre la planta; un recuadro toma varias y las mueve juntas. |
+| Extractores eólicos existentes | También se ubican sobre la planta de la cubierta. Antes siempre se dibujaban repartidos por la cumbrera. |
+| Física | El caudal de un ventilador de extracción no depende de dónde está. Sobre la cubierta y con cielo raso, toma el aire del entretecho, salvo que la conexión sea por ductos; si el entretecho está cerrado, la simulación avisa que no tiene por dónde tomar aire. En un muro medianero no cuenta y el modelo lo advierte. Un extractor eólico ubicado trabaja a la altura de la cubierta en su lugar: más abajo, menos tiro. |
+| Reparto de los nuevos | Los extractores que se proponen ya no caen encima de los que tienen su puesto en la cubierta: los esquivan como a los de otra fase. |
+| Sin ubicar | Los modelos guardados antes dan los mismos resultados: el ventilador cuenta igual y los eólicos se toman en lo más alto. |
+| Vistas | El 3D los dibuja en su lugar (con ducto hacia afuera en el muro, con sombrero en la cubierta) y un clic los selecciona. La planta y las fachadas de Propuesta, el plano del informe y el de la página compartida muestran en gris los que ya existen. El aire animado sale por cada unidad. |
+
 ## Fuera de alcance
 
 - Las curvas sembradas son típicas, no de un fabricante: hay que reemplazarlas por las de la ficha del equipo que se instala.

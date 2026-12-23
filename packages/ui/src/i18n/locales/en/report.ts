@@ -146,6 +146,7 @@ const report = {
   pdfSpacingInRow: "Spacing between turbines in the row: {value}",
   pdfSpacingBetweenRows: "Between rows: {value}",
   pdfSpacingClosest: "Closest pair: {value}, centre to centre",
+  pdfPlanExisting: "In grey, the units already installed.",
   pdfPlanCaption: "Position of the turbines on the roof, seen from above. The final position is adjusted at installation according to the structure.",
   pdfInlets: "Air inlets: they add up to {inlet} of effective area, {ratio} times that of the throats ({throat}). They let through about {pass} of the flow the turbines would move unrestricted.",
   pdfInletsSufficient: "They are enough for the turbines to perform.",

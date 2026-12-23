@@ -241,7 +241,7 @@ const model: typeof en = {
   heatHeight: "Altura (z)",
   heatPosition: "Posición del centro",
   heatBase: "Base sobre el piso",
-  heatDragHint: "Arrastre el cubo rojo en la vista 3D, o escriba la posición. Las flechas mueven el seleccionado.",
+  heatDragHint: "Arrastre el cubo rojo en la vista 3D, o escriba la posición. Las flechas mueven el seleccionado. Si el techo lo tapa, quítelo con el botón de la casa.",
   roofHeat: "La cubierta como fuente de calor",
   roofHeatText: "Bajo el sol, la cubierta es la mayor fuente de calor del recinto. Dos lecturas la describen: sobre el techo, y justo debajo en la parte alta.",
   roofMeasuredAbove: "Medida sobre el techo",
@@ -274,6 +274,19 @@ const model: typeof en = {
   ventSpotPosition: "A lo largo del muro",
   ventSpotHeight: "Altura",
   ventSpotsNoWall: "Elija el muro para ubicar cada inyector en él.",
+  ventPlace: "Dónde está",
+  ventPlaceHint: "En una fachada, o sobre la cubierta.",
+  ventPlacePick: "Elija el lugar",
+  ventOnRoof: "Sobre la cubierta",
+  ventSpotsNoPlace: "Elija la fachada o la cubierta para ubicar cada extractor. Mientras tanto su caudal cuenta igual.",
+  ventExhaustUnit: "Extractor {number}",
+  ventRoofUnitLabel: "Extractor {number}, a {x} a lo largo del muro A y a {y} de él. Muévalo con las flechas.",
+  ventRoofAlong: "A lo largo del muro A",
+  ventRoofFrom: "Desde el muro A",
+  ventRoofSpread: "Aún sin ubicar: se muestran repartidos a lo largo de la cumbrera.",
+  ventRoofHint: "Arrástrelos sobre la cubierta vista desde arriba, con el muro A abajo, o escriba el centro de cada uno.",
+  ventRoofSeveral: "Para mover varios juntos, dibuje un recuadro que los encierre y arrastre uno.",
+  ventRoofPick: "Señale uno en la planta para escribir su lugar.",
 }
 
 export default model

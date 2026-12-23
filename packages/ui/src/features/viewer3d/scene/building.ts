@@ -3,10 +3,11 @@
 // the model on every change.
 
 import * as THREE from 'three'
-import { EXISTING_SUPPLY_DIAMETER_CM, existingSupplySpots, isHipped, pointOnWall, ridgeExtent, roofHeight, spanAndRidge, wallLength, wallNormal, WALLS } from '@yuxi/ui/lib/geometry'
-import type { BuildingModel, Opening, Proposal, Scenario, SupplyFan, WallId } from '@yuxi/ui/lib/types'
+import { isHipped, pointOnWall, ridgeExtent, roofHeight, spanAndRidge, wallLength, wallNormal, WALLS } from '@yuxi/ui/lib/geometry'
+import type { BuildingModel, Opening, Proposal, Scenario, WallId } from '@yuxi/ui/lib/types'
 import type { RoofReadings } from '../contract'
 import { COLOR, LABEL, PALETTE, ROOF_TONE, type Ink } from './colors'
+import { addInstalledFans, addProposedFans } from './fans'
 import { addHeatPlume, pulseBox, type Animator } from './heat-plume'
 import { makeLabel, outline, quad, triangles } from './primitives'
 
@@ -153,39 +154,6 @@ function addOpening(ctx: SceneContext, opening: Opening, proposed: boolean, scen
       ),
     )
   }
-}
-
-/** A supply fan: a housing on the wall, its ring and three blades. The proposal's ring is green; an installed one's is grey. */
-function addSupplyFan({ group, model, clipping, selectables }: SceneContext, fan: Pick<SupplyFan, 'id' | 'wall' | 'positionM' | 'heightM' | 'diameterCm'>, installed = false) {
-  const [nx, ny] = wallNormal(fan.wall)
-  const [x, y] = pointOnWall(model, fan.wall, fan.positionM)
-  const radius = Math.max(fan.diameterCm, 1) / 200
-  const fanGroup = new THREE.Group()
-  fanGroup.position.set(x + nx * 0.06, y + ny * 0.06, fan.heightM)
-  // Discs and rings lie in the XY plane facing +Z: turn +Z towards the outside of the wall.
-  fanGroup.up.set(0, 0, 1)
-  fanGroup.lookAt(x + nx, y + ny, fan.heightM)
-  const material = (color: number) => new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.3, clippingPlanes: clipping })
-  const housing = new THREE.Mesh(new THREE.CircleGeometry(radius, 32), material(COLOR.grilleSlat))
-  fanGroup.add(housing)
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.09, 8, 40), material(installed ? COLOR.agedAluminium : COLOR.proposed))
-  ring.position.z = 0.02
-  fanGroup.add(ring)
-  for (let i = 0; i < 3; i++) {
-    const blade = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.42, 16), material(COLOR.aluminium))
-    blade.scale.set(1, 0.38, 1)
-    const angle = (i * 2 * Math.PI) / 3
-    blade.position.set(Math.cos(angle) * radius * 0.45, Math.sin(angle) * radius * 0.45, 0.03)
-    blade.rotation.z = angle
-    fanGroup.add(blade)
-  }
-  fanGroup.userData.id = fan.id
-  // An installed one is part of the model: a click selects it, like the openings.
-  if (installed) {
-    housing.userData.id = fan.id
-    selectables.push(housing)
-  }
-  group.add(fanGroup)
 }
 
 /** Roof surface: a strip mesh over the height function, plus its edges. */
@@ -387,14 +355,8 @@ export function addBuilding(ctx: SceneContext, options: BuildingOptions) {
   // An opening on a party wall is a data error the editor reports; it is not drawn.
   for (const opening of ctx.model.openings) if (!ctx.model.walls[opening.wall].partyWall) addOpening(ctx, opening, false, options.scenario)
   for (const louver of options.proposal?.inletLouvers ?? []) addOpening(ctx, louver, true, options.scenario)
-  // Proposals shared before supply fans existed come without the list.
-  for (const fan of options.proposal?.supplyFans ?? []) if (!ctx.model.walls[fan.wall].partyWall) addSupplyFan(ctx, fan)
-  // Supply fans already installed, each unit where it was placed (spread along its wall when not recorded).
-  for (const v of ctx.model.existingVentilation) {
-    if (v.kind !== 'supply_fan' || !v.wall || ctx.model.walls[v.wall].partyWall) continue
-    const wall = v.wall
-    existingSupplySpots(ctx.model, v).forEach((spot) => addSupplyFan(ctx, { id: v.id, wall, ...spot, diameterCm: v.diameterCm ?? EXISTING_SUPPLY_DIAMETER_CM }, true))
-  }
+  addProposedFans(ctx, options.proposal?.supplyFans)
+  addInstalledFans(ctx)
   addRoof(ctx, options.roofVisible, !!options.proposal?.roofCoating, options.roof)
   if (options.roof) addRoofReadings(ctx, options.roof)
   addCeiling(ctx, !!options.movable)

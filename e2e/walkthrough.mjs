@@ -146,9 +146,11 @@ try {
   await id('viewer3d').locator('canvas').waitFor()
   await shot('model-3d', 1800)
   check((await id('model-geometry').count()) > 0, 'derived geometry (volume, roof area) is shown')
+  check((await id('viewer-roof').getAttribute('aria-pressed')) === 'true', 'the 3D view opens with the roof on')
+  // Lifted, and left like that: the heat sources are dragged by their colour further down.
   await page.keyboard.press('r')
   await shot('model-roof-hidden', 700)
-  await page.keyboard.press('r')
+  check((await id('viewer-roof').getAttribute('aria-pressed')) === 'false', 'the key R lifts the roof')
   // Edit a dimension, see it saved as a new version, undo it.
   const ridge = field(id('model-step'), 'ridge')
   if (await ridge.count()) {
@@ -190,7 +192,8 @@ try {
     const { data, width, height } = ctx.getImageData(0, 0, copy.width, copy.height)
     const red = (x, y) => {
       const i = 4 * (y * width + x)
-      return data[i] > 170 && data[i] - data[i + 1] > 70 && data[i] - data[i + 2] > 70
+      // The warm air over a box is orange: its green is well above its blue.
+      return data[i] > 170 && data[i] - data[i + 1] > 70 && data[i] - data[i + 2] > 70 && data[i + 1] - data[i + 2] < 30
     }
     // The pixel with the most red around it is well inside a box.
     let best = null
@@ -227,6 +230,45 @@ try {
   check(!!oven && oven.powerKw === 5 && oven.lengthM === 1.2 && oven.widthM === 1 && oven.heightM === 1.8, 'a typical machine is added with its usual length, width and height')
   await id('heat-H3').getByRole('button', { name: 'Remove the heat source' }).click()
   await id('heat-H3').waitFor({ state: 'detached' })
+  await saved()
+
+  // Exhaust fans already installed: placed on a facade, then moved to the roof.
+  const installed = async () => (await api('project_get', { id: projectId })).data.model.model.existingVentilation.at(-1)
+  const dragBy = async (target, dx, dy) => {
+    await target.scrollIntoViewIfNeeded()
+    const box = await target.boundingBox()
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y + dy, { steps: 6 })
+    await page.mouse.up()
+    await saved()
+  }
+  await id('vent-add').click()
+  await saved()
+  const { id: fanId } = await installed()
+  const fanCard = id(`vent-${fanId}`)
+  await fanCard.getByRole('combobox', { name: 'Kind of ventilation' }).click()
+  await page.getByRole('option', { name: 'Exhaust fan' }).click()
+  const perUnit = field(fanCard, 'Flow per unit')
+  await perUnit.fill('6000')
+  await perUnit.blur()
+  await id(`vent-place-${fanId}`).click()
+  await page.getByRole('option', { name: 'Wall D' }).click()
+  await saved()
+  await dragBy(id(`facade-fan-existing-${fanId}`), 40, 15)
+  const inWall = await installed()
+  check(inWall.kind === 'exhaust_fan' && inWall.wall === 'D' && !inWall.onRoof && inWall.spots.length === 1 && inWall.spots[0].positionM > 10.5, 'an installed exhaust fan is placed on a facade by dragging it')
+  await shot('model-exhaust-facade', 500)
+  await id(`vent-place-${fanId}`).click()
+  await page.getByRole('option', { name: 'On the roof' }).click()
+  await saved()
+  await dragBy(id(`vent-roof-${fanId}`).locator('[data-unit]').first(), -40, 25)
+  const above = await installed()
+  check(above.onRoof && above.wall === null && above.roofSpots.length === 1 && above.roofSpots[0][0] < 14, 'and on the roof, on its plan')
+  await shot('model-exhaust-roof', 500)
+  await fanCard.getByRole('button', { name: 'Remove' }).click()
+  await fanCard.waitFor({ state: 'detached' })
   await saved()
 
   // Ceiling grilles, each with its size and its place: together they are the area the air crosses.
