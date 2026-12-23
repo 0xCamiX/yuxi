@@ -374,6 +374,8 @@ export interface ProjectSummary {
 export type PhotoIssue = 'none' | 'dark' | 'overexposed' | 'blurry'
 export interface PhotoQuality { sharpness: number; brightness: number; acceptable: boolean; issue: PhotoIssue }
 export interface Gps { lat: number; lon: number; altitudeM: number | null; headingDeg: number | null }
+/** What a picture of a thermal camera shows: the point of the building and its reading. */
+export interface ThermalPoint { place: string; tempC: number | null }
 export interface Photo {
   id: string
   projectId: string
@@ -389,10 +391,12 @@ export interface Photo {
   included: boolean
   gps: Gps | null
   capturedAt: string | null
+  /** Only on pictures of a thermal camera, which are never sent to the AI. */
+  thermal: ThermalPoint | null
   analysis: { view: string; description: string; usefulness: string } | null
   createdAt: string
 }
-/** Capture-guide shot. Ids: facade_A..D, corner_AB/BC/CD/DA, roof_inside, roof_outside, opening, heat_source, other. */
+/** Capture-guide shot. Ids: facade_A..D, corner_AB/BC/CD/DA, roof_inside, roof_outside, opening, heat_source, thermal, other. */
 export interface ShotDef { id: string; required: boolean; multiple: boolean }
 export interface ShotStatus { shot: string; required: boolean; photos: number; skipped: boolean; missing: boolean }
 export interface Estimate {

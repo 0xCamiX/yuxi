@@ -1,0 +1,27 @@
+---
+// The site visit form. A static page: what is written on it stays on the
+// phone, and the server never sees it.
+import '../styles.css'
+import VisitForm from '../visit/VisitForm.tsx'
+
+export const prerender = true
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Formulario de visita · Yuxi</title>
+    <meta name="description" content="Datos de la visita para importar en Yuxi." />
+  </head>
+  <body class="min-h-screen bg-background text-foreground antialiased">
+    <VisitForm client:only="react">
+      <p slot="fallback" class="p-10 text-center text-sm text-muted-foreground">Abriendo el formulario…</p>
+    </VisitForm>
+    <noscript>
+      <p class="p-10 text-center text-sm">Esta página necesita JavaScript.</p>
+    </noscript>
+  </body>
+</html>

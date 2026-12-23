@@ -4,7 +4,7 @@ use super::IdArgs;
 use crate::app::core::Ctx;
 use crate::app::registry::{MinRole, Registry};
 use crate::domain::message::{keys, AppError, AppErrorJson, AppResult};
-use crate::domain::photo::{shots, Photo, MAX_PHOTOS};
+use crate::domain::photo::{shots, Photo, ThermalPoint, MAX_PHOTOS, SHOT_THERMAL};
 use crate::domain::project::LocationSource;
 use crate::services::photo_import;
 use base64::Engine;
@@ -90,6 +90,8 @@ struct UpdateArgs {
     shot: Option<String>,
     #[serde(default)]
     included: Option<bool>,
+    #[serde(default)]
+    thermal: Option<ThermalPoint>,
 }
 
 fn photo_update(ctx: &Ctx, args: UpdateArgs) -> AppResult<Photo> {
@@ -109,8 +111,16 @@ fn photo_update(ctx: &Ctx, args: UpdateArgs) -> AppResult<Photo> {
         }
         photo.shot = shot;
     }
+    if photo.shot != SHOT_THERMAL && photo.thermal.take().is_some() {
+        photo.included = photo.quality.acceptable;
+    }
     if let Some(included) = args.included {
         photo.included = included;
+    }
+    // A thermal picture would mislead the reconstruction: it is kept, with its point, and never analysed.
+    if photo.shot == SHOT_THERMAL {
+        photo.included = false;
+        photo.thermal = Some(args.thermal.or(photo.thermal).unwrap_or_default());
     }
     photos.save(&photo)?;
     Ok(photo.view())

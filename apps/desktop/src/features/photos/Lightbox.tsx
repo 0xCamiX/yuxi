@@ -4,12 +4,14 @@ import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { IconButton, LoadingState } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
 import type { Photo } from '@yuxi/ui/lib/types'
+import { useUnits } from '@yuxi/ui/lib/units'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { usePhotoImage } from './usePhotoImage'
 
 export function Lightbox({ photos, photoId, onChange }: { photos: Photo[]; photoId: string | null; onChange: (photoId: string | null) => void }) {
   const t = useT('photos')
   const te = useT('enums')
+  const f = useUnits()
   const index = photos.findIndex((p) => p.id === photoId)
   const photo = index >= 0 ? photos[index] : null
   const url = usePhotoImage(photo?.id ?? null, true)
@@ -33,7 +35,7 @@ export function Lightbox({ photos, photoId, onChange }: { photos: Photo[]; photo
             <DialogHeader>
               <DialogTitle>{t('lightboxTitle', { label: photo.label })}</DialogTitle>
               <DialogDescription>
-                {[photo.shot ? te.dyn(`shot.${photo.shot}`) : t('shotUnassigned'), photo.originalName, photo.analysis?.description].filter(Boolean).join(' · ')}
+                {[photo.shot ? te.dyn(`shot.${photo.shot}`) : t('shotUnassigned'), photo.thermal?.place, photo.thermal && photo.thermal.tempC !== null && f.temp(photo.thermal.tempC), photo.originalName, photo.analysis?.description].filter(Boolean).join(' · ')}
               </DialogDescription>
             </DialogHeader>
             <div className="flex items-center gap-2">
@@ -43,7 +45,7 @@ export function Lightbox({ photos, photoId, onChange }: { photos: Photo[]; photo
               </div>
               <IconButton icon={ChevronRightIcon} label={t('nextPhoto')} keys="arrowright" variant="outline" disabled={index >= photos.length - 1} onClick={() => step(1)} />
             </div>
-            {photo.quality.issue !== 'none' && <p className="text-xs text-muted-foreground">{te.dyn(`photoIssue.${photo.quality.issue}`)}</p>}
+            {!photo.thermal && photo.quality.issue !== 'none' && <p className="text-xs text-muted-foreground">{te.dyn(`photoIssue.${photo.quality.issue}`)}</p>}
           </>
         )}
       </DialogContent>

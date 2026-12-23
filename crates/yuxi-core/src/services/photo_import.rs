@@ -200,6 +200,7 @@ pub fn import(path: &Path, project_id: &str, dest: &Path, number: usize, resolut
         quality,
         gps: exif.gps,
         captured_at: exif.captured_at,
+        thermal: None,
         analysis: None,
         analysis_signature: None,
         created_at: crate::clock::now(),

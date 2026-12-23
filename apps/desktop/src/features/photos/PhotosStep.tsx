@@ -23,7 +23,7 @@ import { ReasonTip } from '@/features/workspace/ReasonTip'
 import { hasSiteMeasurements } from '@/features/workspace/step-state'
 import { CaptureGuide } from './CaptureGuide'
 import { Lightbox } from './Lightbox'
-import { PhotoCard } from './PhotoCard'
+import { PhotoCard, type PhotoChanges } from './PhotoCard'
 import { ReconstructionPanel } from './ReconstructionPanel'
 
 interface ImportFailure {
@@ -83,7 +83,7 @@ export default function PhotosStep() {
   useEffect(() => onFileDrop((paths) => actions.current.importPaths(paths), setHover), [])
   useShortcuts([{ id: 'photos-import', keys: 'i', group: 'project', label: t('scImport'), run: () => actions.current.choose() }], [t])
 
-  const update = (photo: Photo, changes: { shot?: string; included?: boolean }) =>
+  const update = (photo: Photo, changes: PhotoChanges) =>
     attempt(async () => {
       await call('photo_update', { id: photo.id, ...changes })
       await refresh()
