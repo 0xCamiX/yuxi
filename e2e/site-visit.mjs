@@ -213,7 +213,7 @@ try {
   check(model.openings.length === 5 && model.openings[0].kind === 'gate' && model.openings[0].positionM === 10, 'the gate and the four windows arrive')
   check(model.heatSources[0].powerKw === 7.5 && model.heatSources[0].xM === 5, 'the watts of the oven arrive as 7.5 kW, in their place')
   check(model.existingVentilation[0].quantity === 6 && model.existingVentilation[1].onRoof && model.existingVentilation[1].flowM3h === 9000, 'the fans and turbines arrive')
-  check(model.questions.some((q) => q.answer.includes('Más calor entre 2 y 4')), 'the notes arrive as an answered question')
+  check(model.questions.some((q) => q.internal && q.answer.includes('Más calor entre 2 y 4')), 'the notes arrive as an answered question, for the advisor only')
   check(photos.length === 2 && photos[0].shot === 'thermal' && photos[0].thermal.place === 'Techo por dentro' && photos[0].thermal.tempC === 52.4 && !photos[0].included, 'the thermal pictures arrive with their point, out of the AI analysis')
   check((await core('photo_image', { id: photos[0].id, full: true })).url.length > 5000, 'the picture opens')
   const again = await core('project_import', { path: file }).catch((e) => e.key)

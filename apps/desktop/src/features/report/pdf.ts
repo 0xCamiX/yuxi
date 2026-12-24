@@ -10,14 +10,17 @@ import { formatDate } from '@yuxi/ui/lib/format'
 import type { ReportData } from '@yuxi/ui/lib/types'
 import { CONTENT_WIDTH, fitImage, GOOD, INK, MARGIN, MUTED, PAGE_WIDTH, PAPER, RULE, Sheet, SHORT, type ReportText, type Rgb } from './pdf-kit'
 import { phasesSection, proposalHasMeasures, proposalSection, quoteSection } from './pdf-proposal'
-import { basisSection, buildingSection, climateSection, resultOf, resultsSection, versionsSection, warningsSection, wording, type ReportContext } from './pdf-sections'
+import { basisSection, buildingSection, climateSection, resultOf, resultsSection, thermalSection, versionsSection, warningsSection, wording, type ReportContext } from './pdf-sections'
 
 export type { ReportText } from './pdf-kit'
 
-/** 3D captures of the design scenario, as JPEG or PNG data URLs. */
+/** Pictures of the report, as JPEG or PNG data URLs. */
 export interface ReportImages {
+  /** 3D captures of the design scenario. */
   before?: string
   after?: string
+  /** Pictures of the thermal camera, by photo id. */
+  thermal?: Record<string, string>
 }
 
 const isImage = (value: string | undefined): value is string => !!value && value.startsWith('data:image/')
@@ -160,6 +163,7 @@ export function generatePdf(d: ReportData, images: ReportImages, text: ReportTex
   cover(ctx)
   summary(ctx, images)
   buildingSection(ctx)
+  thermalSection(ctx, images.thermal ?? {})
   climateSection(ctx)
   resultsSection(ctx)
   proposalSection(ctx)

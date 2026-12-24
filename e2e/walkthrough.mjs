@@ -11,7 +11,7 @@
 // fails on any failed check or any error logged by the page.
 
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -432,7 +432,13 @@ try {
   check((await viewportBox()).width < windowSize[0], 'Escape leaves full screen')
 
   console.log('7. PDF report')
-  await step('report')
+  // A picture of a thermal camera: it goes to the report with its point and its reading.
+  const thermalFolder = mkdtempSync(join(tmpdir(), 'yuxi-thermal-'))
+  const thermal = (await api('photos_import', { projectId, paths: [png(join(thermalFolder, 'thermal.png'), 1600, 1200, 7)] })).data.imported[0]
+  await api('photo_update', { id: thermal.id, shot: 'thermal' })
+  await api('photo_update', { id: thermal.id, thermal: { place: 'Ridge beam', tempC: 52.4 } })
+  rmSync(thermalFolder, { recursive: true, force: true })
+  await openPage(`/project.html?id=${projectId}&step=report`)
   await id('report-generate').waitFor({ timeout: 30000 })
   await page.waitForFunction(() => !document.querySelector('[data-testid="report-generate"]')?.hasAttribute('disabled'), null, { timeout: 30000 })
   check((await id('report-proposal-status').innerText()).includes('P1, the final one'), 'the report says which proposal it is about and that it is the final one')
@@ -442,6 +448,8 @@ try {
   const bundle = await api('project_get', { id: projectId })
   check(bundle.ok && bundle.data.reports.length === 1, 'the report is stored with the project')
   check(bundle.ok && bundle.data.project.status === 'reported', 'the project status becomes "reported"')
+  const pdf = readFileSync((await api('report_path', { projectId, file: bundle.data.reports[0].file })).data.path, 'latin1')
+  check(['Points measured with a thermal camera', 'Ridge beam', '52.4 °C'].every((text) => pdf.includes(text)) && !pdf.includes('Picture not available'), 'the PDF shows the thermal picture with its point and its temperature')
   await shot('report-generated')
   // Sharing is offered in the project header, but nothing can be published until an administrator sets the service up.
   await id('project-share').click()

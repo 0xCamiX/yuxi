@@ -212,7 +212,7 @@ mod tests {
         model.openings[0].photos = vec!["F01".into()];
         model.openings[1].origin = DataOrigin::Ai;
         model.openings[1].confidence = 0.3;
-        model.questions = vec![Question { id: "Q1".into(), text: "Is the owner behind on rent?".into(), critical: false, answer: "Yes, two months".into(), resolved: true, message: None }];
+        model.questions = vec![Question { id: "Q1".into(), text: "Is the owner behind on rent?".into(), critical: false, answer: "Yes, two months".into(), resolved: true, message: None, internal: false }];
         let mut project = test_project();
         project.client = Client { name: "Textiles del Valle".into(), contact: "Marta Ruiz".into(), phone: "+57 300 555 0101".into(), email: "marta@textiles.example".into() };
         project.consent = Consent { granted: true, granted_by: "Marta Ruiz".into(), date: "2026-11-20".into(), method: "signed form".into(), note: "kept in the office".into() };

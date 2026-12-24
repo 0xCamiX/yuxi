@@ -5,7 +5,7 @@
 import { compassPoint, formatDate, wallAzimuth } from '@yuxi/ui/lib/format'
 import { WALLS } from '@yuxi/ui/lib/geometry'
 import type { ReportData, Scenario, SimResult } from '@yuxi/ui/lib/types'
-import { MUTED, type ReportKey, type ReportText, type Sheet } from './pdf-kit'
+import { CONTENT_WIDTH, fitImage, INK, MARGIN, MUTED, PAPER, RULE, SHORT, type ReportKey, type ReportText, type Sheet } from './pdf-kit'
 
 /** What every section needs: the data, the sheet being written and the report's language. */
 export interface ReportContext {
@@ -120,6 +120,55 @@ export function buildingSection(ctx: ReportContext) {
       sheet.paragraph(`- ${q.answer ? t('pdfQuestionAnswer', { question, answer: q.answer }) : question}`, { size: 8.5 })
     }
   }
+}
+
+/** What the thermal camera saw, the hottest point first: each picture with its point and its reading. */
+export function thermalSection(ctx: ReportContext, images: Record<string, string>) {
+  const { d, sheet } = ctx
+  const { t, f } = ctx.text
+  const { doc } = sheet
+  if (d.thermalPhotos.length === 0) return
+  const heat = (tempC: number | null) => tempC ?? -1000
+  const photos = [...d.thermalPhotos].sort((a, b) => heat(b.tempC) - heat(a.tempC))
+  const columns = photos.length > 4 ? 3 : 2
+  const gap = 5
+  const width = (CONTENT_WIDTH - gap * (columns - 1)) / columns
+
+  const cards = photos.map((photo) => {
+    const data = images[photo.id]
+    const size = data ? fitImage(doc, data, { width, height: width }) : null
+    sheet.font(9)
+    return { photo, data, size, place: sheet.lines(photo.place.trim() || t('pdfThermalUnnamed', { label: photo.label }), width) }
+  })
+  const rows = Array.from({ length: Math.ceil(cards.length / columns) }, (_, i) => {
+    const row = cards.slice(i * columns, (i + 1) * columns)
+    const frame = Math.max(...row.map((card) => card.size?.height ?? width * 0.5))
+    return { row, frame, height: frame + 7 + Math.max(...row.map((card) => card.place.length)) * 3.8 + 3 }
+  })
+
+  sheet.heading(t('pdfThermalTitle'), 24 + rows[0].height)
+  sheet.paragraph(wording(ctx).count('pdfThermalIntro_one', 'pdfThermalIntro_other', photos.length), { size: 8.5, color: MUTED })
+  for (const { row, frame, height } of rows) {
+    sheet.ensure(height)
+    row.forEach(({ photo, data, size, place }, i) => {
+      const x = MARGIN + i * (width + gap)
+      if (data && size) {
+        // Upright and wide pictures share rows: each stands on its caption.
+        doc.addImage(data, size.format, x, sheet.y + frame - size.height, size.width, size.height, photo.id)
+      } else {
+        doc.setDrawColor(...RULE).setFillColor(...PAPER).setLineWidth(0.2).rect(x, sheet.y, width, frame, 'FD')
+        sheet.font(8, MUTED)
+        sheet.text(t('pdfThermalMissing'), x + width / 2, sheet.y + frame / 2 + 1, 'center')
+      }
+      const measured = photo.tempC !== null
+      sheet.font(measured ? 11.5 : 8.5, measured ? SHORT : MUTED, measured)
+      sheet.text(measured ? f.temp(photo.tempC) : t('pdfThermalNoReading'), x, sheet.y + frame + 5)
+      sheet.font(9, INK)
+      doc.text(place, x, sheet.y + frame + 9.4)
+    })
+    sheet.y += height
+  }
+  sheet.y += 2
 }
 
 export function climateSection(ctx: ReportContext) {

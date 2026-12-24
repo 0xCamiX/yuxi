@@ -632,6 +632,9 @@ pub struct Question {
     /// Set for questions the core itself raises, so the UI can translate them.
     #[serde(default)]
     pub message: Option<Message>,
+    /// The advisor's own notes, like the ones of the site visit: never printed for the client.
+    #[serde(default)]
+    pub internal: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -1281,7 +1284,7 @@ pub(crate) mod tests {
     #[test]
     fn critical_questions_block() {
         let mut m = sample_warehouse();
-        m.questions.push(Question { id: "Q1".into(), text: "Does the gate stay open?".into(), critical: true, answer: String::new(), resolved: false, message: None });
+        m.questions.push(Question { id: "Q1".into(), text: "Does the gate stay open?".into(), critical: true, answer: String::new(), resolved: false, message: None, internal: false });
         assert!(m.has_errors());
         m.questions[0].resolved = true;
         assert!(!m.has_errors());

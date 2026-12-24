@@ -334,7 +334,7 @@ export function toModel(v: Visit, locale: Locale): BuildingModel | null {
     v.outdoorTempC !== null && t('noteOutdoor', { value: f.temp(v.outdoorTempC) }),
     broken.length > 0 && t('noteBroken', { value: broken.join(', ') }),
   ].filter(Boolean).join('\n')
-  if (notes) questions.push({ text: t('noteTitle'), critical: false, answer: notes, resolved: true, message: null })
+  if (notes) questions.push({ text: t('noteTitle'), critical: false, answer: notes, resolved: true, message: null, internal: true })
 
   return {
     envelope: { use: v.use ?? 'other', lengthM: length, widthM: width, eaveHeightM: eave, ridgeHeightM: flat ? eave : ridgeKnown ? v.ridgeHeightM! : round2(eave + 0.1 * Math.min(length, width)), wallAAzimuthDeg: (v.azimuthDeg ?? 180) % 360, confidence: 1 },

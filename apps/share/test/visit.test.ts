@@ -60,7 +60,8 @@ describe('the model of a visit', () => {
     expect(m.heatSources.map((h) => [h.id, h.description, h.powerKw, h.surfaceTempC, h.xM])).toEqual([['H1', 'Horno', 7.5, null, 5], ['H2', 'Motor 1', 1, null, null], ['H3', 'Motor 2', 1, null, null]])
     expect(m.existingVentilation.map((x) => [x.id, x.kind, x.quantity, x.throatCm, x.flowM3h, x.onRoof])).toEqual([['X1', 'wind_turbine', 6, 60, null, false], ['X2', 'exhaust_fan', 1, null, 9000, true]])
     const notes = m.questions.at(-1)!
-    expect(notes.resolved).toBe(true)
+    // The notes are for the advisor: the client report leaves them out.
+    expect([notes.resolved, notes.internal]).toEqual([true, true])
     expect(notes.answer).toContain('Piden menos ruido.')
     expect(notes.answer).toMatch(/sin funcionar: 2 ×/)
   })

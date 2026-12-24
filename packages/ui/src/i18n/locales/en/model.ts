@@ -127,6 +127,7 @@ const model = {
   questionsEmptyText: "There are no open questions about the building.",
   resolved: "Resolved",
   blocksSimulation: "Blocks the simulation",
+  notInReport: "Not in the report",
   answerPlaceholder: "Advisor's answer",
   resolvedLabel: "Resolved: the model already reflects the answer",
   findingsEmptyTitle: "No findings",

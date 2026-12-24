@@ -138,6 +138,7 @@ pub fn sample_project(locale: Locale, id: &str, author: &str, ai_budget_usd: f64
         answer: String::new(),
         resolved: false,
         message: None,
+        internal: false,
     }];
     (project, model, text(locale, "Demo model", "Modelo de demostración"))
 }
