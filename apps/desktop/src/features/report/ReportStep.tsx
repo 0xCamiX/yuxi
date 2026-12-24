@@ -22,11 +22,12 @@ import { useCatalog } from '@/stores/catalog'
 import { useBundle, useProject } from '@/stores/project'
 import { reportText } from './report-text'
 import { ReportContents, ReportHistory, ReportSummary } from './ReportSidebar'
+import { thermalImages } from './thermal-images'
 
 /** Changes when anything the report prints changes; not when the core only bumps the status or the date. */
 function reportSignature(bundle: ProjectBundle): string {
   const project = JSON.stringify(bundle.project, (key, value) => (key === 'updatedAt' || key === 'status' ? undefined : value))
-  const photos = bundle.photos.filter((p) => p.included).map((p) => `${p.label}:${p.shot}`)
+  const photos = bundle.photos.filter((p) => p.included || p.shot === 'thermal').map((p) => `${p.label}:${p.shot}:${p.thermal?.place ?? ''}:${p.thermal?.tempC ?? ''}`)
   return `${bundle.model?.version.version ?? 0}|${photos.join(',')}|${project}`
 }
 
@@ -127,7 +128,8 @@ export default function ReportStep() {
       async () => {
         // The PDF generator is heavy: it is loaded only when needed.
         const { generatePdf } = await import('./pdf')
-        const pdfBase64 = generatePdf(shown, { before: captureOf(before), after: shown.proposal ? captureOf(after) : undefined }, reportText(reportLocale, units), prices)
+        const thermal = await thermalImages(shown.thermalPhotos)
+        const pdfBase64 = generatePdf(shown, { before: captureOf(before), after: shown.proposal ? captureOf(after) : undefined, thermal }, reportText(reportLocale, units), prices)
         const saved = await call('report_save', { projectId, pdfBase64, prices })
         await refresh()
         await openFile(saved.path)

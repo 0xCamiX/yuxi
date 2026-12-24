@@ -20,6 +20,7 @@ export function ReportContents({ data, prices = true }: { data: ReportData | nul
   const withProposal = !!data?.proposal
   const items: [included: boolean, text: string][] = [
     [true, t('contentBuilding')],
+    [(data?.thermalPhotos.length ?? 0) > 0, t('contentThermal')],
     [true, t('contentResults')],
     [true, t('contentRoof')],
     [withProposal, t('contentComparison')],

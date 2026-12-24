@@ -587,7 +587,7 @@ pub fn convert(text: &str, project: &Project, photos: &[PhotoRecord], previous: 
         .into_iter()
         .filter(|q| seen.insert(q.identity()))
         .enumerate()
-        .map(|(i, q)| Question { id: format!("Q{}", i + 1), text: q.text, critical: q.critical, answer: String::new(), resolved: false, message: q.message })
+        .map(|(i, q)| Question { id: format!("Q{}", i + 1), text: q.text, critical: q.critical, answer: String::new(), resolved: false, message: q.message, internal: false })
         .collect();
     Ok((m, ai.summary.trim().to_string()))
 }

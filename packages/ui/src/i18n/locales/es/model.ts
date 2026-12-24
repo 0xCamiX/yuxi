@@ -129,6 +129,7 @@ const model: typeof en = {
   questionsEmptyText: "No hay preguntas pendientes sobre el recinto.",
   resolved: "Resuelta",
   blocksSimulation: "Bloquea la simulación",
+  notInReport: "No sale en el informe",
   answerPlaceholder: "Respuesta del asesor",
   resolvedLabel: "Resuelta: el modelo ya refleja la respuesta",
   findingsEmptyTitle: "Sin hallazgos",

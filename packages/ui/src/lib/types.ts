@@ -183,6 +183,8 @@ export interface Question {
   resolved: boolean
   /** Set for questions the core itself raises during reconstruction, so the UI can translate them; null otherwise. */
   message: Message | null
+  /** The advisor's own notes: never printed for the client. */
+  internal?: boolean
 }
 export interface BuildingModel {
   envelope: Envelope
@@ -1058,6 +1060,8 @@ export interface ReportData {
     modelVersions: number
   }
   photos: { id: string; label: string; shot: string; name: string }[]
+  /** Pictures of the thermal camera, with the point they show and its reading. */
+  thermalPhotos: { id: string; label: string; place: string; tempC: number | null }[]
   achRange: AchRange
   simulation: Simulation
   designScenarioId: string | null

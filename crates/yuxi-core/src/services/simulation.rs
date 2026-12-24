@@ -5,7 +5,7 @@ use crate::domain::building::{BuildingModel, DataOrigin, Finding, ModelVersion, 
 use crate::domain::catalog::{absorptance, ach_range, AchRange, Catalog, FanModel};
 use crate::domain::climate::ClimateSource;
 use crate::domain::message::{keys, AppError, AppResult, Message};
-use crate::domain::photo::PhotoRecord;
+use crate::domain::photo::{PhotoRecord, SHOT_THERMAL};
 use crate::domain::project::{PhaseFocus, Project, Proposal, ProposalStatus, RoofCoatingUse};
 use crate::domain::settings::Branding;
 use crate::engine::network::{self, InstalledTurbine, SimInput, SimResult, Site, ENGINE_VERSION};
@@ -311,6 +311,16 @@ pub struct ReportPhoto {
     pub name: String,
 }
 
+/// A picture of a thermal camera, with the point it shows and its reading.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportThermalPhoto {
+    pub id: String,
+    pub label: String,
+    pub place: String,
+    pub temp_c: Option<f64>,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportBase {
@@ -490,6 +500,7 @@ pub struct ReportData {
     pub geometry: ReportGeometry,
     pub data_origin: ReportDataOrigin,
     pub photos: Vec<ReportPhoto>,
+    pub thermal_photos: Vec<ReportThermalPhoto>,
     pub ach_range: AchRange,
     pub simulation: Simulation,
     pub design_scenario_id: Option<String>,
@@ -678,10 +689,18 @@ pub fn build_report(input: ReportInput) -> ReportData {
         data_origin: ReportDataOrigin {
             ai_openings: model.openings.iter().filter(|o| o.origin == DataOrigin::Ai).count(),
             advisor_openings: model.openings.iter().filter(|o| o.origin == DataOrigin::Advisor).count(),
-            resolved_questions: model.questions.iter().filter(|q| q.resolved).map(|q| ResolvedQuestion { text: q.text.clone(), message: q.message.clone(), answer: q.answer.clone() }).collect(),
+            resolved_questions: model.questions.iter().filter(|q| q.resolved && !q.internal).map(|q| ResolvedQuestion { text: q.text.clone(), message: q.message.clone(), answer: q.answer.clone() }).collect(),
             model_versions,
         },
         photos: photos.iter().filter(|p| p.included).map(|p| ReportPhoto { id: p.id.clone(), label: p.label.clone(), shot: p.shot.clone(), name: p.original_name.clone() }).collect(),
+        thermal_photos: photos
+            .iter()
+            .filter(|p| p.shot == SHOT_THERMAL)
+            .map(|p| {
+                let point = p.thermal.clone().unwrap_or_default();
+                ReportThermalPhoto { id: p.id.clone(), label: p.label.clone(), place: point.place, temp_c: point.temp_c }
+            })
+            .collect(),
         ach_range: ach_range(project.use_type),
         warnings: warnings(&project, &model, catalog),
         design_scenario_id: design.map(|s| s.id),
@@ -703,6 +722,7 @@ mod tests {
     use crate::domain::building::tests::sample_warehouse;
     use crate::domain::building::Question;
     use crate::domain::climate::{city_climate, generate_scenarios};
+    use crate::domain::photo::{tests::test_photo, ThermalPoint};
     use crate::domain::project::tests::{test_project, use_proposal};
     use crate::domain::project::{LayoutStrategy, TurbineGroup};
     use crate::domain::settings::Locale;
@@ -768,14 +788,18 @@ mod tests {
         model.openings[1].origin = DataOrigin::Ai;
         model.openings[1].confidence = 0.4;
         model.questions = vec![
-            Question { id: "Q1".into(), text: "Does the gate stay open?".into(), critical: false, answer: "Only for loading".into(), resolved: true, message: None },
-            Question { id: "Q2".into(), text: String::new(), critical: false, answer: String::new(), resolved: false, message: Some(Message::new(keys::RECON_QUESTION_FACADE_BEARING)) },
+            Question { id: "Q1".into(), text: "Does the gate stay open?".into(), critical: false, answer: "Only for loading".into(), resolved: true, message: None, internal: false },
+            Question { id: "Q2".into(), text: String::new(), critical: false, answer: String::new(), resolved: false, message: Some(Message::new(keys::RECON_QUESTION_FACADE_BEARING)), internal: false },
+            Question { id: "Q3".into(), text: "Notes of the visit".into(), critical: false, answer: "The owner is in a hurry".into(), resolved: true, message: None, internal: true },
         ];
         let mut p = project_with_scenarios();
         use_proposal(&mut p, proposal(&model, 4));
         let simulation = run(&p, &model, 2, &catalog, "now").unwrap();
         let branding = Branding { company_name: "Vientos SAS".into(), ..Default::default() };
         let version = ModelVersion { version: 2, origin: crate::domain::building::ModelOrigin::Manual, note: String::new(), author: "ana".into(), created_at: "now".into() };
+        let mut thermal = test_photo("b", "F02", SHOT_THERMAL);
+        thermal.included = false;
+        thermal.thermal = Some(ThermalPoint { place: "Roof".into(), temp_c: Some(52.4) });
         let r = build_report(ReportInput {
             branding,
             currency: "COP".into(),
@@ -783,7 +807,7 @@ mod tests {
             model,
             model_version: version,
             model_versions: 2,
-            photos: &[],
+            photos: &[test_photo("a", "F01", "facade_A"), thermal],
             catalog: &catalog,
             simulation,
             author: "Ana".into(),
@@ -808,6 +832,9 @@ mod tests {
         assert_eq!(v["geometry"]["floorAreaM2"], 600.0);
         assert_eq!(v["dataOrigin"]["aiOpenings"], 1);
         assert_eq!(v["dataOrigin"]["resolvedQuestions"][0]["answer"], "Only for loading");
+        // The notes of the visit are the advisor's, and a thermal picture is not one of those the AI used.
+        assert_eq!(v["dataOrigin"]["resolvedQuestions"].as_array().unwrap().len(), 1);
+        assert_eq!((v["photos"].as_array().unwrap().len(), &v["thermalPhotos"]), (1, &serde_json::json!([{"id": "b", "label": "F02", "place": "Roof", "tempC": 52.4}])));
         assert_eq!(v["achRange"]["suggested"], 6.0);
         let group = &v["proposal"]["groups"][0];
         assert_eq!(group["base"]["name"], "Base for corrugated fiber-cement sheets");

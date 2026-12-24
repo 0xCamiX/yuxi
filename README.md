@@ -61,7 +61,7 @@ Bridge flags: `--data DIR` (default `.yuxi-dev`), `--port N`, `--static DIR` (se
 
 ## Site visit form
 
-`https://<address of the shared links>/visita` is a form for the phone with everything Yuxi asks about a building: location (from the phone's GPS), use, measurements, roof, walls, openings, heat sources in watts, installed fans, thermal pictures with their point and temperature, photos to take, client authorization and notes. It works without signal and keeps the answers on the phone. At the end it makes a `.yuxi` file that opens with Projects → Import, with the 3D model already built; what was not measured arrives as a question to confirm. It also prints the list, blank or filled.
+`https://<address of the shared links>/visita` is a form for the phone with everything Yuxi asks about a building: location (from the phone's GPS), use, measurements, roof, walls, openings, heat sources in watts, installed fans, thermal pictures with their point and temperature, photos to take, client authorization and notes. It works without signal and keeps the answers on the phone. At the end it makes a `.yuxi` file that opens with Projects → Import, with the 3D model already built; what was not measured arrives as a question to confirm. It also prints the list, blank or filled. The client report shows the thermal pictures with their point and temperature, the hottest first; the notes of the visit stay with the advisor.
 
 ## Keyboard
 
