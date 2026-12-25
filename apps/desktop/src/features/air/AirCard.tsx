@@ -47,9 +47,11 @@ export function AirCard({ balance, stale, volumeM3, targetAch, scenario, bothPha
       : []),
   ]
   const action = balance?.advice?.action
-  const advice = action === 'open' ? t('shortOpen') : action === 'supply' && balance?.advice?.supply ? t('shortSupply', { flow: f.flow(balance.advice.supply.missingFlowM3h) }) : null
+  const onSite = action !== 'none' ? balance?.advice?.installed?.recommended : null
+  const advice = onSite ? t(onSite === 'blows_in' ? 'shortReverse' : 'shortSuspend') : action === 'open' ? t('shortOpen') : action === 'supply' && balance?.advice?.supply ? t('shortSupply', { flow: f.flow(balance.advice.supply.missingFlowM3h) }) : null
   return (
-    <ViewportOverlay corner="bottom-right">
+    // Last in its bar, in the corner: anywhere else it would stand in front of the building.
+    <ViewportOverlay corner="bottom-right" className="*:order-2">
       <Glass className="w-62 flex-col items-stretch gap-1 px-2.5 py-2">
         <div className="flex items-center gap-1.5" data-testid="air-card">
           <span className="min-w-0 flex-1 leading-tight">

@@ -39,7 +39,7 @@ export interface Stage {
   /** Model size the camera was last framed for. */
   framedFor: string
   setBackground: (color: THREE.ColorRepresentation) => void
-  /** Frames the whole building from the default three-quarter view. */
+  /** Frames the whole building from the default three-quarter view, as large as the canvas allows. */
   frame: (model: BuildingModel) => void
   /** Brings the camera closer (below 1) or farther (above 1) from what it looks at. */
   zoom: (factor: number) => void
@@ -60,6 +60,39 @@ interface Movable {
   x: number
   y: number
   bounds: [minX: number, maxX: number, minY: number, maxY: number]
+}
+
+/** The default view: from the front-left corner, above the roof. */
+const VIEW_FROM = new THREE.Vector3(-1, -1.7, 1).normalize()
+/** Share of the canvas the building takes in the default view: the rest is for the controls over it. */
+const FILL_X = 0.92
+const FILL_Y = 0.76
+/** How far up its middle goes, in half canvases: the panels at the bottom are taller than the bar at the top. */
+const RAISED = 0.06
+
+/**
+ * Where the camera goes so that `points` fill the view from `VIEW_FROM`: the
+ * closest place from which every one is inside, with as much room on one side as
+ * on the other. Returns the point to look at and how far from it to be.
+ */
+function fitView(points: THREE.Vector3[], around: THREE.Vector3, fovDeg: number, aspect: number): { target: THREE.Vector3; distance: number } {
+  const right = new THREE.Vector3(0, 0, 1).cross(VIEW_FROM).normalize()
+  const up = VIEW_FROM.clone().cross(right)
+  const half = Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2)
+  // A point is inside when |x - shift| <= (distance - z) * slope, with z towards the camera.
+  const fit = (axis: THREE.Vector3, slope: number) => {
+    let [most, least] = [-Infinity, -Infinity]
+    for (const p of points) {
+      const from = p.clone().sub(around)
+      const [across, near] = [from.dot(axis), from.dot(VIEW_FROM) * slope]
+      most = Math.max(most, across + near)
+      least = Math.max(least, near - across)
+    }
+    return { shift: (most - least) / 2, distance: (most + least) / 2 / slope }
+  }
+  const [x, y] = [fit(right, half * aspect * FILL_X), fit(up, half * FILL_Y)]
+  const distance = Math.max(x.distance, y.distance)
+  return { target: around.clone().addScaledVector(right, x.shift).addScaledVector(up, y.shift - distance * half * RAISED), distance }
 }
 
 const CLICK_TOLERANCE_PX = 4
@@ -125,12 +158,33 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
   const flow = new THREE.Group()
   scene.add(sky, sun, building, flow)
 
+  /** The building in the default view; null once the person moves the camera, which then stays where it is. */
+  let framed: BuildingModel | null = null
+  controls.addEventListener('start', () => (framed = null))
+  const place = (model: BuildingModel) => {
+    const { lengthM: length, widthM: width } = model.envelope
+    const height = maxHeight(model)
+    const size = sceneSize(model)
+    // The walls and the roof, and the dimensions in front and to the left of them.
+    const corners = [-0.12 * size, length].flatMap((x) => [-0.13 * size, width].map((y) => new THREE.Vector3(x, y, 0)))
+    const top = [0, length].flatMap((x) => [0, width].map((y) => new THREE.Vector3(x, y, height)))
+    const { target, distance } = fitView([...corners, ...top], new THREE.Vector3(length / 2, width / 2, height * 0.3), camera.fov, camera.aspect)
+    controls.target.copy(target)
+    camera.position.copy(target).addScaledVector(VIEW_FROM, distance)
+    camera.near = size / 400
+    camera.far = size * 40
+    camera.updateProjectionMatrix()
+    controls.update()
+    framed = model
+  }
+
   const resize = () => {
     const { clientWidth: width, clientHeight: height } = host
     if (width === 0 || height === 0) return
     renderer.setSize(width, height, false)
     camera.aspect = width / height
     camera.updateProjectionMatrix()
+    if (framed) place(framed)
   }
   const observer = new ResizeObserver(resize)
   observer.observe(host)
@@ -253,18 +307,9 @@ export function createStage(host: HTMLElement, onPick: (id: string | null) => vo
     setBackground: (color) => {
       scene.background = new THREE.Color(color)
     },
-    frame: (model) => {
-      const { lengthM: length, widthM: width } = model.envelope
-      const height = maxHeight(model)
-      const size = sceneSize(model)
-      controls.target.set(length / 2, width / 2, height * 0.3)
-      camera.position.set(length / 2 - size * 1.0, width / 2 - size * 1.7, height * 0.3 + size * 1.0)
-      camera.near = size / 400
-      camera.far = size * 40
-      camera.updateProjectionMatrix()
-      controls.update()
-    },
+    frame: place,
     zoom: (factor) => {
+      framed = null
       const offset = camera.position.clone().sub(controls.target)
       const distance = THREE.MathUtils.clamp(offset.length() * factor, camera.near * 4, camera.far / 4)
       camera.position.copy(controls.target).add(offset.setLength(distance))

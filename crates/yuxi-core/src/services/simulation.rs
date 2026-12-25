@@ -6,7 +6,7 @@ use crate::domain::catalog::{absorptance, ach_range, AchRange, Catalog, FanModel
 use crate::domain::climate::ClimateSource;
 use crate::domain::message::{keys, AppError, AppResult, Message};
 use crate::domain::photo::{PhotoRecord, SHOT_THERMAL};
-use crate::domain::project::{PhaseFocus, Project, Proposal, ProposalStatus, RoofCoatingUse, Scenario};
+use crate::domain::project::{change_installed_fans, InstalledFanChange, InstalledFanUnits, PhaseFocus, Project, Proposal, ProposalStatus, RoofCoatingUse, Scenario};
 use crate::domain::settings::Branding;
 use crate::engine::air_balance::{self, AdviceInput, AirAdvice, AirFlows};
 use crate::engine::carbon::{self, FanEnergy, GRID_KG_CO2E_PER_KWH, TYPICAL_FAN_W_PER_M3H};
@@ -17,6 +17,7 @@ use crate::engine::recommend::{self, InletCheck, ScenarioSummary};
 use crate::engine::roof::{self, RoofCalibration};
 use crate::engine::supply::{FanPlacement, FanSpec, DEFAULT_HEIGHT_M};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// Last simulation of a project: every scenario in the current state and,
 /// if a proposal was adopted, with it.
@@ -69,7 +70,10 @@ pub fn active_proposal(project: &Project) -> Option<&Proposal> {
 }
 
 /// What a proposal changes in the building, ready for the engine.
+#[derive(Clone)]
 pub struct Measures<'a> {
+    /// The building with the fans already on site working as the proposal leaves them.
+    pub building: Cow<'a, BuildingModel>,
     pub turbines: Vec<InstalledTurbine>,
     pub louvers: &'a [Opening],
     pub supply_fans: &'a [SupplyFan],
@@ -79,11 +83,11 @@ pub struct Measures<'a> {
     pub roof_absorptance: Option<f64>,
 }
 
-impl Measures<'_> {
+impl<'a> Measures<'a> {
     /// The building as it is today. `base` is the roof's absorptance when it
     /// was calibrated to a measurement.
-    pub fn none(base: Option<f64>) -> Self {
-        Measures { turbines: vec![], louvers: &[], supply_fans: &[], fan_models: vec![], roof_absorptance: base }
+    pub fn none(model: &'a BuildingModel, base: Option<f64>) -> Self {
+        Measures { building: Cow::Borrowed(model), turbines: vec![], louvers: &[], supply_fans: &[], fan_models: vec![], roof_absorptance: base }
     }
 }
 
@@ -104,8 +108,9 @@ pub fn coating_area(model: &BuildingModel, coating: &RoofCoatingUse) -> f64 {
     model.roof_area() * coating.coverage.clamp(0.0, 1.0)
 }
 
-/// The proposal's turbines, louvers and coating with their catalog data.
-pub fn measures<'a>(catalog: &Catalog, model: &BuildingModel, base: Option<f64>, proposal: &'a Proposal) -> AppResult<Measures<'a>> {
+/// The proposal's turbines, louvers and coating with their catalog data, and
+/// the building it leaves them in.
+pub fn measures<'a>(catalog: &Catalog, model: &'a BuildingModel, base: Option<f64>, proposal: &'a Proposal) -> AppResult<Measures<'a>> {
     let roof_absorptance = match &proposal.roof_coating {
         Some(applied) => {
             let coating = catalog.coating(&applied.coating_id).ok_or_else(|| AppError::not_found(keys::ERROR_NOT_FOUND_COATING).with("id", applied.coating_id.as_str()))?;
@@ -113,11 +118,12 @@ pub fn measures<'a>(catalog: &Catalog, model: &BuildingModel, base: Option<f64>,
         }
         None => base,
     };
-    Ok(Measures { turbines: installed(catalog, proposal)?, louvers: &proposal.inlet_louvers, supply_fans: &proposal.supply_fans, fan_models: fan_models(catalog, proposal)?, roof_absorptance })
+    Ok(Measures { building: proposal.building(model), turbines: installed(catalog, proposal)?, louvers: &proposal.inlet_louvers, supply_fans: &proposal.supply_fans, fan_models: fan_models(catalog, proposal)?, roof_absorptance })
 }
 
-/// Turbines with their bases and the coating at catalog prices, and the supply
-/// fans at the price the advisor quoted; `None` while an item or a price is missing.
+/// Turbines with their bases and the coating at catalog prices, the supply
+/// fans at the price the advisor quoted, and the labour if the proposal is
+/// quoted with it; `None` while an item or a price is missing.
 pub fn proposal_cost(model: &BuildingModel, catalog: &Catalog, proposal: &Proposal) -> Option<f64> {
     let mut total = 0.0;
     for g in proposal.groups.iter().filter(|g| g.quantity > 0) {
@@ -134,6 +140,9 @@ pub fn proposal_cost(model: &BuildingModel, catalog: &Catalog, proposal: &Propos
             None => fan.price?,
         };
     }
+    if let Some(labor) = labor_quote(model, catalog, proposal) {
+        total += labor.total()?;
+    }
     Some(total)
 }
 
@@ -148,14 +157,14 @@ pub fn require_valid(findings: &[Finding], key: &str) -> AppResult<()> {
 }
 
 /// Every scenario of the project with the given measures.
-fn run_all(project: &Project, model: &BuildingModel, measures: &Measures) -> Vec<SimResult> {
+fn run_all(project: &Project, measures: &Measures) -> Vec<SimResult> {
     let site = site_of(project);
     project
         .scenarios
         .iter()
         .map(|s| {
             network::simulate(&SimInput {
-                model,
+                model: &measures.building,
                 site,
                 scenario: s,
                 loads: &project.parameters.loads,
@@ -184,10 +193,10 @@ pub fn run(project: &Project, model: &BuildingModel, model_version: i64, catalog
     }
     let roof_calibration = roof_calibration(project, model);
     let base = roof_calibration.as_ref().map(|c| c.absorptance);
-    let current = run_all(project, model, &Measures::none(base));
+    let current = run_all(project, &Measures::none(model, base));
     let active = active_proposal(project);
     let proposed = match active {
-        Some(p) => Some(run_all(project, model, &measures(catalog, model, base, p)?)),
+        Some(p) => Some(run_all(project, &measures(catalog, model, base, p)?)),
         None => None,
     };
     Ok(Simulation {
@@ -216,11 +225,11 @@ pub fn wind_order(project: &Project, model: &BuildingModel, scenario: &Scenario)
 fn fan_unit(catalog: &Catalog, proposal: &Proposal) -> FanSpec {
     if let Some(like) = proposal.supply_fans.last() {
         let rated = like.model_id.as_ref().and_then(|id| catalog.fan(id)).map(|m| m.rated_flow());
-        return FanSpec { diameter_cm: like.diameter_cm, flow_m3h: rated.unwrap_or(like.flow_m3h), height_m: Some(like.height_m), price: like.price, model_id: like.model_id.clone(), placement: FanPlacement::Spread };
+        return FanSpec { diameter_cm: like.diameter_cm, flow_m3h: rated.unwrap_or(like.flow_m3h), height_m: Some(like.height_m), price: like.price, labor_price: like.labor_price, model_id: like.model_id.clone(), placement: FanPlacement::Spread };
     }
     match catalog.fans.iter().find(|m| m.active && m.rated_flow() > 0.0) {
-        Some(m) => FanSpec { diameter_cm: m.diameter_cm, flow_m3h: m.rated_flow(), height_m: None, price: None, model_id: Some(m.id.clone()), placement: FanPlacement::Spread },
-        None => FanSpec { diameter_cm: 60.0, flow_m3h: 8000.0, height_m: Some(DEFAULT_HEIGHT_M), price: None, model_id: None, placement: FanPlacement::Spread },
+        Some(m) => FanSpec { diameter_cm: m.diameter_cm, flow_m3h: m.rated_flow(), height_m: None, price: None, labor_price: None, model_id: Some(m.id.clone()), placement: FanPlacement::Spread },
+        None => FanSpec { diameter_cm: 60.0, flow_m3h: 8000.0, height_m: Some(DEFAULT_HEIGHT_M), price: None, labor_price: None, model_id: None, placement: FanPlacement::Spread },
     }
 }
 
@@ -237,6 +246,8 @@ pub struct AirBalance {
     pub advice: Option<AirAdvice>,
     /// What the fans of the advice would add to the footprint.
     pub supply_co2e_kg_year: Option<f64>,
+    /// What stopping the installed fans the advice names would take off it.
+    pub suspended_co2e_kg_year: Option<f64>,
 }
 
 /// Air balance of the building as it is today, or with `proposal`, saved or not.
@@ -246,10 +257,10 @@ pub fn air_balance(project: &Project, model: &BuildingModel, catalog: &Catalog, 
     let base = roof_calibration(project, model).map(|c| c.absorptance);
     let measures = match proposal {
         Some(p) => measures(catalog, model, base, p)?,
-        None => Measures::none(base),
+        None => Measures::none(model, base),
     };
     let target_ach = project.parameters.target_ach;
-    let (flows, energy) = balance_in(project, model, scenario, &measures);
+    let (flows, energy) = balance_in(project, scenario, &measures);
     let advice = proposal.map(|p| {
         let unit = fan_unit(catalog, p);
         let mut fan_models = measures.fan_models.clone();
@@ -257,7 +268,7 @@ pub fn air_balance(project: &Project, model: &BuildingModel, catalog: &Catalog, 
             fan_models.push(m.clone());
         }
         air_balance::advise(&AdviceInput {
-            model,
+            model: &measures.building,
             site: site_of(project),
             scenario,
             loads: &project.parameters.loads,
@@ -276,13 +287,17 @@ pub fn air_balance(project: &Project, model: &BuildingModel, catalog: &Catalog, 
         let power_w: f64 = plan.fans.iter().map(|f| unit.unwrap_or(f.flow_m3h * TYPICAL_FAN_W_PER_M3H)).sum();
         power_w / 1000.0 * carbon::hours_per_year(&project.parameters.operation) * GRID_KG_CO2E_PER_KWH
     });
-    Ok(AirBalance { flows, energy, advice, supply_co2e_kg_year })
+    let suspended_co2e_kg_year = advice.as_ref().and_then(|a| a.installed.as_ref()).map(|plan| {
+        let stopped = Measures { building: Cow::Owned(change_installed_fans(&measures.building, &plan.suspend.changes).into_owned()), ..measures.clone() };
+        energy.co2e_kg_year - balance_in(project, scenario, &stopped).1.co2e_kg_year
+    });
+    Ok(AirBalance { flows, energy, advice, supply_co2e_kg_year, suspended_co2e_kg_year })
 }
 
 /// Where the air goes in `scenario` with `measures` applied, and a year of its electricity.
-fn balance_in(project: &Project, model: &BuildingModel, scenario: &Scenario, measures: &Measures) -> (AirFlows, FanEnergy) {
+fn balance_in(project: &Project, scenario: &Scenario, measures: &Measures) -> (AirFlows, FanEnergy) {
     let input = SimInput {
-        model,
+        model: &measures.building,
         site: site_of(project),
         scenario,
         loads: &project.parameters.loads,
@@ -312,6 +327,7 @@ pub struct ProposalComparison {
     pub supply_fans: u32,
     /// Air the supply fans blow in, all together (m³/h).
     pub supply_flow_m3h: f64,
+    pub installed_fans: InstalledFanUnits,
     /// Equipment and coating at catalog prices; `None` while a price is missing.
     pub cost: Option<f64>,
     /// Why it could not be simulated (an item left the catalog).
@@ -342,14 +358,14 @@ pub fn compare(project: &Project, model: &BuildingModel, catalog: &Catalog) -> A
         let roof = results.iter().find(|r| Some(&r.scenario_id) == design.as_ref()).map(|r| r.roof.outer_surface_temp_c);
         (summaries, roof)
     };
-    let (current, current_roof_surface_temp_c) = summarize(&run_all(project, model, &Measures::none(base)));
+    let (current, current_roof_surface_temp_c) = summarize(&run_all(project, &Measures::none(model, base)));
     let proposals = project
         .proposals
         .iter()
         .map(|p| {
             let (results, roof_surface_temp_c, error) = match measures(catalog, model, base, p) {
                 Ok(m) => {
-                    let (results, roof) = summarize(&run_all(project, model, &m));
+                    let (results, roof) = summarize(&run_all(project, &m));
                     (results, roof, None)
                 }
                 Err(e) => (vec![], None, Some(e.message)),
@@ -363,6 +379,7 @@ pub fn compare(project: &Project, model: &BuildingModel, catalog: &Catalog) -> A
                 coating_area_m2: p.roof_coating.as_ref().map_or(0.0, |c| coating_area(model, c)),
                 supply_fans: p.supply_fans.len() as u32,
                 supply_flow_m3h: p.supply_flow_m3h(),
+                installed_fans: p.installed_fan_units(model),
                 cost: proposal_cost(model, catalog, p),
                 error,
             }
@@ -473,10 +490,14 @@ pub struct ReportProposal {
     pub supply_fans: Vec<SupplyFan>,
     /// Names of the catalog fans they name, by model id.
     pub fan_names: std::collections::BTreeMap<String, String>,
+    /// Fans already on site it stops or turns around.
+    pub installed_fans: Vec<InstalledFanChange>,
     pub coating: Option<ReportCoating>,
     /// Inlet check in the design scenario; `None` without scenarios or turbines.
     pub inlets: Option<InletCheck>,
-    /// At catalog prices; `None` while a price is missing.
+    /// Labour of installing it; `None` when it is quoted without labour.
+    pub labor: Option<LaborQuote>,
+    /// At catalog prices, with the labour if it is quoted; `None` while a price is missing.
     pub cost: Option<f64>,
 }
 
@@ -488,6 +509,7 @@ pub struct ReportPhase {
     pub id: String,
     pub turbines: u32,
     pub supply_fans: u32,
+    pub installed_fans: InstalledFanUnits,
     pub louvers: u32,
     pub coating_area_m2: f64,
     /// At catalog prices; `None` while a price is missing.
@@ -502,6 +524,8 @@ pub struct ReportPhase {
     pub scenarios: Vec<StageScenario>,
     /// What the stage installs, line by line at catalog prices.
     pub items: Vec<StageItem>,
+    /// Labour of the stage; `None` when the proposal is quoted without labour.
+    pub labor: Option<LaborQuote>,
 }
 
 /// One scenario with a stage installed.
@@ -539,13 +563,62 @@ pub struct StageItem {
     pub unit_price: Option<f64>,
 }
 
+/// Adds a line, or its quantity to the line of the same product at the same price.
+fn add_line(lines: &mut Vec<StageItem>, kind: StageItemKind, name: String, quantity: f64, unit_price: Option<f64>) {
+    match lines.iter_mut().find(|i| i.kind == kind && i.name == name && i.unit_price == unit_price) {
+        Some(i) => i.quantity += quantity,
+        None => lines.push(StageItem { kind, name, quantity, unit_price }),
+    }
+}
+
+/// Labour of installing a proposal, by product.
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct LaborQuote {
+    /// At the labour price of the catalog, or the one the advisor quoted.
+    pub items: Vec<StageItem>,
+    /// Products without a labour price of their own: the quote does not cover installing them.
+    pub missing: Vec<StageItem>,
+}
+
+impl LaborQuote {
+    fn total(&self) -> Option<f64> {
+        self.items.iter().map(|i| i.unit_price.map(|price| price * i.quantity)).sum()
+    }
+}
+
+/// The labour of `p`, or `None` when it is quoted without it. Installing a
+/// turbine covers its base; louvers are built on site and are not quoted.
+fn labor_quote(model: &BuildingModel, catalog: &Catalog, p: &Proposal) -> Option<LaborQuote> {
+    if !p.includes_labor {
+        return None;
+    }
+    let mut quote = LaborQuote::default();
+    let mut add = |kind: StageItemKind, name: Option<&String>, quantity: f64, included: bool, price: Option<f64>| {
+        let lines = if included { &mut quote.items } else { &mut quote.missing };
+        add_line(lines, kind, name.cloned().unwrap_or_default(), quantity, price);
+    };
+    for g in p.groups.iter().filter(|g| g.quantity > 0) {
+        let turbine = catalog.turbine(&g.model_id);
+        add(StageItemKind::Turbine, Some(turbine.map_or(&g.model_id, |t| &t.name)), g.quantity as f64, turbine.is_some_and(|t| t.includes_labor), turbine.and_then(|t| t.labor_price));
+    }
+    if let Some(applied) = &p.roof_coating {
+        let coating = catalog.coating(&applied.coating_id);
+        add(StageItemKind::Coating, coating.map(|c| &c.name), coating_area(model, applied), coating.is_some_and(|c| c.includes_labor), coating.and_then(|c| c.labor_price_per_m2));
+    }
+    for fan in &p.supply_fans {
+        match fan.model_id.as_ref().map(|id| catalog.fan(id)) {
+            Some(named) => add(StageItemKind::SupplyFan, named.map(|f| &f.name), 1.0, named.is_some_and(|f| f.includes_labor), named.and_then(|f| f.labor_price)),
+            None => add(StageItemKind::SupplyFan, None, 1.0, fan.labor_price.is_some(), fan.labor_price),
+        }
+    }
+    Some(quote)
+}
+
 /// The lines of what `p` installs: turbines and their bases by model, supply fans, louvers and paint.
 fn stage_items(model: &BuildingModel, catalog: &Catalog, p: &Proposal) -> Vec<StageItem> {
     let mut items: Vec<StageItem> = vec![];
-    let mut add = |kind: StageItemKind, name: String, quantity: f64, unit_price: Option<f64>| match items.iter_mut().find(|i| i.kind == kind && i.name == name && i.unit_price == unit_price) {
-        Some(i) => i.quantity += quantity,
-        None => items.push(StageItem { kind, name, quantity, unit_price }),
-    };
+    let mut add = |kind: StageItemKind, name: String, quantity: f64, unit_price: Option<f64>| add_line(&mut items, kind, name, quantity, unit_price);
     for g in p.groups.iter().filter(|g| g.quantity > 0) {
         let turbine = catalog.turbine(&g.model_id);
         add(StageItemKind::Turbine, turbine.map_or_else(|| g.model_id.clone(), |t| t.name.clone()), g.quantity as f64, turbine.and_then(|t| t.price));
@@ -615,14 +688,14 @@ fn report_air(project: &Project, model: &BuildingModel, catalog: &Catalog) -> Op
     let scenario = recommend::design_scenario(&project.scenarios)?;
     let base = roof_calibration(project, model).map(|c| c.absorptance);
     let stage = |measures: &Measures| {
-        let (flows, energy) = balance_in(project, model, scenario, measures);
+        let (flows, energy) = balance_in(project, scenario, measures);
         StageAir { flows, energy }
     };
     let with = |p: &Proposal| measures(catalog, model, base, p).ok().map(|m| stage(&m));
     let proposal = active_proposal(project);
     let operation = &project.parameters.operation;
     Some(ReportAir {
-        current: stage(&Measures::none(base)),
+        current: stage(&Measures::none(model, base)),
         first: proposal.and_then(|p| phases::pair(project, p)).and_then(|(first, _)| with(first)),
         proposed: proposal.and_then(with),
         fans_needed: proposal.filter(|p| !p.supply_fans.is_empty()).and_then(|p| air_balance(project, model, catalog, Some(p)).ok()).and_then(|b| b.advice).is_some_and(|a| a.fans_needed),
@@ -725,7 +798,7 @@ fn report_phases(project: &Project, model: &BuildingModel, catalog: &Catalog, fi
     type Simulated = (Option<ScenarioSummary>, Option<f64>, Vec<StageScenario>);
     let simulated = |p: &Proposal| -> Simulated {
         let Ok(m) = measures(catalog, model, base, p) else { return (None, None, vec![]) };
-        let results = run_all(project, model, &m);
+        let results = run_all(project, &m);
         let found = results.iter().zip(&project.scenarios).find(|(r, _)| Some(&r.scenario_id) == design.as_ref());
         let scenarios = results
             .iter()
@@ -737,6 +810,7 @@ fn report_phases(project: &Project, model: &BuildingModel, catalog: &Catalog, fi
         id: id.to_string(),
         turbines: p.total_turbines(),
         supply_fans: p.supply_fans.len() as u32,
+        installed_fans: p.installed_fan_units(model),
         louvers: p.inlet_louvers.len() as u32,
         coating_area_m2: p.roof_coating.as_ref().map_or(0.0, |c| coating_area(model, c)),
         cost: proposal_cost(model, catalog, p),
@@ -745,10 +819,13 @@ fn report_phases(project: &Project, model: &BuildingModel, catalog: &Catalog, fi
         positions: p.groups.iter().flat_map(|g| g.positions.iter().copied()).collect(),
         scenarios: result.2,
         items: stage_items(model, catalog, p),
+        labor: labor_quote(model, catalog, p),
     };
     // Units moved or added by hand in phase 1 stay: the complete stage has them too.
     let stray_units = phases::stray_units(first, complete);
     let complete = &phases::complete_stage(first, complete);
+    // Both phases are quoted as the complete proposal is, so that they add up to it.
+    let first = &Proposal { includes_labor: complete.includes_labor, ..first.clone() };
     let second = phases::second_phase(first, complete);
     let phase = first.phase.clone().unwrap_or(crate::domain::project::ProposalPhase { of: complete.id.clone(), share: 0.0, focus: PhaseFocus::default() });
     ReportPhases {
@@ -814,9 +891,11 @@ pub fn build_report(input: ReportInput) -> ReportData {
                     None => fan.clone(),
                 })
                 .collect(),
+            installed_fans: p.installed_fan_changes(&model),
             fan_names: p.supply_fans.iter().filter_map(|fan| fan.model_id.as_deref().and_then(|id| catalog.fan(id))).map(|m| (m.id.clone(), m.name.clone())).collect(),
             coating,
             inlets: design.as_ref().filter(|_| p.total_turbines() > 0).map(|s| recommend::inlet_check(&model, s, p, catalog)),
+            labor: labor_quote(&model, catalog, p),
             cost: proposal_cost(&model, catalog, p),
         }
     });
@@ -866,11 +945,11 @@ pub fn build_report(input: ReportInput) -> ReportData {
 mod tests {
     use super::*;
     use crate::domain::building::tests::sample_warehouse;
-    use crate::domain::building::Question;
+    use crate::domain::building::{ExistingVentKind, ExistingVentilation, Question};
     use crate::domain::climate::{city_climate, generate_scenarios};
     use crate::domain::photo::{tests::test_photo, ThermalPoint};
     use crate::domain::project::tests::{test_project, use_proposal};
-    use crate::domain::project::{LayoutStrategy, TurbineGroup};
+    use crate::domain::project::{InstalledFanUse, LayoutStrategy, TurbineGroup};
     use crate::domain::settings::Locale;
     use crate::engine::layout;
 
@@ -1142,6 +1221,81 @@ mod tests {
     }
 
     #[test]
+    fn a_proposal_can_only_change_the_fans_on_site() {
+        let catalog = Catalog::initial(Locale::En);
+        let mut model = sample_warehouse();
+        model.existing_ventilation = vec![ExistingVentilation {
+            id: "X1".into(), kind: ExistingVentKind::ExhaustFan, quantity: 2, description: String::new(), throat_cm: None, area_m2: None, flow_m3h: Some(15000.0), wall: Some(WallId::B), spots: vec![],
+            diameter_cm: None, on_roof: false, roof_spots: vec![], confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor,
+        }];
+        let mut project = project_with_scenarios();
+        for s in &mut project.scenarios {
+            s.opening_states = model.openings.iter().map(|o| (o.id.clone(), 0.02)).collect();
+        }
+        let with = |use_as| Proposal { installed_fans: vec![InstalledFanChange { id: "X1".into(), use_as }], ..Default::default() };
+        let design = recommend::design_scenario(&project.scenarios).unwrap().id.clone();
+        let balance = |p: Option<&Proposal>| air_balance(&project, &model, &catalog, p).unwrap();
+        let (today, reversed, stopped) = (balance(None), balance(Some(&with(InstalledFanUse::BlowsIn))), balance(Some(&with(InstalledFanUse::Suspended))));
+        assert!(today.flows.exhaust_out_m3h > 29_999.0 && today.advice.is_none());
+        // The same motors run the other way round: the same electricity, and the air blown in instead of taken out.
+        assert!((reversed.flows.supply_in_m3h - 30_000.0).abs() < 1.0 && reversed.flows.exhaust_out_m3h == 0.0);
+        assert!((reversed.energy.power_w - today.energy.power_w).abs() < 1e-6 && stopped.energy.power_w == 0.0 && stopped.flows.exhaust_out_m3h == 0.0);
+        // With turbines they pull air in through, the proposal is told what to do with them, and what stopping them saves.
+        let advised = balance(Some(&proposal(&model, 10)));
+        assert_eq!(advised.advice.unwrap().installed.map(|a| (a.units, a.recommended)), Some((2, InstalledFanUse::BlowsIn)));
+        assert!((advised.suspended_co2e_kg_year.unwrap() - today.energy.co2e_kg_year).abs() < 1e-6);
+
+        // It is a proposal like any other: simulated, compared and in the report, at no cost of equipment.
+        use_proposal(&mut project, with(InstalledFanUse::BlowsIn));
+        let simulation = run(&project, &model, 1, &catalog, "now").unwrap();
+        let ach = |results: &[SimResult]| results.iter().find(|r| r.scenario_id == design).unwrap().ach;
+        assert!((ach(simulation.proposed.as_ref().unwrap()) - reversed.flows.ach).abs() < 1e-9 && ach(&simulation.current) == today.flows.ach);
+        let row = compare(&project, &model, &catalog).unwrap().proposals.remove(0);
+        assert_eq!((row.installed_fans, row.cost, row.turbines), (InstalledFanUnits { suspended: 0, reversed: 2 }, Some(0.0), 0));
+    }
+
+    #[test]
+    fn labour_is_added_only_to_the_proposals_quoted_with_it() {
+        let mut catalog = Catalog::initial(Locale::En);
+        catalog.turbines[0].price = Some(900_000.0);
+        catalog.bases[0].price = Some(100_000.0);
+        catalog.coatings[0].price_per_m2 = Some(10_000.0);
+        let model = sample_warehouse();
+        let paint = Some(RoofCoatingUse { coating_id: "coating-thermal".into(), coverage: 1.0 });
+        let mut p = Proposal { roof_coating: paint, ..proposal(&model, 4) };
+        let area = model.roof_area();
+        let equipment = 4_000_000.0 + 10_000.0 * area;
+        let cost = |catalog: &Catalog, p: &Proposal| proposal_cost(&model, catalog, p);
+        assert!((cost(&catalog, &p).unwrap() - equipment).abs() < 1e-6 && labor_quote(&model, &catalog, &p).is_none());
+        // Ticked, but the catalog quotes no labour: nothing is added and both products are named.
+        p.includes_labor = true;
+        let quote = labor_quote(&model, &catalog, &p).unwrap();
+        assert_eq!((quote.items.len(), quote.missing.iter().map(|i| i.kind).collect::<Vec<_>>()), (0, vec![StageItemKind::Turbine, StageItemKind::Coating]));
+        assert!((cost(&catalog, &p).unwrap() - equipment).abs() < 1e-6);
+        // Quoted, with one price to be defined: so is the total.
+        catalog.turbines[0].includes_labor = true;
+        catalog.turbines[0].labor_price = Some(150_000.0);
+        catalog.coatings[0].includes_labor = true;
+        assert_eq!(cost(&catalog, &p), None);
+        // Per turbine, base included, and per square metre of paint.
+        catalog.coatings[0].labor_price_per_m2 = Some(4_000.0);
+        assert!((cost(&catalog, &p).unwrap() - (equipment + 600_000.0 + 4_000.0 * area)).abs() < 1e-6);
+        // A supply fan of the catalog brings its labour; one typed by hand, the one the advisor quoted.
+        let fan = |model_id: Option<&str>, labor_price| SupplyFan { id: "I1".into(), wall: WallId::D, position_m: 5.0, height_m: 2.5, diameter_cm: 60.0, flow_m3h: 8000.0, price: Some(1_000.0), labor_price, model_id: model_id.map(Into::into) };
+        catalog.fans[0].includes_labor = true;
+        catalog.fans[0].labor_price = Some(70_000.0);
+        p.supply_fans = vec![fan(Some("fan-24"), None), fan(None, Some(50_000.0)), fan(None, None)];
+        let quote = labor_quote(&model, &catalog, &p).unwrap();
+        let fans: Vec<_> = quote.items.iter().filter(|i| i.kind == StageItemKind::SupplyFan).map(|i| (i.quantity, i.unit_price)).collect();
+        assert_eq!(fans, vec![(1.0, Some(70_000.0)), (1.0, Some(50_000.0))]);
+        assert_eq!(quote.missing.iter().map(|i| (i.kind, i.quantity)).collect::<Vec<_>>(), vec![(StageItemKind::SupplyFan, 1.0)]);
+        // Without the tick, no labour whatever the catalog says.
+        p.supply_fans.clear();
+        p.includes_labor = false;
+        assert!((cost(&catalog, &p).unwrap() - equipment).abs() < 1e-6);
+    }
+
+    #[test]
     fn the_report_presents_phase_one_phase_two_and_the_complete_proposal() {
         let mut catalog = Catalog::initial(Locale::En);
         catalog.turbines[0].price = Some(900_000.0);
@@ -1168,6 +1322,17 @@ mod tests {
         assert_eq!((phases.first.scenarios.len(), phases.second.scenarios.len(), phases.complete.scenarios.len()), (p.scenarios.len(), 0, p.scenarios.len()));
         let lines = |stage: &ReportPhase| stage.items.iter().map(|i| (i.kind, i.quantity, i.unit_price)).collect::<Vec<_>>();
         assert_eq!(lines(&phases.second), vec![(StageItemKind::Turbine, 4.0, Some(900_000.0)), (StageItemKind::Base, 4.0, Some(100_000.0))]);
+        // With labour, the phases still add up to the complete one, even if only that one has it ticked.
+        let mut quoted = catalog.clone();
+        quoted.turbines[0].includes_labor = true;
+        quoted.turbines[0].labor_price = Some(150_000.0);
+        let mut with_labor = p.clone();
+        with_labor.proposals[0].includes_labor = true;
+        let r = build_report(ReportInput { catalog: &quoted, ..input(with_labor, simulation.clone()) });
+        let stages = r.phases.as_ref().unwrap();
+        assert_eq!((stages.first.cost, stages.second.cost, stages.complete.cost), (Some(4_600_000.0), Some(4_600_000.0), Some(9_200_000.0)));
+        assert_eq!(stages.second.labor.as_ref().unwrap().items[0].quantity, 4.0);
+        assert_eq!((r.proposal.as_ref().unwrap().cost, r.proposal.as_ref().unwrap().labor.as_ref().unwrap().items.len()), (Some(9_200_000.0), 1));
         // The same stages whichever of the two is open.
         p.active_proposal_id = Some("P2".into());
         assert_eq!(build_report(input(p.clone(), simulation.clone())).phases.map(|x| x.first.id), Some("P2".to_string()));

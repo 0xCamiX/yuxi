@@ -18,6 +18,7 @@ import { attempt } from '@/lib/notify'
 import { useCatalog } from '@/stores/catalog'
 import { useCatalogCurrency } from './Bases'
 import { ROOF_MATERIALS } from './model'
+import { LaborFields, PriceWithLabor } from './pricing'
 
 const TONES: ColorTone[] = ['light', 'medium', 'dark']
 /** Ranges the core accepts for a field test. */
@@ -25,7 +26,7 @@ const REDUCTION_C: [number, number] = [1, 60]
 const TEST_SOLAR_WM2: [number, number] = [300, 1200]
 
 export function newCoating(): RoofCoating {
-  return { id: '', name: '', surfaceReductionC: 30, testMaterial: 'fiber_cement', testTone: 'dark', testSolarWm2: 800, testSite: '', pricePerM2: null, note: '', active: true }
+  return { id: '', name: '', surfaceReductionC: 30, testMaterial: 'fiber_cement', testTone: 'dark', testSolarWm2: 800, testSite: '', pricePerM2: null, includesLabor: false, laborPricePerM2: null, note: '', active: true }
 }
 
 export function CoatingsTable({ coatings, absorptance, currency, onEdit, children }: {
@@ -72,7 +73,7 @@ export function CoatingsTable({ coatings, absorptance, currency, onEdit, childre
                 <span className="block text-xs text-muted-foreground">{[coating.testSite.trim(), `${f.num(coating.testSolarWm2, 0)} ${t('unitWm2')}`].filter(Boolean).join(' · ')}</span>
               </TableCell>
               <TableCell className="text-right tabular-nums">{absorptance[coating.id] === undefined ? tc('emptyValue') : `${f.num(absorptance[coating.id] * 100, 0)} %`}</TableCell>
-              <TableCell className="text-right tabular-nums">{coating.pricePerM2 === null ? <span className="text-muted-foreground">{tc('toBeDefined')}</span> : f.money(coating.pricePerM2, currency)}</TableCell>
+              <TableCell className="text-right tabular-nums"><PriceWithLabor price={coating.pricePerM2} includesLabor={coating.includesLabor} laborPrice={coating.laborPricePerM2} currency={currency} /></TableCell>
               <TableCell>
                 <Pill tone={coating.active ? 'success' : 'neutral'}>{coating.active ? tc('active') : t('withdrawn')}</Pill>
               </TableCell>
@@ -149,6 +150,13 @@ export function CoatingDialog({ initial, open, onClose }: { initial: RoofCoating
               <NumberField value={draft.pricePerM2} min={0} decimals={2} optional unit={currency} placeholder={tc('toBeDefined')} onChange={(pricePerM2) => set({ pricePerM2 })} />
             </Field>
           </FieldGrid>
+          <LaborFields
+            perArea
+            included={draft.includesLabor}
+            price={draft.laborPricePerM2}
+            currency={currency}
+            onChange={(labor) => set({ includesLabor: labor.includesLabor ?? draft.includesLabor, laborPricePerM2: labor.price === undefined ? draft.laborPricePerM2 : labor.price })}
+          />
           <div className="flex flex-col gap-2">
             <span className="text-xs font-medium text-muted-foreground">{t('coatingTest')}</span>
             <p className="text-xs leading-snug text-muted-foreground">{t('coatingTestText')}</p>

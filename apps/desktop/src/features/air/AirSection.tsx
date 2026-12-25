@@ -1,13 +1,14 @@
 // Section of the proposal: the air it renews in the design scenario and what
-// to do about what is missing. Opening the walls comes first, as it spends no
-// electricity; blowing air in is for what they cannot give.
+// to do about what is missing. The fans the site already has come before
+// anything that has to be bought; then opening the walls, which spends no
+// electricity. Blowing air in is for what they cannot give.
 
 import { FanIcon, PlusIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { KeyValue, LoadingState, Notice, Section, Spinner } from '@yuxi/ui/components/fields'
 import { useScenarioName } from '@yuxi/ui/features/simulation/labels'
 import { useT } from '@yuxi/ui/i18n'
-import type { AirBalance, Opening, OpeningPlan, Scenario, SupplyFan } from '@yuxi/ui/lib/types'
+import type { AirBalance, InstalledFanChange, InstalledFansPlan, Opening, OpeningPlan, Scenario, SupplyFan } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { isReversed, wholeDigits } from './figures'
@@ -20,9 +21,11 @@ export interface AirSectionProps {
   bothPhases: boolean
   onAddLouvers: (louvers: Opening[]) => void
   onAddFans: (fans: SupplyFan[]) => void
+  /** Stops or turns around the fans already on site. */
+  onChangeInstalled: (changes: InstalledFanChange[]) => void
 }
 
-export function AirSection({ balance, stale, scenario, bothPhases, onAddLouvers, onAddFans }: AirSectionProps) {
+export function AirSection({ balance, stale, scenario, bothPhases, onAddLouvers, onAddFans, onChangeInstalled }: AirSectionProps) {
   const t = useT('air')
   const f = useUnits()
   const scenarioName = useScenarioName()
@@ -64,11 +67,44 @@ export function AirSection({ balance, stale, scenario, bothPhases, onAddLouvers,
               {t('reversedNote')}
             </Notice>
           )}
+          <InstalledAdvice balance={balance} stale={stale} onChangeInstalled={onChangeInstalled} />
           <Advice balance={balance} stale={stale} onAddLouvers={onAddLouvers} onAddFans={onAddFans} />
           {caption && <p className="text-xs text-muted-foreground">{caption}</p>}
         </div>
       )}
     </Section>
+  )
+}
+
+/** What to do with the powered fans the site already has: it comes first, as there is nothing to buy. */
+function InstalledAdvice({ balance, stale, onChangeInstalled }: Pick<AirSectionProps, 'stale' | 'onChangeInstalled'> & { balance: AirBalance }) {
+  const t = useT('air')
+  const f = useUnits()
+  const plan = balance.advice?.installed
+  if (!plan) return null
+  const saving = balance.advice?.action === 'none'
+  const reverseFirst = plan.recommended === 'blows_in'
+  const outcome = (option: InstalledFansPlan) =>
+    option.meets ? t('installedMeets', { ach: f.num(option.ach, 1) }) : option.missingFlowM3h > 0 ? t('installedShort', { ach: f.num(option.ach, 1), flow: f.flow(option.missingFlowM3h) }) : t('installedStillReversed', { ach: f.num(option.ach, 1) })
+  const options = [
+    plan.reverse && { key: 'reverse', plan: plan.reverse, text: t('installedIfReversed', { outcome: outcome(plan.reverse) }), action: t('installedReverse'), first: reverseFirst },
+    { key: 'suspend', plan: plan.suspend, text: t('installedIfSuspended', { outcome: outcome(plan.suspend) }), action: t('installedSuspend'), first: !reverseFirst },
+  ].filter((o) => o !== null).sort((a, b) => Number(b.first) - Number(a.first))
+  return (
+    <div data-testid="air-installed" data-recommended={plan.recommended}>
+      <Notice tone={saving ? 'info' : 'warning'} title={t(saving ? 'installedSaveTitle' : reverseFirst ? 'installedReverseTitle' : 'installedSuspendTitle')}>
+        {saving
+          ? t.n('installedSave', plan.units, { ach: f.num(plan.suspend.ach, 1), kg: f.num(balance.suspendedCo2eKgYear, 0) })
+          : [t.n('installedNow', plan.units, { flow: f.flow(plan.flowM3h) }), isReversed(balance) && t('installedPulls'), ...options.map((o) => o.text), reverseFirst && plan.reverse?.needsOutlets && t('needsOutlets')].filter(Boolean).join(' ')}
+        <span className="mt-2 flex flex-wrap gap-2">
+          {options.map((o) => (
+            <Button key={o.key} size="sm" variant={o.first ? 'default' : 'outline'} disabled={stale} data-testid={`air-${o.key}-installed`} onClick={() => onChangeInstalled(o.plan.changes)}>
+              {o.action}
+            </Button>
+          ))}
+        </span>
+      </Notice>
+    </div>
   )
 }
 
@@ -99,7 +135,7 @@ function Advice({ balance, stale, onAddLouvers, onAddFans }: Pick<AirSectionProp
   return (
     <div className="flex flex-col gap-3" data-testid="air-advice" data-action={advice.action}>
       {openFirst && open && (
-        <Notice tone="info" title={t('openTitle')}>
+        <Notice tone="info" title={t(advice.installed ? 'openTitleNext' : 'openTitle')}>
           {t('openText', { plan: planText(open), ach: f.num(open.ach, 1) })}
           <span className="mt-2 flex flex-wrap gap-2">
             {open.louvers.length > 0 && (

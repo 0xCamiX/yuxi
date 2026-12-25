@@ -15,6 +15,7 @@ use crate::ports::share::{ShareService, ShareUpload};
 use crate::services::share::{self, FIELD_CELLS};
 use crate::services::simulation;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 pub fn register(r: &mut Registry) {
     r.register("share_status", MinRole::Advisor, share_status);
@@ -119,7 +120,10 @@ fn send(ctx: &Ctx, project_id: &str, options: ShareOptions, preview: Option<Stri
     // The air path of the design scenario, today and with the proposal.
     let mut attached = vec![];
     if let Some(design) = report.design_scenario_id.as_deref() {
-        let field = |results: &[SimResult], proposal: Option<&Proposal>| results.iter().find(|r| r.scenario_id == design).map(|r| flow_field::compute(&report.model, r, proposal, FIELD_CELLS));
+        let field = |results: &[SimResult], proposal: Option<&Proposal>| results.iter().find(|r| r.scenario_id == design).map(|r| {
+            let building = proposal.map_or(Cow::Borrowed(&report.model), |p| p.building(&report.model));
+            flow_field::compute(&building, r, proposal, FIELD_CELLS)
+        });
         if let Some(f) = field(&report.simulation.current, None) {
             attached.push(share::file(files::FIELD_CURRENT, "application/json", serde_json::to_vec(&f)?)?);
         }

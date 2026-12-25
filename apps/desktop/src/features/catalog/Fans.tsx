@@ -18,6 +18,7 @@ import { call } from '@/lib/api'
 import { attempt } from '@/lib/notify'
 import { useCatalog } from '@/stores/catalog'
 import { useCatalogCurrency } from './Bases'
+import { LaborFields, PriceWithLabor } from './pricing'
 
 export function newFan(): FanModel {
   return {
@@ -31,6 +32,8 @@ export function newFan(): FanModel {
     curveProvisional: false,
     powerW: null,
     price: null,
+    includesLabor: false,
+    laborPrice: null,
     note: '',
     active: true,
   }
@@ -87,7 +90,7 @@ export function FansTable({ fans, currency, onEdit, children }: { fans: FanModel
                   {last && t('fanShutoff', { flow: f.flow(last.flowM3h), pressure: f.num(last.pressurePa, 0) })}
                   {fan.curveProvisional && <span className="block text-xs text-warning">{t('fanCurveProvisionalLabel')}</span>}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{fan.price === null ? <span className="text-muted-foreground">{tc('toBeDefined')}</span> : f.money(fan.price, currency)}</TableCell>
+                <TableCell className="text-right tabular-nums"><PriceWithLabor price={fan.price} includesLabor={fan.includesLabor} laborPrice={fan.laborPrice} currency={currency} /></TableCell>
                 <TableCell>
                   <Pill tone={fan.active ? 'success' : 'neutral'}>{fan.active ? tc('active') : t('withdrawn')}</Pill>
                 </TableCell>
@@ -161,6 +164,13 @@ export function FanDialog({ initial, open, isAdmin, onClose }: { initial: FanMod
               <NumberField value={draft.price} min={0} decimals={2} optional unit={currency} placeholder={tc('toBeDefined')} disabled={!isAdmin} onChange={(price) => set({ price })} />
             </Field>
           </FieldGrid>
+          <LaborFields
+            included={draft.includesLabor}
+            price={draft.laborPrice}
+            currency={currency}
+            disabled={!isAdmin}
+            onChange={(labor) => set({ includesLabor: labor.includesLabor ?? draft.includesLabor, laborPrice: labor.price === undefined ? draft.laborPrice : labor.price })}
+          />
           <div className="flex flex-col gap-2">
             <span className="text-xs font-medium text-muted-foreground">{t('fanCurve')}</span>
             <p className="text-xs leading-snug text-muted-foreground">{t('fanCurveText')}</p>

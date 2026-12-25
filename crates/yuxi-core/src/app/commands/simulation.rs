@@ -86,10 +86,10 @@ fn flow_field_cmd(ctx: &Ctx, args: FlowFieldArgs) -> AppResult<FlowFieldResult> 
     let base = service::roof_calibration(&project, &model).map(|c| c.absorptance);
     let measures = match proposal {
         Some(p) => service::measures(&repos.catalog.catalog()?, &model, base, p)?,
-        None => Measures::none(base),
+        None => Measures::none(&model, base),
     };
     let result = network::simulate(&SimInput {
-        model: &model,
+        model: &measures.building,
         site: service::site_of(&project),
         scenario,
         loads: &project.parameters.loads,
@@ -100,7 +100,7 @@ fn flow_field_cmd(ctx: &Ctx, args: FlowFieldArgs) -> AppResult<FlowFieldResult> 
         roof_absorptance: measures.roof_absorptance,
     });
     let cells = args.cells.unwrap_or(40_000).clamp(2_000, 150_000);
-    Ok(FlowFieldResult { field: flow_field::compute(&model, &result, proposal, cells), result })
+    Ok(FlowFieldResult { field: flow_field::compute(&measures.building, &result, proposal, cells), result })
 }
 
 /// Every proposal of the project simulated side by side.
@@ -243,7 +243,7 @@ fn supply_fans_size(ctx: &Ctx, args: SupplySizeArgs) -> AppResult<SupplySizing> 
     let target = project.parameters.target_ach;
     let run = |fans: &[crate::domain::building::SupplyFan]| {
         let result = network::simulate(&SimInput {
-            model: &model,
+            model: &measures.building,
             site,
             scenario: design,
             loads: &project.parameters.loads,

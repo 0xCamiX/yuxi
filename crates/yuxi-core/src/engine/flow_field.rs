@@ -10,7 +10,7 @@ use super::network::{PathKind, PathResult, SimResult};
 use super::physics::AIR_CP;
 use crate::domain::building::{BuildingModel, CeilingConnection, CeilingGrille, ExistingVentKind, Opening, SupplyFan, WallId};
 use crate::domain::message::{keys, Message};
-use crate::domain::project::{LayoutStrategy, Proposal};
+use crate::domain::project::{LayoutStrategy, Proposal, TurbineGroup};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +23,17 @@ pub struct FlowPoint {
     pub z: f64,
     /// Flow through this point (m³/s), always positive.
     pub flow_m3s: f64,
+    /// What it crosses the roof through, to draw the air coming down from the
+    /// outside. Missing for the walls, the ceiling and in fields stored before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roof: Option<RoofPassage>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RoofPassage {
+    Turbine,
+    Opening,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -188,12 +199,12 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
         }
         if inflow > 1e-9 && outflow > 1e-9 && !lower.is_empty() && !upper.is_empty() {
             // Flow in both directions: it enters at the bottom and leaves at the top.
-            add(&o.id, lower, inflow, &mut boundaries);
-            add(&o.id, upper, -outflow, &mut boundaries);
+            add(&o.id, lower, inflow, None, &mut boundaries);
+            add(&o.id, upper, -outflow, None, &mut boundaries);
         } else {
             let mut joined = lower;
             joined.extend(upper);
-            add(&o.id, joined, inflow - outflow, &mut boundaries);
+            add(&o.id, joined, inflow - outflow, None, &mut boundaries);
         }
     }
 
@@ -210,9 +221,23 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
             .collect()
     };
     let ridge = |n: u32, throat_cm: f64| layout::place(model, n, throat_cm, LayoutStrategy::Ridge);
+    // Turbines one by one when the network knows the flow of each: some can let
+    // air in while others of the same model take it out.
+    let turbines = |t: &PathResult, positions: &[[f64; 2]], net: f64, boundaries: &mut Vec<Boundary>| {
+        if t.unit_flows_m3h.len() == positions.len() {
+            for (position, flow) in positions.iter().zip(&t.unit_flows_m3h) {
+                add(&t.id, on_roof(&grid, &[*position]), flow / 3600.0, Some(RoofPassage::Turbine), boundaries);
+            }
+        } else {
+            add(&t.id, on_roof(&grid, positions), net, Some(RoofPassage::Turbine), boundaries);
+        }
+    };
+    // Groups of the same model come in the order of the proposal.
+    let mut groups: Vec<&TurbineGroup> = proposal.into_iter().flat_map(|p| p.groups.iter()).filter(|g| g.quantity > 0).collect();
     for t in &result.paths {
+        let group = (t.kind == PathKind::Turbine).then(|| groups.iter().position(|g| g.model_id == t.id)).flatten().map(|i| groups.remove(i));
         let net = (t.inflow_m3h - t.outflow_m3h) / 3600.0;
-        if net.abs() < 1e-9 {
+        if net.abs() < 1e-9 && t.unit_flows_m3h.is_empty() {
             continue;
         }
         match t.kind {
@@ -221,12 +246,8 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
                 if with_ceiling && ceiling.connection != CeilingConnection::Ducts {
                     continue;
                 }
-                let positions: Vec<[f64; 2]> = proposal
-                    .and_then(|p| p.groups.iter().find(|g| g.model_id == t.id))
-                    .map(|g| g.positions.clone())
-                    .filter(|p| !p.is_empty())
-                    .unwrap_or_else(|| ridge(4, 50.0));
-                add(&t.id, on_roof(&grid, &positions), net, &mut boundaries);
+                let positions: Vec<[f64; 2]> = group.map(|g| g.positions.clone()).filter(|p| !p.is_empty()).unwrap_or_else(|| ridge(4, 50.0));
+                turbines(t, &positions, net, &mut boundaries);
             }
             PathKind::Existing => {
                 let item = model.existing_ventilation.iter().find(|v| v.id == t.id);
@@ -243,12 +264,16 @@ pub fn compute(model: &BuildingModel, result: &SimResult, proposal: Option<&Prop
                     Some(v) if !v.roof_spots.is_empty() => v.roof_positions(model),
                     _ => ridge(item.map_or(1, |v| v.quantity.max(1)).min(40), 50.0),
                 };
-                add(&t.id, on_roof(&grid, &positions), net, &mut boundaries);
+                if t.existing_kind == Some(ExistingVentKind::WindTurbine) {
+                    turbines(t, &positions, net, &mut boundaries);
+                } else {
+                    add(&t.id, on_roof(&grid, &positions), net, Some(RoofPassage::Opening), &mut boundaries);
+                }
             }
             PathKind::Ceiling => {
                 // Drawn grilles take the air where they are; a total typed by hand is spread over the ceiling.
                 let positions = if ceiling.grilles.is_empty() { ridge(6, 100.0) } else { grille_points(&ceiling.grilles, e.length_m, e.width_m, grid.dx) };
-                add(&t.id, on_roof(&grid, &positions), net, &mut boundaries);
+                add(&t.id, on_roof(&grid, &positions), net, None, &mut boundaries);
             }
             PathKind::Opening | PathKind::ProposedLouver | PathKind::SupplyFan => {}
         }
@@ -342,13 +367,13 @@ fn grille_points(grilles: &[CeilingGrille], length_m: f64, width_m: f64, dx: f64
     points
 }
 
-fn add(id: &str, cells: Vec<BoundaryCell>, flow: f64, boundaries: &mut Vec<Boundary>) {
+fn add(id: &str, cells: Vec<BoundaryCell>, flow: f64, roof: Option<RoofPassage>, boundaries: &mut Vec<Boundary>) {
     if cells.is_empty() || flow.abs() < 1e-9 {
         return;
     }
     let share = flow / cells.len() as f64;
     for (cell, normal, point) in cells {
-        boundaries.push(Boundary { cell, flow: share, normal, point: FlowPoint { id: id.to_string(), x: point[0], y: point[1], z: point[2], flow_m3s: share.abs() } });
+        boundaries.push(Boundary { cell, flow: share, normal, point: FlowPoint { id: id.to_string(), x: point[0], y: point[1], z: point[2], flow_m3s: share.abs(), roof } });
     }
 }
 
@@ -611,7 +636,7 @@ mod tests {
     use crate::domain::building::tests::sample_warehouse;
     use crate::domain::catalog::Catalog;
     use crate::domain::project::tests::test_scenario;
-    use crate::domain::project::{InternalLoads, TurbineGroup};
+    use crate::domain::project::InternalLoads;
     use crate::domain::settings::Locale;
     use crate::engine::network::tests::site;
     use crate::domain::building::Ceiling;
@@ -704,11 +729,56 @@ mod tests {
     }
 
     #[test]
+    fn air_comes_in_through_the_turbines_when_too_much_is_taken_out() {
+        use crate::domain::building::{DataOrigin, ExistingVentilation};
+        // Powered fans that pull more than the openings let in, and turbines on the ridge and near the eave.
+        let mut m = sample_warehouse();
+        m.existing_ventilation = vec![ExistingVentilation {
+            id: "F1".into(), kind: ExistingVentKind::ExhaustFan, quantity: 2, description: String::new(), throat_cm: None, area_m2: None, flow_m3h: Some(20_000.0),
+            wall: Some(WallId::B), spots: vec![], diameter_cm: None, on_roof: false, roof_spots: vec![], confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor,
+        }];
+        let ridge = m.envelope.width_m / 2.0;
+        let positions = vec![[8.0, ridge], [22.0, ridge], [8.0, 1.0], [22.0, 1.0]];
+        let turbines = vec![InstalledTurbine { model: Catalog::initial(Locale::En).turbine("turbine-31").unwrap().clone(), quantity: 4, neck_height_m: 0.3, positions: positions.clone() }];
+        let p = Proposal { groups: vec![TurbineGroup { model_id: "turbine-31".into(), quantity: 4, neck_height_m: 0.3, strategy: Default::default(), positions: positions.clone(), base_id: None }], ..Default::default() };
+        let run = |m: &BuildingModel, opening: f64| {
+            let mut sc = test_scenario(0.0, 27.0, 750.0);
+            for o in &m.openings {
+                sc.opening_states.insert(o.id.clone(), opening);
+            }
+            let r = simulate(&SimInput { model: m, site: site(), scenario: &sc, loads: &InternalLoads::default(), turbines: &turbines, extra_louvers: &[], supply_fans: &[], fan_models: &[], roof_absorptance: None });
+            let c = compute(m, &r, Some(&p), 12_000);
+            (r, c)
+        };
+        let at = |points: &[FlowPoint]| points.iter().filter(|s| s.id == "turbine-31").map(|s| (s.x, s.y)).collect::<Vec<_>>();
+        let (r, c) = run(&m, 0.1);
+        assert!(r.reversed_m3h > 1000.0);
+        // Every turbine lets air in from above, the same amount the result says, and none takes it out.
+        let entering: Vec<&FlowPoint> = c.sources.iter().filter(|s| s.id == "turbine-31").collect();
+        assert_eq!(at(&c.sources), positions.iter().map(|q| (q[0], q[1])).collect::<Vec<_>>());
+        assert!(at(&c.sinks).is_empty() && entering.iter().all(|s| s.roof == Some(RoofPassage::Turbine)));
+        assert!((entering.iter().map(|s| s.flow_m3s).sum::<f64>() * 3600.0 - r.reversed_m3h).abs() < 1.0);
+        // Under one of them the air comes down.
+        let (vel, fluid) = decode(&c);
+        let (i, j) = ((8.0 / c.cell_size_m) as usize, (ridge / c.cell_size_m) as usize);
+        let k = (0..c.nz).rev().find(|k| fluid[i + c.nx * (j + c.ny * k)] == 1).unwrap();
+        assert!(vel[3 * (i + c.nx * (j + c.ny * k)) + 2] < 0.0);
+        // In between, the ones on the ridge still take air out while the low ones let it in: each is drawn as it works.
+        let mixed = (1..100).map(|s| run(&m, s as f64 / 100.0)).find(|(_, c)| !at(&c.sources).is_empty() && !at(&c.sinks).is_empty()).expect("some opening gives both");
+        assert_eq!((at(&mixed.1.sources), at(&mixed.1.sinks)), (vec![(8.0, 1.0), (22.0, 1.0)], vec![(8.0, ridge), (22.0, ridge)]));
+        // Without the powered fans they all take air out.
+        m.existing_ventilation.clear();
+        let (_, c) = run(&m, 1.0);
+        assert!(at(&c.sources).is_empty() && at(&c.sinks).len() == 4);
+    }
+
+    #[test]
     fn without_circulation_it_says_so() {
         let (m, mut r, p) = case();
         for t in &mut r.paths {
             t.inflow_m3h = 0.0;
             t.outflow_m3h = 0.0;
+            t.unit_flows_m3h.clear();
         }
         let c = compute(&m, &r, Some(&p), 8_000);
         assert_eq!(c.notice, Some(Message::new(keys::ENGINE_FLOW_FIELD_NO_CIRCULATION)));

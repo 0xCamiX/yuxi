@@ -1,10 +1,11 @@
 // Proposal pages of the client report: the turbines, where they go on the roof,
-// the inlet check, the louvers and supply fans it adds, the thermal paint and
-// the quote in the organization's currency.
+// the inlet check, the louvers and supply fans it adds, what it does with the
+// fans already on site, the thermal paint and the quote in the organization's currency.
 
 import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
 import { existingRoofSpots, isOnRoof, roofPlanLines } from '@yuxi/ui/lib/geometry'
-import type { ReportPhase, StageItem } from '@yuxi/ui/lib/types'
+import { changedFans, fanPlace } from '@yuxi/ui/lib/installed-fans'
+import type { ExistingVentilation, LaborQuote, ReportPhase, StageItem } from '@yuxi/ui/lib/types'
 import { CONTENT_WIDTH, INK, MARGIN, MUTED, type Cell } from './pdf-kit'
 import { resultOf, wording, type ReportContext } from './pdf-sections'
 
@@ -66,10 +67,10 @@ function roofPlan(ctx: ReportContext, dots: PlanDots[] = [{ positions: (ctx.d.pr
   sheet.y = Math.max(y0 + planH + 9, y0 + 4 + captionLines.length * doc.getLineHeight() / doc.internal.scaleFactor + 4)
 }
 
-/** Whether the proposal has anything to show the client: turbines, supply fans or paint. */
+/** Whether the proposal has anything to show the client: turbines, supply fans, paint or fans on site that change. */
 export function proposalHasMeasures(ctx: ReportContext): boolean {
   const proposal = ctx.d.proposal
-  return !!proposal && (ctx.units > 0 || !!proposal.coating || proposal.supplyFans.length > 0)
+  return !!proposal && (ctx.units > 0 || !!proposal.coating || proposal.supplyFans.length > 0 || (proposal.installedFans ?? []).length > 0)
 }
 
 export function proposalSection(ctx: ReportContext) {
@@ -136,18 +137,49 @@ export function proposalSection(ctx: ReportContext) {
     )
     sheet.paragraph(t('pdfSupplyNote'), { size: 8.5, color: MUTED })
   }
+  installedFans(ctx)
   if (proposal.note.trim()) sheet.paragraph(proposal.note.trim())
+}
+
+/** The fans already on site that the proposal turns around or stops: what each does today and what it will do. */
+function installedFans(ctx: ReportContext) {
+  const { d, sheet } = ctx
+  const { t, f } = ctx.text
+  const changed = changedFans(d.model, d.proposal?.installedFans)
+  if (changed.length === 0) return
+  const place = (v: ExistingVentilation) => {
+    const at = fanPlace(v)
+    return at === null ? '-' : at === 'roof' ? t('pdfInstalledRoof') : at.wall
+  }
+  sheet.ensure(34)
+  sheet.paragraph(t('pdfInstalledTitle'), { size: 9.5, bold: true })
+  sheet.table(
+    [t('pdfColInstalled'), t('pdfColQuantity'), t('pdfColWall'), t('pdfColFlow', { unit: f.symbol.flow }), t('pdfColToday'), t('pdfColWithProposal')],
+    changed.map(([v, use]) => [
+      v.description ? `${v.id} · ${v.description}` : v.id,
+      f.num(v.quantity, 0),
+      place(v),
+      v.flowM3h ? f.num(f.toUser.flow(v.flowM3h * v.quantity), 0) : '-',
+      t(v.kind === 'exhaust_fan' ? 'pdfInstalledTakesOut' : 'pdfInstalledBlowsIn'),
+      { content: t(use === 'suspended' ? 'pdfInstalledSuspended' : 'pdfInstalledBlowsIn'), styles: { fontStyle: 'bold' } },
+    ]),
+    { 1: { halign: 'right' }, 3: { halign: 'right' } },
+  )
+  sheet.paragraph([changed.some(([, use]) => use === 'blows_in') && t('pdfInstalledReverseNote'), ctx.prices && t('pdfInstalledNotQuoted')].filter(Boolean).join(' '), { size: 8.5, color: MUTED })
 }
 
 /** What a stage installs, in words: "23 turbines + 2 supply fans + 1 louver + 2,133 m2 of paint". */
 function stageContents(ctx: ReportContext, stage: ReportPhase): string {
   const { t, f } = ctx.text
   const w = wording(ctx)
+  const { reversed, suspended } = stage.installedFans ?? { reversed: 0, suspended: 0 }
   const parts = [
     stage.turbines > 0 && w.count('pdfPhaseTurbines_one', 'pdfPhaseTurbines_other', stage.turbines),
     stage.supplyFans > 0 && w.count('pdfPhaseFans_one', 'pdfPhaseFans_other', stage.supplyFans),
     stage.louvers > 0 && w.count('pdfPhaseLouvers_one', 'pdfPhaseLouvers_other', stage.louvers),
     stage.coatingAreaM2 > 0 && t('pdfPhasePaint', { area: f.area(stage.coatingAreaM2, 0) }),
+    reversed > 0 && w.count('pdfPhaseReversed_one', 'pdfPhaseReversed_other', reversed),
+    suspended > 0 && w.count('pdfPhaseSuspended_one', 'pdfPhaseSuspended_other', suspended),
   ].filter(Boolean)
   return parts.length > 0 ? parts.join(' + ') : t('pdfPhaseNothing')
 }
@@ -188,12 +220,12 @@ export function phasesSection(ctx: ReportContext) {
   ]
   const heads = [t('pdfColStage'), t('pdfColIncludes'), ...(ctx.prices ? [t('pdfColCost')] : []), t('pdfColAirChanges'), t('pdfColIndoor'), t('pdfColRoofTop')]
   sheet.table(heads, body, Object.fromEntries(heads.map((_, i) => [i, { halign: i < 2 ? 'left' : 'right' }])))
-  sheet.paragraph(t(ctx.prices ? 'pdfPhasesNote' : 'pdfPhasesNoteNoPrices'), { size: 8.5, color: MUTED })
+  sheet.paragraph(t(!ctx.prices ? 'pdfPhasesNoteNoPrices' : quotesLabor(phases.complete.labor) ? 'pdfPhasesNoteLabor' : 'pdfPhasesNote'), { size: 8.5, color: MUTED })
   if (phases.strayUnits > 0) sheet.paragraph(wording(ctx).count('pdfPhasesStray_one', 'pdfPhasesStray_other', phases.strayUnits), { size: 8.5, color: MUTED })
   phaseScenarios(ctx)
   stageDetails(ctx)
-  phaseItems(ctx, t('pdfPhaseItemsFirst'), phases.first.items ?? [])
-  phaseItems(ctx, t('pdfPhaseItemsSecond'), phases.second.items ?? [])
+  phaseItems(ctx, t('pdfPhaseItemsFirst'), phases.first)
+  phaseItems(ctx, t('pdfPhaseItemsSecond'), phases.second)
 }
 
 /**
@@ -280,25 +312,66 @@ function phaseScenarios(ctx: ReportContext) {
   sheet.paragraph(t('pdfPhaseScenariosNote'), { size: 8.5, color: MUTED })
 }
 
+function itemName(ctx: ReportContext, item: StageItem): string {
+  const { t } = ctx.text
+  switch (item.kind) {
+    case 'turbine':
+      return item.name
+    case 'base':
+      return item.name || t('pdfBase')
+    case 'supply_fan':
+      return item.name || t('pdfPhaseItemFan')
+    case 'louver':
+      return t('pdfPhaseItemLouver')
+    case 'coating':
+      return t('pdfQuoteCoating', { name: item.name })
+  }
+}
+
+/** Whether a quote has labour in it: ticked in the proposal and with some product that brings it. */
+const quotesLabor = (labor: LaborQuote | null | undefined): labor is LaborQuote => (labor?.items.length ?? 0) > 0
+
+/**
+ * Closes a quote: without labour, its total; with it, the subtotal of the
+ * equipment, the labour line by line, its subtotal and the sum of both.
+ */
+function closeQuote(ctx: ReportContext, rows: Cell[][], equipment: number | null, labor: LaborQuote | null | undefined, totals: { plain: string; labor: string }) {
+  const { d } = ctx
+  const { t, f } = ctx.text
+  const money = (v: number | null) => (v === null ? t('pdfToBeDefined') : f.money(v, d.currency))
+  const sumRow = (name: string, value: number | null, bold: boolean): Cell[] => [
+    { content: name, colSpan: 3, styles: { fontStyle: bold ? 'bold' : 'normal' } },
+    { content: money(value), styles: { fontStyle: bold ? 'bold' : 'normal', halign: 'right' } },
+  ]
+  if (!quotesLabor(labor)) return void rows.push(sumRow(totals.plain, equipment, true))
+  rows.push(sumRow(t('pdfQuoteEquipment'), equipment, true))
+  let work: number | null = 0
+  for (const item of labor.items) {
+    const subtotal = item.unitPrice === null ? null : item.unitPrice * item.quantity
+    work = work === null || subtotal === null ? null : work + subtotal
+    rows.push([t('pdfLaborOf', { name: itemName(ctx, item) }), item.kind === 'coating' ? f.area(item.quantity, 0) : f.num(item.quantity, 0), money(item.unitPrice), money(subtotal)])
+  }
+  rows.push(sumRow(t('pdfQuoteLabor'), work, true))
+  rows.push(sumRow(totals.labor, equipment === null || work === null ? null : equipment + work, true))
+}
+
+/** Names what a quote with labour leaves out, so that the client does not take it for included. */
+function laborNote(ctx: ReportContext, labor: LaborQuote | null | undefined) {
+  if (!quotesLabor(labor) || labor.missing.length === 0) return
+  const names = [...new Set(labor.missing.map((item) => (item.kind === 'coating' ? item.name : itemName(ctx, item))))]
+  ctx.sheet.paragraph(ctx.text.t('pdfLaborMissing', { list: names.join(', ') }), { size: 8.5, color: MUTED })
+}
+
+/** Room (mm) for a quote with its title, so that its total does not end up alone on the next page. */
+const quoteHeight = (rows: Cell[][]) => Math.min(rows.length * 6.7 + 26, 200)
+
 /** What one phase installs, line by line, and its total at catalog prices. */
-function phaseItems(ctx: ReportContext, title: string, items: StageItem[]) {
+function phaseItems(ctx: ReportContext, title: string, stage: ReportPhase) {
   const { d, sheet } = ctx
   const { t, f } = ctx.text
+  const items = stage.items ?? []
   if (items.length === 0) return
-  const named = (item: StageItem) => {
-    switch (item.kind) {
-      case 'turbine':
-        return item.name
-      case 'base':
-        return item.name || t('pdfBase')
-      case 'supply_fan':
-        return item.name || t('pdfPhaseItemFan')
-      case 'louver':
-        return t('pdfPhaseItemLouver')
-      case 'coating':
-        return t('pdfQuoteCoating', { name: item.name })
-    }
-  }
+  const named = (item: StageItem) => itemName(ctx, item)
   // Without prices, only what is installed and how much.
   if (!ctx.prices) {
     const quantities: Cell[][] = items.map((item) => [named(item), item.kind === 'coating' ? f.area(item.quantity, 0) : f.num(item.quantity, 0)])
@@ -317,13 +390,11 @@ function phaseItems(ctx: ReportContext, title: string, items: StageItem[]) {
     total = total === null || subtotal === null ? null : total + subtotal
     return [named(item), quantity, money(item.unitPrice), money(subtotal)]
   })
-  rows.push([
-    { content: t('pdfPhaseItemsTotal', { currency: d.currency }), colSpan: 3, styles: { fontStyle: 'bold' } },
-    { content: money(total), styles: { fontStyle: 'bold', halign: 'right' } },
-  ])
-  sheet.ensure(30)
+  closeQuote(ctx, rows, total, stage.labor, { plain: t('pdfPhaseItemsTotal', { currency: d.currency }), labor: t('pdfPhaseItemsTotalLabor', { currency: d.currency }) })
+  sheet.ensure(quoteHeight(rows))
   sheet.paragraph(title, { size: 9.5, bold: true })
   sheet.table([t('pdfColItem'), t('pdfColQuantity'), t('pdfColUnitPrice'), t('pdfColSubtotal')], rows, { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } })
+  laborNote(ctx, stage.labor)
 }
 
 export function quoteSection(ctx: ReportContext) {
@@ -333,7 +404,6 @@ export function quoteSection(ctx: ReportContext) {
   if (!proposal || !proposalHasMeasures(ctx) || !ctx.prices) return
   const money = (v: number | null) => (v === null ? t('pdfToBeDefined') : f.money(v, d.currency))
 
-  sheet.heading(t('pdfQuoteTitle'))
   const rows: Cell[][] = []
   let total: number | null = 0
   for (const group of proposal.groups.filter((g) => g.quantity > 0)) {
@@ -362,9 +432,8 @@ export function quoteSection(ctx: ReportContext) {
     rows.push([name, f.num(count, 0), money(price), money(price === null ? null : price * count)])
     total = total === null || price === null ? null : total + price * count
   }
-  rows.push([
-    { content: t('pdfQuoteTotal', { currency: d.currency }), colSpan: 3, styles: { fontStyle: 'bold' } },
-    { content: money(total), styles: { fontStyle: 'bold', halign: 'right' } },
-  ])
+  closeQuote(ctx, rows, total, proposal.labor, { plain: t('pdfQuoteTotal', { currency: d.currency }), labor: t('pdfQuoteTotalLabor', { currency: d.currency }) })
+  sheet.heading(t('pdfQuoteTitle'), quoteHeight(rows))
   sheet.table([t('pdfColItem'), t('pdfColQuantity'), t('pdfColUnitPrice'), t('pdfColSubtotal')], rows, { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } })
+  laborNote(ctx, proposal.labor)
 }

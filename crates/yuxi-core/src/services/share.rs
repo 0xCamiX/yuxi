@@ -56,7 +56,9 @@ fn without_prices(mut p: ReportProposal) -> ReportProposal {
     }
     for fan in &mut p.supply_fans {
         fan.price = None;
+        fan.labor_price = None;
     }
+    p.labor = None;
     p.cost = None;
     p
 }
@@ -85,11 +87,13 @@ fn options(report: &ReportData, comparison: &Comparison, catalog: &Catalog, with
                 coating_area_m2: row.coating_area_m2,
                 supply_fans: row.supply_fans,
                 supply_flow_m3h: row.supply_flow_m3h,
+                installed_fans: row.installed_fans,
                 ach: design.map(|r| r.ach),
                 indoor_temp_c: design.map(|r| r.indoor_temp_c),
                 roof_surface_temp_c: row.roof_surface_temp_c,
                 meets_design: row.meets_design,
                 cost: row.cost.filter(|_| with_prices),
+                includes_labor: p.includes_labor && with_prices,
             })
         })
         .collect()
@@ -101,10 +105,14 @@ fn options(report: &ReportData, comparison: &Comparison, catalog: &Catalog, with
 pub fn snapshot(report: &ReportData, comparison: Option<&Comparison>, catalog: &Catalog, share: &ShareOptions, attached: Vec<String>) -> Snapshot {
     let project = &report.project;
     let mut proposal = active_proposal(project).cloned();
-    // The price the advisor quoted for a supply fan travels only with the prices.
+    // What the advisor quoted for a supply fan, and whether labour is quoted, travel only with the prices.
     if !share.include_prices {
-        for fan in proposal.iter_mut().flat_map(|p| p.supply_fans.iter_mut()) {
-            fan.price = None;
+        for p in proposal.iter_mut() {
+            p.includes_labor = false;
+            for fan in &mut p.supply_fans {
+                fan.price = None;
+                fan.labor_price = None;
+            }
         }
     }
     let used: Vec<String> = proposal.iter().flat_map(|p| p.groups.iter().map(|g| g.model_id.clone())).collect();
@@ -137,6 +145,7 @@ pub fn snapshot(report: &ReportData, comparison: Option<&Comparison>, catalog: &
             if !share.include_prices {
                 for stage in [&mut phases.first, &mut phases.second, &mut phases.complete] {
                     stage.cost = None;
+                    stage.labor = None;
                     for item in &mut stage.items {
                         item.unit_price = None;
                     }
@@ -152,6 +161,8 @@ pub fn snapshot(report: &ReportData, comparison: Option<&Comparison>, catalog: &
             .map(|mut t| {
                 if !share.include_prices {
                     t.price = None;
+                    t.includes_labor = false;
+                    t.labor_price = None;
                 }
                 t
             })
@@ -207,6 +218,8 @@ mod tests {
         catalog.turbines[0].price = Some(900_000.0);
         catalog.bases[0].price = Some(100_000.0);
         catalog.coatings[0].price_per_m2 = Some(10_000.0);
+        catalog.turbines[0].includes_labor = true;
+        catalog.turbines[0].labor_price = Some(333_333.0);
         let mut model = sample_warehouse();
         model.openings[0].note = "Key with the night guard".into();
         model.openings[0].photos = vec!["F01".into()];
@@ -226,7 +239,8 @@ mod tests {
                 status: ProposalStatus::Final,
                 title: "Turbines and paint".into(),
                 roof_coating: Some(RoofCoatingUse { coating_id: "coating-thermal".into(), coverage: 1.0 }),
-                supply_fans: vec![crate::domain::building::SupplyFan { id: "I1".into(), wall: crate::domain::building::WallId::D, position_m: 10.0, height_m: 2.5, diameter_cm: 60.0, flow_m3h: 8000.0, price: Some(777_777.0), model_id: None }],
+                supply_fans: vec![crate::domain::building::SupplyFan { id: "I1".into(), wall: crate::domain::building::WallId::D, position_m: 10.0, height_m: 2.5, diameter_cm: 60.0, flow_m3h: 8000.0, price: Some(777_777.0), labor_price: Some(555_555.0), model_id: None }],
+                includes_labor: true,
                 ..turbines(&model, "P1", 6)
             },
             turbines(&model, "P2", 10),
@@ -313,6 +327,8 @@ mod tests {
         // The supply fans travel with their place and flow, not with the price the advisor quoted.
         assert_eq!((details.supply_fans.len(), details.supply_fans[0].price, details.supply_fans[0].flow_m3h), (1, None, 8000.0));
         assert!(!text.contains("777777"));
+        // Labour is part of the prices: neither its figures nor whether it is quoted.
+        assert!(details.labor.is_none() && !s.proposal.as_ref().unwrap().includes_labor && !text.contains("333333") && !text.contains("555555") && !text.contains("\"includesLabor\":true"));
         let options = s.options.as_ref().unwrap();
         assert_eq!(options.len(), 2);
         assert_eq!((options[0].title.as_str(), options[0].status, options[0].coating.as_deref(), options[0].turbines[0].quantity), ("Turbines and paint", ProposalStatus::Final, Some("Thermal roof paint"), 6));
@@ -331,6 +347,8 @@ mod tests {
         let details = priced.proposal_details.as_ref().unwrap();
         assert!(details.cost.unwrap() > 6_000_000.0 && details.groups[0].price == Some(900_000.0) && priced.turbines[0].price == Some(900_000.0) && priced.prices_included);
         assert_eq!(details.supply_fans[0].price, Some(777_777.0));
+        assert_eq!(details.labor.as_ref().unwrap().items.iter().map(|i| i.unit_price).collect::<Vec<_>>(), vec![Some(333_333.0), Some(555_555.0)]);
+        assert_eq!(priced.options.as_ref().unwrap().iter().map(|o| o.includes_labor).collect::<Vec<_>>(), vec![true, false]);
         assert!(priced.options.as_ref().unwrap().iter().all(|o| o.cost.is_some()));
         // The other proposals stay out unless the advisor includes them.
         let alone = snapshot(&report, Some(&comparison), &catalog, &share(true, false), vec![]);

@@ -9,6 +9,7 @@ import { EmptyState, IconButton, KeyValue, LoadingState, Notice, Pill, Tip } fro
 import { useMessage, useT } from '@yuxi/ui/i18n'
 import type { BuildingModel, Catalog, Proposal, ProposalComparison, ProposalsComparison, ScenarioSummary } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
+import { installedFanUnits } from '@yuxi/ui/lib/installed-fans'
 import { firstPhaseOf, hasMeasures, turbineCount } from '@/lib/proposals'
 import { coatedArea, proposalTitle } from './proposal-utils'
 
@@ -47,10 +48,13 @@ export function ProposalOptions({ proposals, activeId, model, catalog, currency,
   ]
   const contents = (p: Proposal) => {
     const supplyFlow = p.supplyFans.reduce((sum, fan) => sum + fan.flowM3h, 0)
+    const onSite = installedFanUnits(model, p.installedFans)
     const parts = [
       turbineCount(p) > 0 && t.n('optionTurbines', turbineCount(p)),
       p.supplyFans.length > 0 && t.n('optionSupplyFans', p.supplyFans.length, { flow: f.flow(supplyFlow) }),
       p.roofCoating && t('optionPaint', { area: f.area(coatedArea(model, p.roofCoating), 0) }),
+      onSite.reversed > 0 && t.n('optionReversed', onSite.reversed),
+      onSite.suspended > 0 && t.n('optionSuspended', onSite.suspended),
     ].filter(Boolean)
     return parts.length > 0 ? parts.join(' + ') : t('optionNothing')
   }
@@ -101,7 +105,7 @@ export function ProposalOptions({ proposals, activeId, model, catalog, currency,
                 items={[
                   [t('optionContents'), contents(p)],
                   ...(row && comparison ? figures(designOf(row.results, comparison.designScenarioId), row.roofSurfaceTempC, comparison.targetAch) : [[t('optionAch'), loading ? t('optionPending') : tc('emptyValue')] as [string, string]]),
-                  [t('optionCost'), row ? (row.cost === null ? tc('toBeDefined') : f.money(row.cost, currency)) : tc('emptyValue')],
+                  [t(p.includesLabor ? 'optionCostLabor' : 'optionCost'), row ? (row.cost === null ? tc('toBeDefined') : f.money(row.cost, currency)) : tc('emptyValue')],
                   ...(first && adds !== null ? [[t('phaseAdds'), f.money(adds, currency)] as [string, string]] : []),
                 ]}
               />

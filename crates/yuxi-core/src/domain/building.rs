@@ -369,6 +369,9 @@ pub struct SupplyFan {
     /// Price per unit quoted by the advisor, for a fan that is not in the catalog.
     #[serde(default)]
     pub price: Option<f64>,
+    /// Labour of installing it, quoted by the advisor for a fan that is not in the catalog.
+    #[serde(default)]
+    pub labor_price: Option<f64>,
     /// Catalog fan it is: with one, its flow follows the fan's pressure curve
     /// and its price is the catalog's.
     #[serde(default)]

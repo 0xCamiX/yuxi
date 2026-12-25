@@ -9,7 +9,7 @@
 use super::building::{BuildingModel, UseType};
 use super::catalog::{AchRange, TurbineModel};
 use super::message::{keys, AppError, AppResult, Message};
-use super::project::{Proposal, ProposalStatus, Scenario};
+use super::project::{InstalledFanUnits, Proposal, ProposalStatus, Scenario};
 use super::settings::{Branding, Locale};
 use serde::{Deserialize, Serialize};
 
@@ -103,12 +103,18 @@ pub struct SharedOption {
     pub supply_fans: u32,
     #[serde(default)]
     pub supply_flow_m3h: f64,
+    /// Fans already on site it stops or turns around.
+    #[serde(default)]
+    pub installed_fans: InstalledFanUnits,
     pub ach: Option<f64>,
     pub indoor_temp_c: Option<f64>,
     pub roof_surface_temp_c: Option<f64>,
     pub meets_design: bool,
     /// Only with prices included.
     pub cost: Option<f64>,
+    /// The cost has the labour in it.
+    #[serde(default)]
+    pub includes_labor: bool,
 }
 
 /// Everything the page of the client shows. `T`, `P` and `F` are the engine's

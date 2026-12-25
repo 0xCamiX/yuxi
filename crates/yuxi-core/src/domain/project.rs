@@ -1,8 +1,9 @@
 //! Project: a visit to a client, with its location, climate, scenarios and proposal.
 
-use super::building::{Opening, SupplyFan, UseType};
+use super::building::{BuildingModel, ExistingVentKind, ExistingVentilation, Opening, SupplyFan, UseType};
 use super::climate::Climate;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -225,6 +226,64 @@ pub struct TurbineGroup {
     pub base_id: Option<String>,
 }
 
+/// How a proposal leaves a powered fan that is already on site.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum InstalledFanUse {
+    /// Off, with its opening closed.
+    Suspended,
+    /// An exhaust fan in a wall turned around: it blows outdoor air in, at the
+    /// flow it took out.
+    BlowsIn,
+}
+
+/// What a proposal does with one group of installed fans.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledFanChange {
+    /// Id of the fans in the model's existing ventilation.
+    pub id: String,
+    pub use_as: InstalledFanUse,
+}
+
+impl InstalledFanChange {
+    /// Only powered fans change. One on the roof can be stopped, but not turned
+    /// around: it would bring in the air the roof has heated.
+    pub fn applies_to(&self, fan: &ExistingVentilation) -> bool {
+        match self.use_as {
+            InstalledFanUse::Suspended => matches!(fan.kind, ExistingVentKind::ExhaustFan | ExistingVentKind::SupplyFan),
+            InstalledFanUse::BlowsIn => fan.kind == ExistingVentKind::ExhaustFan && !fan.on_roof,
+        }
+    }
+}
+
+/// Units already on site a proposal changes.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledFanUnits {
+    pub suspended: u32,
+    pub reversed: u32,
+}
+
+/// `model` with its installed fans working as `changes` say. The fans stay
+/// where they are, so nothing new is placed over one that is off.
+pub fn change_installed_fans<'a>(model: &'a BuildingModel, changes: &[InstalledFanChange]) -> Cow<'a, BuildingModel> {
+    let mut building = Cow::Borrowed(model);
+    for (i, fan) in model.existing_ventilation.iter().enumerate() {
+        let Some(change) = changes.iter().find(|c| c.id == fan.id && c.applies_to(fan)) else { continue };
+        let changed = &mut building.to_mut().existing_ventilation[i];
+        match change.use_as {
+            InstalledFanUse::Suspended => changed.flow_m3h = Some(0.0),
+            InstalledFanUse::BlowsIn => {
+                // Units nobody placed are taken at the height of an exhaust fan, and there they stay.
+                changed.spots = fan.wall_spots(model);
+                changed.kind = ExistingVentKind::SupplyFan;
+            }
+        }
+    }
+    building
+}
+
 /// Where a proposal stands: one of several drafts, or the one chosen for the client.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -263,9 +322,16 @@ pub struct Proposal {
     /// Fans in the walls that blow outdoor air in, to make up for the inlets.
     #[serde(default)]
     pub supply_fans: Vec<SupplyFan>,
+    /// Powered fans already on site the proposal stops or turns around. The
+    /// ones it does not name keep working as they do today.
+    #[serde(default)]
+    pub installed_fans: Vec<InstalledFanChange>,
     /// Thermal paint on the roof; `None` leaves the roof as it is.
     #[serde(default)]
     pub roof_coating: Option<RoofCoatingUse>,
+    /// Quoted with the labour of installing it, on top of the equipment.
+    #[serde(default)]
+    pub includes_labor: bool,
     #[serde(default)]
     pub note: String,
     /// Set when the proposal is the first phase of a complete one: it installs
@@ -309,7 +375,27 @@ impl Proposal {
 
     /// Whether the proposal changes anything in the building.
     pub fn has_measures(&self) -> bool {
-        self.total_turbines() > 0 || self.roof_coating.is_some() || !self.supply_fans.is_empty()
+        self.total_turbines() > 0 || self.roof_coating.is_some() || !self.supply_fans.is_empty() || !self.installed_fans.is_empty()
+    }
+
+    /// The building with the fans already on site working as the proposal leaves them.
+    pub fn building<'a>(&self, model: &'a BuildingModel) -> Cow<'a, BuildingModel> {
+        change_installed_fans(model, &self.installed_fans)
+    }
+
+    /// The changes to installed fans that do something in `model`: the fan is
+    /// still there, and it can work that way.
+    pub fn installed_fan_changes(&self, model: &BuildingModel) -> Vec<InstalledFanChange> {
+        self.installed_fans.iter().filter(|c| model.existing_ventilation.iter().any(|v| v.id == c.id && c.applies_to(v))).cloned().collect()
+    }
+
+    /// Units already on site the proposal stops, and those it turns around to blow air in.
+    pub fn installed_fan_units(&self, model: &BuildingModel) -> InstalledFanUnits {
+        let units = |wanted: InstalledFanUse| {
+            let changes = self.installed_fan_changes(model);
+            model.existing_ventilation.iter().filter(|v| changes.iter().any(|c| c.id == v.id && c.use_as == wanted)).map(|v| v.quantity).sum()
+        };
+        InstalledFanUnits { suspended: units(InstalledFanUse::Suspended), reversed: units(InstalledFanUse::BlowsIn) }
     }
 
     /// Air the proposal's supply fans blow in, all together (m³/h).
@@ -523,6 +609,50 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn a_proposal_changes_the_fans_on_site_without_touching_the_model() {
+        use crate::domain::building::tests::sample_warehouse;
+        use crate::domain::building::{DataOrigin, WallId, WallSpot};
+        let fan = |id: &str, kind, quantity, on_roof| ExistingVentilation {
+            id: id.into(), kind, quantity, description: String::new(), throat_cm: None, area_m2: None, flow_m3h: Some(8000.0), wall: Some(WallId::B), spots: vec![], diameter_cm: None,
+            on_roof, roof_spots: vec![], confidence: 1.0, photos: vec![], origin: DataOrigin::Advisor,
+        };
+        let mut model = sample_warehouse();
+        model.existing_ventilation = vec![
+            fan("X1", ExistingVentKind::ExhaustFan, 3, false),
+            fan("X2", ExistingVentKind::ExhaustFan, 2, true),
+            fan("X3", ExistingVentKind::SupplyFan, 1, false),
+            fan("X4", ExistingVentKind::ExhaustFan, 1, false),
+        ];
+        let change = |id: &str, use_as| InstalledFanChange { id: id.into(), use_as };
+        let p = Proposal {
+            installed_fans: vec![
+                change("X1", InstalledFanUse::BlowsIn),
+                // On the roof it cannot be turned around, one that blows in already does, and X9 is gone.
+                change("X2", InstalledFanUse::BlowsIn),
+                change("X3", InstalledFanUse::BlowsIn),
+                change("X9", InstalledFanUse::Suspended),
+                change("X4", InstalledFanUse::Suspended),
+            ],
+            ..Default::default()
+        };
+        assert!(p.has_measures());
+        assert_eq!(p.installed_fan_units(&model), InstalledFanUnits { suspended: 1, reversed: 3 });
+        assert_eq!(p.installed_fan_changes(&model).iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["X1", "X4"]);
+        let building = p.building(&model);
+        let [x1, x2, x3, x4] = &building.existing_ventilation[..] else { panic!() };
+        // Turned around where they are: at the height of the exhaust fans they were.
+        let height_m = model.existing_ventilation[0].usual_height_m(&model);
+        assert_eq!((x1.kind, x1.flow_m3h, x1.spots.len()), (ExistingVentKind::SupplyFan, Some(8000.0), 3));
+        assert!(x1.spots.iter().all(|s: &WallSpot| s.height_m == height_m));
+        assert_eq!((x2, x3), (&model.existing_ventilation[1], &model.existing_ventilation[2]));
+        assert_eq!((x4.kind, x4.flow_m3h), (ExistingVentKind::ExhaustFan, Some(0.0)));
+        // Without changes the model is used as it is; a proposal saved before them has none.
+        assert!(matches!(Proposal::default().building(&model), Cow::Borrowed(_)));
+        assert_eq!(serde_json::from_str::<Proposal>("{}").unwrap(), Proposal::default());
+        assert_eq!(serde_json::to_value(&p.installed_fans[0]).unwrap(), serde_json::json!({ "id": "X1", "useAs": "blows_in" }));
+    }
+
     /// Makes `proposal` the only one of the project, open in the editor.
     pub fn use_proposal(project: &mut Project, proposal: Proposal) {
         project.proposals = vec![proposal];
@@ -584,14 +714,14 @@ pub(crate) mod tests {
 
     #[test]
     fn supply_fans_count_as_a_measure_and_serialize_with_the_contract_names() {
-        let fan = SupplyFan { id: "I1".into(), wall: crate::domain::building::WallId::B, position_m: 5.0, height_m: 2.5, diameter_cm: 60.0, flow_m3h: 8000.0, price: None, model_id: None };
+        let fan = SupplyFan { id: "I1".into(), wall: crate::domain::building::WallId::B, position_m: 5.0, height_m: 2.5, diameter_cm: 60.0, flow_m3h: 8000.0, price: None, labor_price: None, model_id: None };
         let mut proposal = Proposal::default();
         assert!(!proposal.has_measures());
         proposal.supply_fans = vec![fan.clone(), SupplyFan { id: "I2".into(), ..fan }];
         assert!(proposal.has_measures());
         assert_eq!(proposal.supply_flow_m3h(), 16000.0);
         let v = serde_json::to_value(&proposal).unwrap();
-        assert_eq!(v["supplyFans"][0], serde_json::json!({ "id": "I1", "wall": "B", "positionM": 5.0, "heightM": 2.5, "diameterCm": 60.0, "flowM3h": 8000.0, "price": null, "modelId": null }));
+        assert_eq!(v["supplyFans"][0], serde_json::json!({ "id": "I1", "wall": "B", "positionM": 5.0, "heightM": 2.5, "diameterCm": 60.0, "flowM3h": 8000.0, "price": null, "laborPrice": null, "modelId": null }));
         // A fan stored without a price reads with none.
         let old: SupplyFan = serde_json::from_value(serde_json::json!({ "id": "I1", "wall": "A", "positionM": 1.0, "heightM": 2.0, "diameterCm": 50.0, "flowM3h": 5000.0 })).unwrap();
         assert_eq!((old.price, old.model_id), (None, None));

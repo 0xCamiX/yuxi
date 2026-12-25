@@ -7,9 +7,10 @@ import { PlusIcon } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@yuxi/ui/components/ui/table'
-import { Field, Pill, Section, Spinner, TextAreaField, TextField, Tip } from '@yuxi/ui/components/fields'
+import { CheckboxField, Field, Notice, Pill, Section, Spinner, TextAreaField, TextField, Tip } from '@yuxi/ui/components/fields'
 import { useScenarioName } from '@yuxi/ui/features/simulation/labels'
 import { useT } from '@yuxi/ui/i18n'
+import { isPowered } from '@yuxi/ui/lib/installed-fans'
 import type { BuildingModel, Catalog, FanSpec, Proposal, Scenario, Simulation, SupplySizing, TurbineGroup } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { AirSection, type AirSectionProps } from '@/features/air/AirSection'
@@ -17,12 +18,18 @@ import { resultFor } from '@/features/simulation/useSimulation'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { CoatingEditor } from './CoatingEditor'
 import { GroupEditor } from './GroupEditor'
+import { InstalledFansEditor, type FanChoice } from './InstalledFansEditor'
 import { LouversEditor } from './LouversEditor'
-import { composedTitle, proposalCost } from './proposal-utils'
+import { composedTitle, proposalCost, type CostRow } from './proposal-utils'
 import { SupplyFansEditor } from './SupplyFansEditor'
 
-export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, currency, scenarios, targetAch, simulation, simulating, selectedGroup, onSelectGroup, onChange, onRedistribute, onAddUnit, keepManual, onKeepManual, onAddGroup, onAddLouver, onAddSupplyFan, onCompensate, air, onOpenPlan, onOpenOptions }: {
+export function ProposalEditor({ proposal, withLabor, onLabor, onInstalledFans, model, catalog, coatingAbsorptance, currency, scenarios, targetAch, simulation, simulating, selectedGroup, onSelectGroup, onChange, onRedistribute, onAddUnit, keepManual, onKeepManual, onAddGroup, onAddLouver, onAddSupplyFan, onCompensate, air, onOpenPlan, onOpenOptions }: {
   proposal: Proposal
+  /** Quoted with the labour of installing it: in two phases, as the complete proposal is. */
+  withLabor: boolean
+  onLabor: (on: boolean) => void
+  /** Stops, turns around or leaves as they are the fans already on site. */
+  onInstalledFans: (choices: FanChoice[]) => void
   model: BuildingModel
   catalog: Catalog | null
   /** Share of the sun each coating leaves the roof absorbing, by coating id. */
@@ -57,10 +64,21 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
   const f = useUnits()
   const scenarioName = useScenarioName()
   const goTo = useWorkspaceNav((s) => s.goTo)
-  const cost = proposalCost(proposal, catalog, model, t('costBase'), (flow) => t('supplyFanCost', { flow: f.flow(flow) }))
+  const cost = proposalCost({ ...proposal, includesLabor: withLabor }, catalog, model, t('costBase'), (flow) => t('supplyFanCost', { flow: f.flow(flow) }))
   const fansTitle = (count: number) => t.n('titleSupplyFans', count)
   const money = (v: number | null) => (v === null ? tc('toBeDefined') : f.money(v, currency))
+  const costRow = (row: CostRow, name: string, key: string) => (
+    <TableRow key={key}>
+      <TableCell className="pl-4 whitespace-normal">
+        {name}
+        <span className="block text-xs text-muted-foreground">{t(row.perArea ? 'costUnitArea' : 'costUnit', { price: money(row.unitPrice) })}</span>
+      </TableCell>
+      <TableCell className="text-right tabular-nums">{row.perArea ? f.area(row.quantity, 0) : f.num(row.quantity, 0)}</TableCell>
+      <TableCell className="pr-4 text-right tabular-nums">{money(row.subtotal)}</TableCell>
+    </TableRow>
+  )
   const target = simulation?.targetAch ?? 0
+  const onSite = model.existingVentilation.filter((v) => isPowered(v) && v.quantity > 0)
   // The stored simulation may still be the one of another proposal while this one is being saved.
   const proposed = simulation?.proposalId === proposal.id ? simulation.proposed : null
   const final = proposal.status === 'final'
@@ -94,6 +112,12 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
       </Section>
 
       {air && <AirSection {...air} />}
+
+      {onSite.length > 0 && (
+        <Section title={t('installedTitle')} description={t('installedHint')} collapsible defaultOpen>
+          <InstalledFansEditor fans={onSite} changes={proposal.installedFans} onChange={onInstalledFans} />
+        </Section>
+      )}
 
       <Section title={t('groupsTitle')} description={t('groupsHint')}>
         <div className="flex flex-col gap-3">
@@ -204,13 +228,22 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
           catalog={catalog}
           targetAch={targetAch}
           currency={currency}
+          withLabor={withLabor}
           onChange={(mutate) => onChange((p) => mutate(p.supplyFans))}
           onAdd={onAddSupplyFan}
           onCompensate={onCompensate}
         />
       </Section>
 
-      <Section title={t('costTitle')} description={t('costHint')} flush>
+      <Section title={t('costTitle')} description={t(withLabor ? 'costHintLabor' : 'costHint')} flush>
+        <div className="flex flex-col gap-2.5 px-4 pb-3" data-testid="proposal-labor">
+          <CheckboxField checked={withLabor} onChange={onLabor} label={t('laborLabel')} />
+          {cost.labor && cost.labor.missing.length > 0 && (
+            <Notice tone="warning" title={t('laborMissing', { list: cost.labor.missing.join(', ') })}>
+              {t('laborMissingHint')}
+            </Notice>
+          )}
+        </div>
         <Table data-testid="proposal-cost">
           <TableHeader>
             <TableRow>
@@ -220,18 +253,22 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
             </TableRow>
           </TableHeader>
           <TableBody>
-            {cost.rows.map((row, i) => (
-              <TableRow key={i}>
-                <TableCell className="pl-4 whitespace-normal">
-                  {row.name}
-                  <span className="block text-xs text-muted-foreground">{t(row.perArea ? 'costUnitArea' : 'costUnit', { price: money(row.unitPrice) })}</span>
-                </TableCell>
-                <TableCell className="text-right tabular-nums">{row.perArea ? f.area(row.quantity, 0) : f.num(row.quantity, 0)}</TableCell>
-                <TableCell className="pr-4 text-right tabular-nums">{money(row.subtotal)}</TableCell>
-              </TableRow>
-            ))}
+            {cost.rows.map((row, i) => costRow(row, row.name, `equipment-${i}`))}
+            {cost.labor?.rows.map((row, i) => costRow(row, t('laborOf', { name: row.name }), `labor-${i}`))}
           </TableBody>
           <TableFooter>
+            {cost.labor &&
+              ([
+                [t('laborSubtotalEquipment'), cost.equipment],
+                [t('laborSubtotal'), cost.labor.total],
+              ] as const).map(([name, value]) => (
+                <TableRow key={name} className="font-normal">
+                  <TableCell className="pl-4" colSpan={2}>
+                    {name}
+                  </TableCell>
+                  <TableCell className="pr-4 text-right tabular-nums">{money(value)}</TableCell>
+                </TableRow>
+              ))}
             <TableRow>
               <TableCell className="pl-4" colSpan={2}>
                 {tc('total')}

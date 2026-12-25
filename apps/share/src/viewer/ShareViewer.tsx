@@ -13,7 +13,8 @@ import { useScenarioName } from '@yuxi/ui/features/simulation/labels'
 import { LOCALE_NAMES, LOCALES, useMessage, useT } from '@yuxi/ui/i18n'
 import { formatDate } from '@yuxi/ui/lib/format'
 import { isOnRoof } from '@yuxi/ui/lib/geometry'
-import { SHARE_FILES, type BuildingModel, type Locale, type Proposal, type ReportPhase, type ReportPhases, type ShareSnapshot, type SharedOption, type SimResult } from '@yuxi/ui/lib/types'
+import { installedFanUnits } from '@yuxi/ui/lib/installed-fans'
+import { SHARE_FILES, type BuildingModel, type Locale, type Proposal, type ReportData, type ReportPhase, type ReportPhases, type ShareSnapshot, type SharedOption, type SimResult, type StageItem } from '@yuxi/ui/lib/types'
 import { METRIC, useUnits } from '@yuxi/ui/lib/units'
 import { usePreferences } from '@yuxi/ui/stores/preferences'
 import type { Variant } from './Scene'
@@ -52,7 +53,7 @@ function Figure({ label, value, foot, tone }: { label: string; value: ReactNode;
 /** A plan of turbines: the stage's own, and dimmed, those already there from phase 1. */
 const planOf = (own: [number, number][], before: [number, number][] = []): Proposal => {
   const group = (positions: [number, number][]) => ({ modelId: '', quantity: positions.length, neckHeightM: 0, strategy: 'manual' as const, positions, baseId: null })
-  return { id: '', title: '', status: 'draft', groups: before.length > 0 ? [group(before), group(own)] : [group(own)], inletLouvers: [], supplyFans: [], roofCoating: null, note: '' }
+  return { id: '', title: '', status: 'draft', groups: before.length > 0 ? [group(before), group(own)] : [group(own)], inletLouvers: [], supplyFans: [], roofCoating: null, includesLabor: false, note: '' }
 }
 
 /** Phase 1, what phase 2 adds and the finished project: each with its plan and how much cooler the building gets. */
@@ -110,6 +111,95 @@ function PhasesSection({ phases, model, today, prices, money }: { phases: Report
         'share-phase-second',
       )}
       {stage(t('pagePhaseComplete'), count(phases.complete), planOf(phases.complete.positions), phases.complete.cost, outcome(phases.complete), 'share-phase-complete')}
+    </Section>
+  )
+}
+
+interface QuoteRow {
+  name: string
+  quantity: string
+  unit: number | null
+  subtotal: number | null
+}
+
+/** What the open proposal costs, line by line, with its labour when it is quoted with it. */
+function Quote({ details, currency, money }: { details: NonNullable<ReportData['proposal']>; currency: string; money: (v: number | null) => string }) {
+  const t = useT('share')
+  const f = useUnits()
+  const row = (name: string, quantity: number, unit: number | null, perArea = false): QuoteRow => ({ name, quantity: perArea ? f.area(quantity, 0) : f.num(quantity, 0), unit, subtotal: unit === null ? null : unit * quantity })
+  const total = (rows: QuoteRow[]) => rows.reduce<number | null>((sum, r) => (sum === null || r.subtotal === null ? null : sum + r.subtotal), 0)
+
+  const equipment: QuoteRow[] = details.groups
+    .filter((g) => g.quantity > 0)
+    .flatMap((g) => [row(g.name ?? g.modelId, g.quantity, g.price), ...(g.base ? [row(g.base.name, g.quantity, g.base.price)] : [])])
+  const paint = details.coating
+  if (paint) equipment.push(row(t('pagePaintPerArea', { name: paint.name ?? paint.coatingId }), paint.areaM2, paint.pricePerM2, true))
+  // One row per kind of supply fan: the same catalog model, or the same flow and quoted price.
+  const kinds = new Map<string, { name: string; price: number | null; count: number }>()
+  for (const fan of details.supplyFans ?? []) {
+    const model = fan.modelId ? details.fanNames?.[fan.modelId] : undefined
+    const key = model ? `model|${fan.modelId}` : `${fan.flowM3h}|${fan.price}`
+    kinds.set(key, { name: model ?? t('pageQuoteFan', { flow: f.flow(fan.flowM3h) }), price: fan.price, count: (kinds.get(key)?.count ?? 0) + 1 })
+  }
+  for (const kind of kinds.values()) equipment.push(row(kind.name, kind.count, kind.price))
+
+  const itemName = (item: StageItem) => item.name || (item.kind === 'supply_fan' ? t('pageQuoteFanUnnamed') : '')
+  const labor = (details.labor?.items ?? []).map((item) => row(t('pageLaborOf', { name: item.kind === 'coating' ? t('pagePaintPerArea', { name: item.name }) : itemName(item) }), item.quantity, item.unitPrice, item.kind === 'coating'))
+  const missing = labor.length > 0 ? [...new Set((details.labor?.missing ?? []).map(itemName))] : []
+
+  const line = (r: QuoteRow, key: string) => (
+    <TableRow key={key}>
+      <TableCell className="pl-4 whitespace-normal">
+        {r.name}
+        {/* On a phone the unit price goes below the name, so that the subtotals fit. */}
+        <span className="block text-xs text-muted-foreground tabular-nums sm:hidden">
+          {t('pageColUnit')}: {money(r.unit)}
+        </span>
+      </TableCell>
+      <TableCell className="text-right tabular-nums">{r.quantity}</TableCell>
+      <TableCell className="hidden text-right tabular-nums sm:table-cell">{money(r.unit)}</TableCell>
+      <TableCell className="pr-4 text-right tabular-nums">{money(r.subtotal)}</TableCell>
+    </TableRow>
+  )
+  const subtotal = (name: string, value: number | null) => (
+    <TableRow className="bg-muted/40 font-medium">
+      <TableCell className="pl-4 whitespace-normal" colSpan={2}>
+        {name}
+      </TableCell>
+      <TableCell className="hidden sm:table-cell" />
+      <TableCell className="pr-4 text-right tabular-nums">{money(value)}</TableCell>
+    </TableRow>
+  )
+  return (
+    <Section title={t('pageQuoteTitle')} hint={t(labor.length > 0 ? 'pageQuoteHintLabor' : 'pageQuoteHint')} testId="share-quote">
+      <div className="overflow-x-auto rounded-xl border bg-card">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="pl-4">{t('pageColItem')}</TableHead>
+              <TableHead className="text-right">{t('pageColQuantity')}</TableHead>
+              <TableHead className="hidden text-right sm:table-cell">{t('pageColUnit')}</TableHead>
+              <TableHead className="pr-4 text-right">{t('pageColSubtotal')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {equipment.map((r, i) => line(r, `equipment-${i}`))}
+            {labor.length > 0 && subtotal(t('pageQuoteEquipment'), total(equipment))}
+            {labor.map((r, i) => line(r, `labor-${i}`))}
+            {labor.length > 0 && subtotal(t('pageQuoteLabor'), total(labor))}
+          </TableBody>
+          <TableFooter>
+            <TableRow>
+              <TableCell className="pl-4 whitespace-normal" colSpan={2}>
+                {t(labor.length > 0 ? 'pageTotalLabor' : 'pageTotal', { currency })}
+              </TableCell>
+              <TableCell className="hidden sm:table-cell" />
+              <TableCell className="pr-4 text-right tabular-nums">{money(details.cost)}</TableCell>
+            </TableRow>
+          </TableFooter>
+        </Table>
+      </div>
+      {missing.length > 0 && <p className="text-xs text-muted-foreground">{t('pageLaborMissing', { list: missing.join(', ') })}</p>}
     </Section>
   )
 }
@@ -174,10 +264,11 @@ export default function ShareViewer({ token }: { token: string }) {
   const turbineCount = details?.groups.reduce((n, g) => n + g.quantity, 0) ?? 0
   // Links published before supply fans existed come without them.
   const fans = details?.supplyFans ?? []
+  const onSite = installedFanUnits(snapshot.model, snapshot.proposal?.installedFans)
   const fanFlow = fans.reduce((sum, fan) => sum + fan.flowM3h, 0)
   const optionTitle = (o: SharedOption) =>
     o.title ||
-    [...o.turbines.map((x) => t('pageTurbines', { count: x.quantity, name: x.name })), (o.supplyFans ?? 0) > 0 && t.n('pageSupplyFans', o.supplyFans ?? 0, { flow: f.flow(o.supplyFlowM3h ?? 0) }), o.coating].filter(Boolean).join(' + ') ||
+    [...o.turbines.map((x) => t('pageTurbines', { count: x.quantity, name: x.name })), (o.supplyFans ?? 0) > 0 && t.n('pageSupplyFans', o.supplyFans ?? 0, { flow: f.flow(o.supplyFlowM3h ?? 0) }), o.coating, (o.installedFans?.reversed ?? 0) > 0 && t.n('pageOptionReversed', o.installedFans?.reversed ?? 0), (o.installedFans?.suspended ?? 0) > 0 && t.n('pageOptionSuspended', o.installedFans?.suspended ?? 0)].filter(Boolean).join(' + ') ||
     t('pageOptionUntitled', { id: o.id })
 
   return (
@@ -329,6 +420,14 @@ export default function ShareViewer({ token }: { token: string }) {
                       <span className="block text-xs text-muted-foreground">{t('pageSupplyFansHint', { walls: [...new Set(fans.map((fan) => fan.wall))].sort().join(', ') })}</span>
                     </li>
                   )}
+                  {(onSite.reversed > 0 || onSite.suspended > 0) && (
+                    <li className="rounded-lg border bg-card px-3 py-2" data-testid="share-installed-fans">
+                      <span className="font-medium">{t('pageInstalledTitle')}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {[onSite.reversed > 0 && t.n('pageInstalledReversed', onSite.reversed), onSite.suspended > 0 && t.n('pageInstalledSuspended', onSite.suspended)].filter(Boolean).join(' ')}
+                      </span>
+                    </li>
+                  )}
                   {louverArea > 0 && <li className="rounded-lg border bg-card px-3 py-2 font-medium">{t('pageLouvers', { area: f.area(louverArea) })}</li>}
                 </ul>
                 {details.note.trim() && <p className="text-sm leading-relaxed whitespace-pre-line">{details.note.trim()}</p>}
@@ -444,7 +543,12 @@ export default function ShareViewer({ token }: { token: string }) {
                         <TableCell className={cn('text-right font-semibold tabular-nums', o.ach !== null && (o.meetsDesign ? 'text-success' : 'text-warning'))}>{f.num(o.ach, 1)}</TableCell>
                         <TableCell className="text-right tabular-nums">{f.temp(o.indoorTempC)}</TableCell>
                         <TableCell className={cn('text-right tabular-nums', !snapshot.pricesIncluded && 'pr-4')}>{f.temp(o.roofSurfaceTempC, 0)}</TableCell>
-                        {snapshot.pricesIncluded && <TableCell className="pr-4 text-right tabular-nums">{money(o.cost)}</TableCell>}
+                        {snapshot.pricesIncluded && (
+                          <TableCell className="pr-4 text-right tabular-nums">
+                            {money(o.cost)}
+                            {o.includesLabor && <span className="block text-xs text-muted-foreground">{t('pageCostLabor')}</span>}
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>
@@ -453,54 +557,7 @@ export default function ShareViewer({ token }: { token: string }) {
             </Section>
           )}
 
-          {snapshot.pricesIncluded && details && (
-            <Section title={t('pageQuoteTitle')} hint={t('pageQuoteHint')} testId="share-quote">
-              <div className="overflow-x-auto rounded-xl border bg-card">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="pl-4">{t('pageColItem')}</TableHead>
-                      <TableHead className="text-right">{t('pageColQuantity')}</TableHead>
-                      <TableHead className="text-right">{t('pageColUnit')}</TableHead>
-                      <TableHead className="pr-4 text-right">{t('pageColSubtotal')}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {details.groups
-                      .filter((g) => g.quantity > 0)
-                      .flatMap((g, i) => {
-                        const rows: [string, number | null][] = [[g.name ?? g.modelId, g.price]]
-                        if (g.base) rows.push([g.base.name, g.base.price])
-                        return rows.map(([name, price], j) => (
-                          <TableRow key={`${i}-${j}`}>
-                            <TableCell className="pl-4 whitespace-normal">{name}</TableCell>
-                            <TableCell className="text-right tabular-nums">{f.num(g.quantity, 0)}</TableCell>
-                            <TableCell className="text-right tabular-nums">{money(price)}</TableCell>
-                            <TableCell className="pr-4 text-right tabular-nums">{money(price === null ? null : price * g.quantity)}</TableCell>
-                          </TableRow>
-                        ))
-                      })}
-                    {details.coating && (
-                      <TableRow>
-                        <TableCell className="pl-4 whitespace-normal">{t('pagePaintPerArea', { name: details.coating.name ?? details.coating.coatingId })}</TableCell>
-                        <TableCell className="text-right tabular-nums">{f.area(details.coating.areaM2, 0)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{money(details.coating.pricePerM2)}</TableCell>
-                        <TableCell className="pr-4 text-right tabular-nums">{money(details.coating.pricePerM2 === null ? null : details.coating.pricePerM2 * details.coating.areaM2)}</TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                  <TableFooter>
-                    <TableRow>
-                      <TableCell className="pl-4" colSpan={3}>
-                        {t('pageTotal', { currency: snapshot.currency })}
-                      </TableCell>
-                      <TableCell className="pr-4 text-right tabular-nums">{money(details.cost)}</TableCell>
-                    </TableRow>
-                  </TableFooter>
-                </Table>
-              </div>
-            </Section>
-          )}
+          {snapshot.pricesIncluded && details && <Quote details={details} currency={snapshot.currency} money={money} />}
 
           {snapshot.files.includes(SHARE_FILES.report) && (
             <a

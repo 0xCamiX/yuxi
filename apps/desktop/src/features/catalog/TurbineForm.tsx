@@ -10,6 +10,7 @@ import { useUnits } from '@yuxi/ui/lib/units'
 import { Separator } from '@/components/ui/separator'
 import { CurveChart } from './CurveChart'
 import { CurveEditor } from './CurveEditor'
+import { LaborFields } from './pricing'
 import { FACTOR_RANGE, THROAT_CD_RANGE, baseFits, flexNum, hasDuplicateWind, sortCurve } from './model'
 
 export interface TabProps {
@@ -49,6 +50,13 @@ export function DatasheetTab({ draft, set, canEdit, isAdmin, currency, nameMissi
             <NumberField value={draft.price} min={0} decimals={2} optional unit={currency} placeholder={tc('toBeDefined')} disabled={!isAdmin} onChange={(price) => set({ price })} />
           </Field>
         </FieldGrid>
+        <LaborFields
+          included={draft.includesLabor}
+          price={draft.laborPrice}
+          currency={currency}
+          disabled={!isAdmin}
+          onChange={(labor) => set({ includesLabor: labor.includesLabor ?? draft.includesLabor, laborPrice: labor.price === undefined ? draft.laborPrice : labor.price })}
+        />
         <SwitchField checked={draft.active} onChange={(active) => set({ active })} label={t('activeLabel')} description={t('activeHint')} disabled={!isAdmin} />
         {!isAdmin && <p className="text-xs leading-snug text-muted-foreground">{t('adminOnlySales')}</p>}
       </div>

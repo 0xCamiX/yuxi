@@ -16,12 +16,14 @@ import { DEFAULT_SUPPLY_FAN, fanOf, maxFanHeight } from './proposal-utils'
 const CUSTOM = '__custom'
 const PLACEMENTS: FanPlacement[] = ['spread', 'windward']
 
-export function SupplyFansEditor({ fans, model, catalog, targetAch, currency, onChange, onAdd, onCompensate }: {
+export function SupplyFansEditor({ fans, model, catalog, targetAch, currency, withLabor, onChange, onAdd, onCompensate }: {
   fans: SupplyFan[]
   model: BuildingModel
   catalog: Catalog | null
   targetAch: number
   currency: string
+  /** The proposal is quoted with labour: a fan typed by hand asks for its own. */
+  withLabor: boolean
   onChange: (mutate: (fans: SupplyFan[]) => void) => void
   onAdd: () => void
   /** Sizes the fans of `fan` for the target and puts them in the proposal; undefined when it failed. */
@@ -39,6 +41,7 @@ export function SupplyFansEditor({ fans, model, catalog, targetAch, currency, on
     flowM3h: like?.flowM3h ?? DEFAULT_SUPPLY_FAN.flowM3h,
     heightM: like?.heightM ?? DEFAULT_SUPPLY_FAN.heightM,
     price: like?.price ?? null,
+    laborPrice: like?.laborPrice ?? null,
     // A catalog fan by default: its curve is what makes the flow honest.
     modelId: like ? like.modelId : (offered[0]?.id ?? null),
     placement: 'spread',
@@ -103,6 +106,11 @@ export function SupplyFansEditor({ fans, model, catalog, targetAch, currency, on
               <NumberField value={spec.price ?? null} min={0} decimals={2} optional unit={currency} placeholder={tc('toBeDefined')} onChange={(price) => setSpec({ ...spec, price })} />
             </Field>
           )}
+          {withLabor && !specModel && (
+            <Field label={t('laborFan')}>
+              <NumberField value={spec.laborPrice ?? null} min={0} decimals={2} optional unit={currency} placeholder={tc('toBeDefined')} onChange={(laborPrice) => setSpec({ ...spec, laborPrice })} />
+            </Field>
+          )}
           <Field label={t('supplyPlacement')} hint={t('supplyPlacementHint')} span={2}>
             <SelectField value={spec.placement ?? 'spread'} options={PLACEMENTS.map((p) => ({ value: p, label: t.dyn(`placement.${p}`) }))} onChange={(placement) => setSpec({ ...spec, placement })} data-testid="supply-placement" />
           </Field>
@@ -164,6 +172,7 @@ export function SupplyFansEditor({ fans, model, catalog, targetAch, currency, on
                       x.diameterCm = picked.diameterCm
                       x.flowM3h = picked.curve[0]?.flowM3h ?? x.flowM3h
                       x.price = null
+                      x.laborPrice = null
                     }
                   })
                 }
@@ -183,8 +192,13 @@ export function SupplyFansEditor({ fans, model, catalog, targetAch, currency, on
                 <QuantityField quantity="length" value={fan.heightM} min={0.2} max={maxFanHeight(model, fan.diameterCm)} decimals={2} onChange={(v) => v !== null && edit(fan.id, (x) => (x.heightM = v))} />
               </Field>
               {!fan.modelId && (
-                <Field label={t('supplyPrice')} span={2}>
+                <Field label={t('supplyPrice')} span={withLabor ? 1 : 2}>
                   <NumberField value={fan.price} min={0} decimals={2} optional unit={currency} placeholder={tc('toBeDefined')} onChange={(price) => edit(fan.id, (x) => (x.price = price))} />
+                </Field>
+              )}
+              {withLabor && !fan.modelId && (
+                <Field label={t('laborFan')}>
+                  <NumberField value={fan.laborPrice} min={0} decimals={2} optional unit={currency} placeholder={tc('toBeDefined')} onChange={(laborPrice) => edit(fan.id, (x) => (x.laborPrice = laborPrice))} />
                 </Field>
               )}
             </FieldGrid>

@@ -7,6 +7,7 @@
 // receives, which may differ from the language of the UI.
 
 import { formatDate } from '@yuxi/ui/lib/format'
+import { installedFanUnits } from '@yuxi/ui/lib/installed-fans'
 import type { ReportData } from '@yuxi/ui/lib/types'
 import { airSection, footprintSection } from './pdf-air'
 import { CONTENT_WIDTH, fitImage, GOOD, INK, MARGIN, MUTED, PAGE_WIDTH, PAPER, RULE, Sheet, SHORT, type ReportText, type Rgb } from './pdf-kit'
@@ -118,6 +119,9 @@ function summary(ctx: ReportContext, images: ReportImages) {
     const fans = d.proposal.supplyFans
     if (fans.length > 0) parts.push(t('pdfSupplyItem', { count: fans.length, flow: f.flow(fans.reduce((sum, fan) => sum + fan.flowM3h, 0)) }))
     if (coating) parts.push(t('pdfCoatingItem', { name: coating.name ?? coating.coatingId, area: f.area(coating.areaM2, 0) }))
+    const onSite = installedFanUnits(d.model, d.proposal.installedFans)
+    if (onSite.reversed > 0) parts.push(t('pdfInstalledReversedItem', { count: onSite.reversed }))
+    if (onSite.suspended > 0) parts.push(t('pdfInstalledSuspendedItem', { count: onSite.suspended }))
     const list = parts.join(' + ')
     const louvers = d.proposal.inletLouvers.reduce((sum, louver) => sum + louver.widthM * louver.heightM, 0)
     const title = d.proposal.title.trim()

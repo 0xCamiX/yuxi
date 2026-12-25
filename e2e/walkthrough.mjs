@@ -510,8 +510,12 @@ try {
   check(await id('catalog-fan-fan-24').getByText('Provisional curve').isVisible(), 'the catalog lists the wall fans with their curve')
   await id('catalog-fan-fan-24').getByRole('button').click()
   await id('fan-dialog').waitFor()
+  await id('fan-dialog').getByTestId('catalog-labor').getByRole('checkbox').click()
+  await id('fan-dialog').getByTestId('catalog-labor').getByRole('textbox').fill('70000')
   await shot('catalog-fan')
-  await page.keyboard.press('Escape')
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await id('fan-dialog').waitFor({ state: 'hidden' })
+  check(/70,000 labor/.test(await id('catalog-fan-fan-24').innerText()), 'the catalog keeps the labor of a product and lists it under its price')
   await openPage('/calibration.html')
   await shot('calibration', 900)
   await openPage('/usage.html')
@@ -571,6 +575,83 @@ try {
   await id('share-dialog').getByRole('button', { name: 'Close' }).first().click()
   await id('share-dialog').waitFor({ state: 'hidden' })
 
+  console.log('10c. A proposal quoted with labor')
+  const { catalog: listed } = (await api('catalog_get')).data
+  for (const turbine of listed.turbines) await api('turbine_save', { turbine: { ...turbine, price: 900000, includesLabor: true, laborPrice: 150000 } })
+  for (const base of listed.bases) await api('base_save', { base: { ...base, price: 100000 } })
+  for (const coating of listed.coatings) await api('coating_save', { coating: { ...coating, pricePerM2: 18000, includesLabor: true, laborPricePerM2: 6500 } })
+  for (const fan of listed.fans) await api('fan_save', { fan: { ...fan, price: 2500000 } })
+  const quoted = async () => (await api('proposals_compare', { projectId })).data.proposals.find((p) => p.id === 'P1').cost
+  const plain = await quoted()
+  await openPage(`/project.html?id=${projectId}&step=proposal`)
+  await id('proposal-labor').getByRole('checkbox').click()
+  await id('proposal-cost').getByText('Labor:').first().waitFor()
+  await saved()
+  await shot('proposal-labor')
+  const withLabor = await quoted()
+  console.log('      quote:', plain, '->', withLabor)
+  check(plain > 0 && withLabor > plain && (await id('proposal-cost').locator('tfoot tr').count()) === 3, 'ticking the labor in the proposal adds it to the total')
+  // The report shows it only when it is made with prices.
+  await openPage(`/project.html?id=${projectId}&step=report`)
+  const reportText = async (prices) => {
+    const before = (await api('project_get', { id: projectId })).data.reports.length
+    const toggle = id('report-step').getByRole('switch').first()
+    if ((await toggle.getAttribute('aria-checked')) !== String(prices)) await toggle.click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="report-generate"]')?.hasAttribute('disabled') === false, null, { timeout: 30000 })
+    await id('report-generate').click()
+    let reports = []
+    for (let i = 0; i < 150 && (reports = (await api('project_get', { id: projectId })).data.reports).length <= before; i++) await page.waitForTimeout(200)
+    return readFileSync((await api('report_path', { projectId, file: reports[0].file })).data.path, 'latin1')
+  }
+  const withoutPrices = await reportText(false)
+  check(!/labor/i.test(withoutPrices), 'the PDF without prices says nothing about labor')
+  const withPrices = await reportText(true)
+  check(['Equipment subtotal', 'Labor subtotal', 'Total with labor'].every((text) => withPrices.includes(text)), 'the PDF with prices shows the labor and the total with it')
+
+  console.log('10d. More air taken out than the openings let in')
+  const building = (await api('project_get', { id: projectId })).data.model.model
+  const powerful = { id: 'X9', kind: 'exhaust_fan', quantity: 2, description: '', throatCm: null, areaM2: null, flowM3h: 90000, wall: 'D', spots: [], diameterCm: null, onRoof: false, roofSpots: [], confidence: 1, photos: [], origin: 'advisor' }
+  const pulled = await api('model_save', { projectId, model: { ...building, existingVentilation: [...building.existingVentilation, powerful] } })
+  if (!pulled.ok) console.log('      model_save:', JSON.stringify(pulled.error).slice(0, 300))
+  const design = (await api('project_get', { id: projectId })).data.project.scenarios.find((s) => s.isDesign).id
+  const { field: drawn, result: worked } = (await api('flow_field', { projectId, scenarioId: design, variant: 'proposed' })).data
+  const through = drawn.sources.filter((s) => s.roof === 'turbine')
+  check(worked.reversedM3h > 1000 && Math.abs(through.reduce((sum, s) => sum + s.flowM3s, 0) * 3600 - worked.reversedM3h) < 1, 'the air that comes in through the turbines is in the animation, turbine by turbine')
+  await openPage(`/project.html?id=${projectId}&step=simulation`)
+  await id('simulation-reversed').waitFor({ timeout: 30000 })
+  check(Number(await id('simulation-reversed').getAttribute('data-inwards')) === through.length, 'the simulation says how much air comes in through how many turbines')
+  await shot('simulation-reversed', 2500)
+
+  console.log('10e. The fans already on site: turned around, stopped or left as they are')
+  const onSite = async () => (await api('project_get', { id: projectId })).data.project.proposals.find((p) => p.id === 'P1').installedFans ?? []
+  const airNow = async () => (await api('flow_field', { projectId, scenarioId: design, variant: 'proposed' })).data.result
+  await openPage(`/project.html?id=${projectId}&step=proposal`)
+  await id('air-installed').waitFor({ timeout: 30000 })
+  await shot('installed-fans-advice', 1500)
+  await id('air-reverse-installed').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="installed-fan-X9"]')?.getAttribute('data-use') === 'blows_in')
+  await saved()
+  const turned = await airNow()
+  check(JSON.stringify(await onSite()) === '[{"id":"X9","useAs":"blows_in"}]' && turned.reversedM3h === 0 && turned.ach > worked.ach, 'the advice turns the exhaust fans on site around, and no air comes in through the turbines')
+  await id('proposal-view-facade').click()
+  await id('facade-wall-D').click()
+  check((await page.getByLabel(/Installed exhaust fan X9.* turned around to blow in/).count()) > 0, 'the facade shows which fans are turned around')
+  await shot('installed-fans-facade')
+  await openPage(`/project.html?id=${projectId}&step=report`)
+  const turnedReport = await reportText(false)
+  check(['Fans already on site', 'Takes air out', 'Blows air in'].every((text) => turnedReport.includes(text)) && !turnedReport.includes('not included in the quote'), 'the PDF says what each fan on site does today and will do')
+  await openPage(`/project.html?id=${projectId}&step=proposal`)
+  await id('installed-suspend-X9').click()
+  await saved()
+  const stopped = await airNow()
+  check((await onSite())[0]?.useAs === 'suspended' && stopped.reversedM3h === 0 && stopped.ach < turned.ach, 'they can be stopped instead')
+  await id('installed-keep-X9').click()
+  await saved()
+  check((await onSite()).length === 0 && Math.abs((await airNow()).ach - worked.ach) < 0.01, 'and left as they are again')
+  await api('model_save', { projectId, model: building })
+  await openPage(`/project.html?id=${projectId}&step=report`)
+  await id('report-generate').waitFor({ timeout: 30000 })
+
   console.log('11. Preferences: Spanish, imperial units, dark theme')
   await command('Language: Español')
   await page.waitForFunction(() => document.documentElement.lang === 'es')
@@ -578,6 +659,8 @@ try {
   await page.getByText('ft · CFM · °F · mph').waitFor()
   await command('Tema: Oscuro')
   await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
+  // The palette takes the keys until it is gone.
+  await page.locator('[cmdk-input]').waitFor({ state: 'hidden' })
   await page.keyboard.press('g')
   await page.keyboard.press('p')
   await id('project-row').first().waitFor()
