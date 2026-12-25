@@ -9,7 +9,7 @@
 import type {
   AirBalance, AppInfo, BuildingModel, Catalog, CatalogChange, Estimate, FanModel, FanSpec, Finding, FlowField, JobState, LayoutStrategy, Lists, Measurement, NamedPoint,
   ModelCalibration, ModelVersion, PhaseFocus, Photo, Preferences, Project, ProjectBundle, ProjectSummary, Proposal, ProposalsComparison, Recommendation, ReportData,
-  RoofCoating, Settings, ShareLink, ShareOptions, SimResult, Simulation, SupplySizing, ThermalPoint, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode,
+  RoofCoating, Settings, ShareLink, ShareOptions, SimResult, Simulation, SupplySizing, ThermalPoint, TurbineBase, TurbineModel, UsageSummary, UseType, User, Client, Location, AppErrorJson, Locale, AiMode, VideoFormat, VideoRecord,
 } from './types'
 
 export interface Commands {
@@ -136,6 +136,13 @@ export interface Commands {
   report_data: { args: { projectId: string }; result: ReportData }
   report_save: { args: { projectId: string; pdfBase64: string; /** False: the PDF shows no prices, and its file name says so. */ prices?: boolean }; result: { path: string; file: string } }
   report_path: { args: { projectId: string; file: string }; result: { path: string } }
+  /** Keeps a video of the proposal, made by the UI, in the project's folder. */
+  video_save: { args: { projectId: string; format: VideoFormat; mp4Base64: string }; result: VideoRecord }
+  /** Newest first. */
+  videos_list: { args: { projectId: string }; result: VideoRecord[] }
+  video_path: { args: { projectId: string; file: string }; result: { path: string } }
+  /** Leaves a copy of a video where the user chose. */
+  video_copy: { args: { projectId: string; file: string; path: string }; result: { path: string } }
 
   // --- Shared links ---------------------------------------------------------
   /** Whether links can be published: the service has an address (settings) and a key (keychain). */

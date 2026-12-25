@@ -15,6 +15,7 @@ pub mod session;
 pub mod share;
 pub mod simulation;
 pub mod usage;
+pub mod video;
 
 use super::registry::Registry;
 use serde::Deserialize;
@@ -31,6 +32,7 @@ pub fn register_all(r: &mut Registry) {
     catalog::register(r);
     usage::register(r);
     report::register(r);
+    video::register(r);
     share::register(r);
 }
 

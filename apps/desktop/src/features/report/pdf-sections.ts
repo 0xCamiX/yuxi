@@ -5,7 +5,8 @@
 import { compassPoint, formatDate, wallAzimuth } from '@yuxi/ui/lib/format'
 import { WALLS } from '@yuxi/ui/lib/geometry'
 import type { ReportData, Scenario, SimResult } from '@yuxi/ui/lib/types'
-import { CONTENT_WIDTH, fitImage, INK, MARGIN, MUTED, PAPER, RULE, SHORT, type ReportKey, type ReportText, type Sheet } from './pdf-kit'
+import { INK } from './accent'
+import { CONTENT_WIDTH, fitImage, MARGIN, MUTED, PAPER, RULE, SHORT, type ReportKey, type ReportText, type Sheet } from './pdf-kit'
 
 /** What every section needs: the data, the sheet being written and the report's language. */
 export interface ReportContext {

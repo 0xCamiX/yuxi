@@ -3,7 +3,7 @@
 // language and keeps the history of generated reports.
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { FileDownIcon } from 'lucide-react'
+import { ClapperboardIcon, FileDownIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Field, LoadingState, Notice, Section, SelectField, Spinner, SwitchField, Tip } from '@yuxi/ui/components/fields'
 import { Viewer3D, type Viewer3DHandle } from '@yuxi/ui/features/viewer3d/Viewer3D'
@@ -23,6 +23,8 @@ import { useBundle, useProject } from '@/stores/project'
 import { reportText } from './report-text'
 import { ReportContents, ReportHistory, ReportSummary } from './ReportSidebar'
 import { thermalImages } from './thermal-images'
+import { VideoDialog } from './VideoDialog'
+import type { FilmInput } from './video/film'
 
 /** Changes when anything the report prints changes; not when the core only bumps the status or the date. */
 function reportSignature(bundle: ProjectBundle): string {
@@ -141,6 +143,17 @@ export default function ReportStep() {
 
   const live = useRef(generate)
   live.current = generate
+
+  // The video tells the change the proposal makes: without one there is nothing to tell.
+  const [filming, setFilming] = useState(false)
+  const filmed = shown?.proposal ? activeProposal(shown.project) : null
+  const noVideo = unavailable ?? (filmed && shown?.simulation.proposed ? null : t('videoNeedsProposal'))
+  const film = useMemo<FilmInput | null>(
+    () => (shown && filmed && catalog && fields.before && fields.after ? { data: shown, proposal: filmed, catalog, fields, text: reportText(reportLocale, units) } : null),
+    [shown, filmed, catalog, fields, reportLocale, units],
+  )
+  const openVideo = useRef(() => {})
+  openVideo.current = () => (noVideo ? void notify.info(noVideo) : setFilming(true))
   const ts = useT('share')
   const sharing = useShareDialog((s) => s.open)
   const setSharing = useShareDialog((s) => s.setOpen)
@@ -156,6 +169,7 @@ export default function ReportStep() {
   useShortcuts(
     [
       { id: 'report-generate', keys: 'mod+enter', group: 'project', label: t('generate'), run: () => void live.current() },
+      { id: 'report-video', keys: '', group: 'project', label: t('videoButton'), run: () => openVideo.current() },
       { id: 'report-share', keys: '', group: 'project', label: ts('shareButton'), run: () => setSharing(true) },
     ],
     [t, ts, setSharing],
@@ -179,6 +193,14 @@ export default function ReportStep() {
             <Field label={t('language')} className="w-36">
               <SelectField value={reportLocale} options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l] }))} onChange={setReportLocale} aria-label={t('languageHint')} />
             </Field>
+            <Tip label={noVideo ?? t('videoHint')}>
+              <span className="inline-flex">
+                <Button variant="outline" data-testid="report-video" disabled={!!noVideo} onClick={() => setFilming(true)}>
+                  <ClapperboardIcon />
+                  {t('videoButton')}
+                </Button>
+              </span>
+            </Tip>
             <Tip label={unavailable ?? t('generateHint')} keys={unavailable ? undefined : 'mod+enter'}>
               <span className="inline-flex">
                 <Button data-testid="report-generate" disabled={!shown || generating} onClick={generate}>
@@ -249,6 +271,7 @@ export default function ReportStep() {
           </div>
         </div>
       </StepScroll>
+      <VideoDialog open={filming} onOpenChange={setFilming} project={bundle.project} input={film} />
       <ShareDialog
         open={sharing && !!shown}
         onOpenChange={setSharing}

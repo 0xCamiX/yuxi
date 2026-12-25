@@ -1,6 +1,6 @@
 # Yuxi · Ventilation simulator for wind turbine ventilators
 
-Desktop app (Windows and macOS) for ventilation advisors: from the photos and measurements of a site visit it builds a 3D model of the building, simulates its natural ventilation with and without wind turbine ventilators, recommends quantity, model and layout, and produces a branded PDF report with the air to renew and the carbon footprint of the ventilation. The UI ships in English and Spanish.
+Desktop app (Windows and macOS) for ventilation advisors: from the photos and measurements of a site visit it builds a 3D model of the building, simulates its natural ventilation with and without wind turbine ventilators, recommends quantity, model and layout, and produces a branded PDF report with the air to renew and the carbon footprint of the ventilation, and a video of the proposal to send to the client. The UI ships in English and Spanish.
 
 - Architecture, patterns and glossary: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - Original design (Spanish): [`Simulador de ventilación con extractores eólicos.md`](<Simulador de ventilación con extractores eólicos.md>)
@@ -37,6 +37,7 @@ npm install
 | Build the desktop UI and the share service | `npm run build` (Turborepo; `apps/desktop/dist` and `apps/share/.vercel/output`) |
 | Share service: tests, and its end-to-end run | `npm run share:test`, `cargo build -p yuxi-dev && npm run e2e:share` |
 | End-to-end test | `npm run build && cargo build -p yuxi-dev && npm run e2e` |
+| Video of a proposal, recorded and checked end to end | `npm run build && cargo build -p yuxi-dev && npm run e2e:video` |
 
 The end-to-end test opens the built UI in an automated browser against the real core with the simulated AI (it spends no credits). It leaves screenshots in `e2e/output/`. The first run needs `npx playwright install chromium`.
 
@@ -76,7 +77,7 @@ Everything stays on the user's computer; only photos leave it, to the Claude API
 | macOS | `~/Library/Application Support/co.yuxi.simulador/` |
 | Windows | `%APPDATA%\co.yuxi.simulador\` |
 
-Inside: `yuxi-v2.db` (SQLite) and `projects/<id>/` with photos and reports. A project moves to another computer with Export and Import (`.yuxi` file). Data from the first prototype (`yuxi.db`, `proyectos/`) is left untouched and is not migrated.
+Inside: `yuxi-v2.db` (SQLite) and `projects/<id>/` with photos, reports and videos. A project moves to another computer with Export and Import (`.yuxi` file). Data from the first prototype (`yuxi.db`, `proyectos/`) is left untouched and is not migrated.
 
 ## Layout
 

@@ -24,7 +24,8 @@
     "share:build": "turbo run build --filter=@yuxi/share",
     "share:test": "npm run test -w @yuxi/share",
     "e2e:share": "node e2e/share-link.mjs",
-    "e2e:visit": "node e2e/site-visit.mjs"
+    "e2e:visit": "node e2e/site-visit.mjs",
+    "e2e:video": "node e2e/video.mjs"
   },
   "devDependencies": {
     "playwright": "^1.65.0",

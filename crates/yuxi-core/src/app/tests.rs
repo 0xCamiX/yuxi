@@ -482,6 +482,38 @@ fn full_walkthrough_of_the_sample() {
 }
 
 #[test]
+fn a_video_is_kept_with_its_project_and_copied_where_asked() {
+    let f = signed_in();
+    let bundle = f.core.dispatch("project_create_sample", json!({})).unwrap();
+    let id = bundle["project"]["id"].as_str().unwrap().to_string();
+    let base64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let list = || f.core.dispatch("videos_list", json!({"projectId": id})).unwrap();
+    assert_eq!(list(), json!([]));
+
+    let mp4 = b"\0\0\0\x10ftypisom\0\0\0\0";
+    let saved = f.core.dispatch("video_save", json!({"projectId": id, "format": "vertical", "mp4Base64": base64(mp4)})).unwrap();
+    let file = saved["file"].as_str().unwrap().to_string();
+    assert!(file.starts_with("video-") && file.ends_with("-vertical.mp4"), "{file}");
+    assert_eq!((saved["format"].as_str(), saved["sizeBytes"].as_u64()), (Some("vertical"), Some(mp4.len() as u64)));
+    assert_eq!(list(), json!([saved]));
+    let path = f.core.dispatch("video_path", json!({"projectId": id, "file": file})).unwrap()["path"].as_str().unwrap().to_string();
+    assert_eq!(std::fs::read(&path).unwrap(), mp4);
+
+    // Whatever else is in the folder is not a video, and no name leads out of it.
+    std::fs::write(Path::new(&path).with_file_name("notes.mp4"), b"x").unwrap();
+    assert_eq!(list().as_array().unwrap().len(), 1);
+    for other in ["notes.mp4", "../project.json", "video-20260101-000000-vertical.mp4", "video-../../../../x-vertical.mp4", "video-áááááááá-vertical.mp4"] {
+        assert_eq!(err(&f.core, "video_path", json!({"projectId": id, "file": other})).key(), keys::ERROR_NOT_FOUND_VIDEO, "{other}");
+    }
+    assert_eq!(err(&f.core, "video_save", json!({"projectId": id, "format": "vertical", "mp4Base64": base64(b"%PDF-1.4 test")})).key(), keys::ERROR_VIDEO_NOT_MP4);
+    assert_eq!(err(&f.core, "videos_list", json!({"projectId": "nope"})).key(), keys::ERROR_NOT_FOUND_PROJECT);
+
+    let copy = Path::new(&path).with_file_name("for the client.mp4");
+    f.core.dispatch("video_copy", json!({"projectId": id, "file": file, "path": copy})).unwrap();
+    assert_eq!(std::fs::read(copy).unwrap(), mp4);
+}
+
+#[test]
 fn several_proposals_with_thermal_paint_and_a_final_choice() {
     let f = signed_in();
     let bundle = f.core.dispatch("project_create_sample", json!({})).unwrap();

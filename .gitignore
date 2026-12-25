@@ -7,6 +7,7 @@ apps/desktop/src-tauri/gen/
 e2e/output/
 e2e/output-share/
 e2e/output-visit/
+e2e/output-video/
 .astro/
 .vercel/
 .turbo/
