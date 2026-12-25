@@ -108,6 +108,9 @@ const site: typeof en = {
   targetAch: "Renovaciones por hora objetivo",
   targetAchHint: "Recomendado para «{use}»: {min} a {max} (DIN 1946).",
   targetAchOutside: "El objetivo está fuera de ese rango.",
+  hoursPerDay: "Horas al día que funciona",
+  daysPerWeek: "Días a la semana",
+  operationHint: "Para el consumo eléctrico y la huella de carbono del informe.",
   maxIndoorTemp: "Temperatura interior máxima deseada",
   maxIndoorTempHint: "Opcional. Se compara con el resultado.",
 

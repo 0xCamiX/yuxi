@@ -10,13 +10,14 @@ import { Button } from '@yuxi/ui/components/ui/button'
 import { hasUnit, type PlanMove, type PlanUnit } from '@yuxi/ui/features/proposal/plan-selection'
 import { EmptyState, Notice, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
-import type { Alternative, FanSpec, LayoutStrategy, PhaseFocus, Proposal, ProposalsComparison, Recommendation, TurbineGroup, WallSpot } from '@yuxi/ui/lib/types'
+import type { Alternative, FanSpec, LayoutStrategy, Opening, PhaseFocus, Proposal, ProposalsComparison, Recommendation, SupplyFan, TurbineGroup, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { confirm } from '@/components/shell'
 import { BlockerNotice, useBlocker } from '@/features/simulation/blocker'
 import { useSimulation } from '@/features/simulation/useSimulation'
+import { useAirBalance } from '@/features/air/useAirBalance'
 import { InspectorBody, StepSplit } from '@/features/workspace/layout'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { call } from '@/lib/api'
@@ -42,6 +43,7 @@ const SAME_SPOT_M = 0.25
 
 export default function ProposalStep() {
   const t = useT('proposal')
+  const ta = useT('air')
   const f = useUnits()
   const bundle = useBundle()
   const project = bundle.project
@@ -440,6 +442,14 @@ export default function ProposalStep() {
       fan.positionM = spot.positionM
       fan.heightM = spot.heightM
     })
+  /** Louvers and fans the air balance asks for: added to what the proposal has, which stays where it is. */
+  const addForAir = ({ louvers = [], fans = [] }: { louvers?: Opening[]; fans?: SupplyFan[] }) => {
+    changeProposal((p) => {
+      p.inletLouvers.push(...structuredClone(louvers))
+      p.supplyFans.push(...structuredClone(fans))
+    })
+    notify.success(ta('added'))
+  }
   const addSupplyFan = () =>
     changeProposal((p) => {
       const fan = model && newSupplyFan(model, p)
@@ -479,6 +489,11 @@ export default function ProposalStep() {
     [t],
   )
 
+  // The air of the phase being edited; phase 2 counts phase 1 too, as it works with it in.
+  const design = draft.value.scenarios.find((s) => s.isDesign) ?? draft.value.scenarios[0] ?? null
+  const airRevision = useMemo(() => `${signature}|${JSON.stringify(catalog)}`, [signature, catalog])
+  const air = useAirBalance(projectId, { proposal: editingSecond && pair ? (phases?.options.find((o) => o.value === 'complete')?.proposal ?? null) : editing }, !blocked && !!editing, airRevision)
+
   const viewport = model ? (
     <ProposalViewport
       model={model}
@@ -496,8 +511,10 @@ export default function ProposalStep() {
       onStopPreview={() => setPreviewId(null)}
       phases={phases}
       projectId={projectId}
-      scenario={draft.value.scenarios.find((s) => s.isDesign) ?? draft.value.scenarios[0] ?? null}
+      scenario={design}
       canSimulate={!blocked}
+      targetAch={draft.value.parameters.targetAch}
+      revision={airRevision}
     />
   ) : (
     <div className="flex h-full items-center justify-center p-6">
@@ -533,6 +550,7 @@ export default function ProposalStep() {
             onAddLouver={addLouver}
             onAddSupplyFan={addSupplyFan}
             onCompensate={compensate}
+            air={blocked ? null : { ...air, scenario: design, bothPhases: editingSecond, onAddLouvers: (louvers) => addForAir({ louvers }), onAddFans: (fans) => addForAir({ fans }) }}
             onOpenPlan={() => setView('plan')}
             onOpenOptions={() => changeTab('options')}
           />

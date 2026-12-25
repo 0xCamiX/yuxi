@@ -53,6 +53,9 @@ src/
     roof.rs          The roof as a heat source: its two faces, coatings, calibration to a measured temperature
     flow_field.rs    Level 2 (simplified): potential flow + temperature transport on voxels
     recommend.rs     Quantity search, inlet check, louver placement
+    supply.rs        Supply fans: footprint on the wall, how many reach the target
+    air_balance.rs   Air to renew: what comes in, goes out and is missing; what to do first (open, then blow in)
+    carbon.rs        Electricity and carbon footprint of the powered fans in a year
     layout/          Strategy pattern: one LayoutStrategy impl per file (ridge, uniform, heat_sources, away_from_inlets)
     calibration.rs   Field measurements -> correction factor
   ports/           Traits the application needs from the outside world.
@@ -126,7 +129,7 @@ apps/desktop/src/    The desktop app's own source (`@/...`)
     ui/              shadcn/ui primitives only this app draws (dialog, sidebar, command, tabs, ...)
     shell/           AppShell, sidebar, command palette, shortcuts dialog, status bar, sign-in, first-launch language
   features/          One folder per feature: projects, workspace, site, photos, model-editor, climate,
-                     simulation, proposal, report, share, catalog, calibration, usage, settings
+                     simulation, proposal, air, report, share, catalog, calibration, usage, settings
   lib/
     api.ts           call<K>(command, args): Tauri IPC or dev bridge
     shortcuts.ts     Shortcut registry
@@ -211,6 +214,9 @@ An advisor can publish a read-only page of a project for the client. It needs a 
 | fibrocemento, zinc, termoacústica, barro, losa | fiber_cement, metal, insulated_panel, clay_tile, concrete_slab | |
 | pintura térmica | roof coating (thermal paint) | `RoofCoating` in the catalog, `Proposal.roof_coating` |
 | propuesta final, borrador | final proposal, draft | `ProposalStatus`; one final per project at most |
+| volumen a renovar, aire que falta | volume to renew, missing flow | `AirFlows` |
+| extractor que trabaja al revés | reversed air | `SimResult.reversed_m3h`: comes in through a turbine, does not count as renewed |
+| huella de carbono, huella evitada | carbon footprint, avoided footprint | `FanEnergy` |
 | fuente / sección de calor (cubo rojo) | heat source | a movable box with a power or a measured temperature |
 
 ## Core notes
@@ -228,6 +234,8 @@ Where the core ended up different from the layout above, and why:
 - **Several proposals.** `Project.proposals` holds every option; `active_proposal_id` names the one open in the editor, which is the one `simulate`, `flow_field` and `report_data` use. `Project::from_stored` reads the documents written when a project had a single `proposal`. `services::simulation::compare` simulates all of them side by side (`proposals_compare`).
 - **Heat from measurements.** A heat source without a power but with a measured surface temperature releases what `physics::surface_heat_w` gives for its box (convection plus radiation), found together with the indoor temperature. A temperature measured on top of the roof makes `engine::roof::calibrate` look for the solar absorptance that reproduces it in the design scenario; every run of the project then uses that absorptance instead of the one of the roof's tone.
 - **Thermal paint.** A `RoofCoating` is entered by the surface-temperature drop of its field test (roofing, tone and sun of the test). `engine::roof::coating_absorptance` turns that into the absorptance of the painted roof, so its effect on another roof follows that roof's own tone, sun and wind. Every `SimResult` reports the roof as a heat source (`roof`: outer face, inner face, heat sent down).
+- **Air to renew.** `air_balance` runs the design scenario and gives the volume, the flow the target needs, what comes in and goes out by kind of path and what is missing. Air that comes in through a turbine (`reversed_m3h`, when powered fans take out more than the openings let in) is not renewed air: it does not count in the air changes, and the balance is not good until it is gone. `engine::air_balance::advise` tries the openings fully open and then louvers on the free walls; only when that is not enough does it advise supply fans, and it always gives how many would do it. `supply_fans_size` uses the same criterion, so both agree.
+- **Carbon footprint.** `engine::carbon` counts only the electricity of the powered fans over the hours of `Parameters.operation`, at the emission factor of the Colombian grid (UPME, its resolution named in the file: update it each year). A fan without a data sheet is estimated from its flow. The air no powered fan moves is also given as the footprint fans would have for moving it.
 - **Ceiling grilles.** `Ceiling.grilles` lists the grilles drawn one by one (centre and size on the plan). `Ceiling::grille_area()` is their sum, or the total typed by hand while none is drawn; the network joins the room and the attic through that area, and the flow field takes the air out of the room at each grille in proportion to its size.
 - **Turbine spin and full screen (UI).** The 3D view turns each head at `spinRadPerS` (`features/viewer3d/spin.ts`): a tip-speed ratio times the wind at turbine height of the scenario, times the engine's `spin_fraction` (zero below the start-up wind). The stage eases between speeds, so changing scenario speeds the heads up or lets them coast down. `StepSplit` can expand its viewport over the whole window (`useViewportExpansion`, offered to the view through `components/viewport`) and asks the window for full screen (`lib/fullscreen.ts` in the desktop app; in the desktop app through the `core:window:allow-set-fullscreen` permission).
 - A stored simulation of another `ENGINE_VERSION` is not returned in the bundle: the UI simulates again.

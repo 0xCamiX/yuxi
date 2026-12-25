@@ -14,6 +14,8 @@ import { useT } from '@yuxi/ui/i18n'
 import { formatKeys, isMac } from '@yuxi/ui/lib/keys'
 import type { BuildingModel, OpeningKind, ProjectBundle } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
+import { AirCard } from '@/features/air/AirCard'
+import { useAirBalance } from '@/features/air/useAirBalance'
 import { StepSplit } from '@/features/workspace/layout'
 import { notify } from '@/lib/notify'
 import { useShortcuts, type Shortcut } from '@/lib/shortcuts'
@@ -51,6 +53,10 @@ export function ModelEditor({ bundle, saved }: { bundle: ProjectBundle; saved: N
   const roofReadings = measuredSurfaceTempC !== null || measuredUndersideTempC !== null ? { aboveC: measuredSurfaceTempC, belowC: measuredUndersideTempC, heatFluxWm2: null, outdoorC: null, measured: true } : null
   const errors = findings.filter((finding) => finding.severity === 'error').length
   const uncertain = model.openings.some((o) => isUncertain(o, threshold))
+  // The air of the building as it is being drawn, in the design scenario.
+  const { scenarios, parameters, location } = bundle.project
+  const design = scenarios.find((s) => s.isDesign) ?? scenarios[0] ?? null
+  const air = useAirBalance(projectId, { proposal: null, model }, design !== null && errors === 0, JSON.stringify([scenarios, parameters, location]))
 
   // An undo or a removal can take the selected element away.
   useEffect(() => {
@@ -227,6 +233,7 @@ export function ModelEditor({ bundle, saved }: { bundle: ProjectBundle; saved: N
               onSelect={assistant ? undefined : selectInView}
               onMoveElement={assistant ? undefined : (id, x, y) => moveElement(id, () => [x, y])}
             />
+            <AirCard balance={air.balance} stale={air.stale} volumeM3={draft.geometry?.volumeM3 ?? null} targetAch={parameters.targetAch} scenario={design} />
             {uncertain && (
               <ViewportOverlay corner="bottom-left">
                 <Glass className="gap-2 px-2.5 py-1.5">

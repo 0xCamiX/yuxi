@@ -8,6 +8,7 @@
 
 import { formatDate } from '@yuxi/ui/lib/format'
 import type { ReportData } from '@yuxi/ui/lib/types'
+import { airSection, footprintSection } from './pdf-air'
 import { CONTENT_WIDTH, fitImage, GOOD, INK, MARGIN, MUTED, PAGE_WIDTH, PAPER, RULE, Sheet, SHORT, type ReportText, type Rgb } from './pdf-kit'
 import { phasesSection, proposalHasMeasures, proposalSection, quoteSection } from './pdf-proposal'
 import { basisSection, buildingSection, climateSection, resultOf, resultsSection, thermalSection, versionsSection, warningsSection, wording, type ReportContext } from './pdf-sections'
@@ -165,7 +166,9 @@ export function generatePdf(d: ReportData, images: ReportImages, text: ReportTex
   buildingSection(ctx)
   thermalSection(ctx, images.thermal ?? {})
   climateSection(ctx)
+  airSection(ctx)
   resultsSection(ctx)
+  footprintSection(ctx)
   proposalSection(ctx)
   phasesSection(ctx)
   quoteSection(ctx)

@@ -1,17 +1,21 @@
 //! Use cases around the engine: run every scenario of a project, with and
 //! without the proposal, and gather everything the client report shows.
 
-use crate::domain::building::{BuildingModel, DataOrigin, Finding, ModelVersion, Opening, SupplyFan, CONFIDENCE_THRESHOLD};
+use crate::domain::building::{BuildingModel, DataOrigin, Finding, ModelVersion, Opening, SupplyFan, WallId, CONFIDENCE_THRESHOLD};
 use crate::domain::catalog::{absorptance, ach_range, AchRange, Catalog, FanModel};
 use crate::domain::climate::ClimateSource;
 use crate::domain::message::{keys, AppError, AppResult, Message};
 use crate::domain::photo::{PhotoRecord, SHOT_THERMAL};
-use crate::domain::project::{PhaseFocus, Project, Proposal, ProposalStatus, RoofCoatingUse};
+use crate::domain::project::{PhaseFocus, Project, Proposal, ProposalStatus, RoofCoatingUse, Scenario};
 use crate::domain::settings::Branding;
+use crate::engine::air_balance::{self, AdviceInput, AirAdvice, AirFlows};
+use crate::engine::carbon::{self, FanEnergy, GRID_KG_CO2E_PER_KWH, TYPICAL_FAN_W_PER_M3H};
 use crate::engine::network::{self, InstalledTurbine, SimInput, SimResult, Site, ENGINE_VERSION};
 use crate::engine::phases;
+use crate::engine::physics;
 use crate::engine::recommend::{self, InletCheck, ScenarioSummary};
 use crate::engine::roof::{self, RoofCalibration};
+use crate::engine::supply::{FanPlacement, FanSpec, DEFAULT_HEIGHT_M};
 use serde::{Deserialize, Serialize};
 
 /// Last simulation of a project: every scenario in the current state and,
@@ -197,6 +201,100 @@ pub fn run(project: &Project, model: &BuildingModel, model_version: i64, catalog
         roof_calibration,
         findings,
     })
+}
+
+/// Exterior walls from the one the wind of `scenario` blows on most to the most sheltered.
+pub fn wind_order(project: &Project, model: &BuildingModel, scenario: &Scenario) -> Vec<WallId> {
+    let pressure = |w: WallId| physics::wall_cp(physics::incidence_angle(scenario.wind_direction_deg, w.azimuth(model.envelope.wall_a_azimuth_deg)), project.location.shelter);
+    let mut walls: Vec<WallId> = WallId::ALL.into_iter().filter(|w| !model.walls.get(*w).party_wall).collect();
+    walls.sort_by(|a, b| pressure(*b).total_cmp(&pressure(*a)));
+    walls
+}
+
+/// The fan to add to a proposal: one more like its last, or the first the
+/// catalog offers, or the usual 24" wall fan.
+fn fan_unit(catalog: &Catalog, proposal: &Proposal) -> FanSpec {
+    if let Some(like) = proposal.supply_fans.last() {
+        let rated = like.model_id.as_ref().and_then(|id| catalog.fan(id)).map(|m| m.rated_flow());
+        return FanSpec { diameter_cm: like.diameter_cm, flow_m3h: rated.unwrap_or(like.flow_m3h), height_m: Some(like.height_m), price: like.price, model_id: like.model_id.clone(), placement: FanPlacement::Spread };
+    }
+    match catalog.fans.iter().find(|m| m.active && m.rated_flow() > 0.0) {
+        Some(m) => FanSpec { diameter_cm: m.diameter_cm, flow_m3h: m.rated_flow(), height_m: None, price: None, model_id: Some(m.id.clone()), placement: FanPlacement::Spread },
+        None => FanSpec { diameter_cm: 60.0, flow_m3h: 8000.0, height_m: Some(DEFAULT_HEIGHT_M), price: None, model_id: None, placement: FanPlacement::Spread },
+    }
+}
+
+/// The air of the building in the design scenario against what the target
+/// needs, and what to do about what is missing.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AirBalance {
+    #[serde(flatten)]
+    pub flows: AirFlows,
+    /// Electricity and footprint of a year of ventilation.
+    pub energy: FanEnergy,
+    /// Only for a proposal: the building as it is has nothing to change yet.
+    pub advice: Option<AirAdvice>,
+    /// What the fans of the advice would add to the footprint.
+    pub supply_co2e_kg_year: Option<f64>,
+}
+
+/// Air balance of the building as it is today, or with `proposal`, saved or not.
+pub fn air_balance(project: &Project, model: &BuildingModel, catalog: &Catalog, proposal: Option<&Proposal>) -> AppResult<AirBalance> {
+    require_valid(&model.validate(), keys::ERROR_SIMULATION_MODEL_HAS_ERRORS)?;
+    let scenario = recommend::design_scenario(&project.scenarios).ok_or_else(|| AppError::validation(keys::ERROR_SIMULATION_NO_SCENARIOS))?;
+    let base = roof_calibration(project, model).map(|c| c.absorptance);
+    let measures = match proposal {
+        Some(p) => measures(catalog, model, base, p)?,
+        None => Measures::none(base),
+    };
+    let target_ach = project.parameters.target_ach;
+    let (flows, energy) = balance_in(project, model, scenario, &measures);
+    let advice = proposal.map(|p| {
+        let unit = fan_unit(catalog, p);
+        let mut fan_models = measures.fan_models.clone();
+        if let Some(m) = unit.model_id.as_ref().filter(|id| !fan_models.iter().any(|m| &m.id == *id)).and_then(|id| catalog.fan(id)) {
+            fan_models.push(m.clone());
+        }
+        air_balance::advise(&AdviceInput {
+            model,
+            site: site_of(project),
+            scenario,
+            loads: &project.parameters.loads,
+            target_ach,
+            turbines: &measures.turbines,
+            louvers: measures.louvers,
+            supply_fans: measures.supply_fans,
+            fan_models: &fan_models,
+            roof_absorptance: measures.roof_absorptance,
+            unit: &unit,
+            wind_order: &wind_order(project, model, scenario),
+        })
+    });
+    let supply_co2e_kg_year = advice.as_ref().and_then(|a| a.supply.as_ref()).map(|plan| {
+        let unit = plan.fans.first().and_then(|f| f.model_id.as_ref()).and_then(|id| catalog.fan(id)).and_then(|m| m.power_w);
+        let power_w: f64 = plan.fans.iter().map(|f| unit.unwrap_or(f.flow_m3h * TYPICAL_FAN_W_PER_M3H)).sum();
+        power_w / 1000.0 * carbon::hours_per_year(&project.parameters.operation) * GRID_KG_CO2E_PER_KWH
+    });
+    Ok(AirBalance { flows, energy, advice, supply_co2e_kg_year })
+}
+
+/// Where the air goes in `scenario` with `measures` applied, and a year of its electricity.
+fn balance_in(project: &Project, model: &BuildingModel, scenario: &Scenario, measures: &Measures) -> (AirFlows, FanEnergy) {
+    let input = SimInput {
+        model,
+        site: site_of(project),
+        scenario,
+        loads: &project.parameters.loads,
+        turbines: &measures.turbines,
+        extra_louvers: measures.louvers,
+        supply_fans: measures.supply_fans,
+        fan_models: &measures.fan_models,
+        roof_absorptance: measures.roof_absorptance,
+    };
+    let flows = AirFlows::of(&network::simulate(&input), project.parameters.target_ach);
+    let energy = carbon::fan_energy(&input, flows.natural_flow_m3h(), &project.parameters.operation);
+    (flows, energy)
 }
 
 /// One proposal of the project next to the others.
@@ -489,6 +587,51 @@ pub struct ReportVersions {
     pub engine: String,
 }
 
+/// The air one stage of the project renews in the design scenario, and what it costs in electricity.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct StageAir {
+    #[serde(flatten)]
+    pub flows: AirFlows,
+    pub energy: FanEnergy,
+}
+
+/// The air to renew and the footprint of doing it: today, once phase 1 is in and with the proposal.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportAir {
+    pub current: StageAir,
+    /// Only for a proposal installed in two phases.
+    pub first: Option<StageAir>,
+    pub proposed: Option<StageAir>,
+    /// The building is too closed: the target is out of reach without the fans the proposal blows air in with.
+    pub fans_needed: bool,
+    pub hours_per_day: f64,
+    pub days_per_week: f64,
+    pub grid_kg_co2e_per_kwh: f64,
+}
+
+fn report_air(project: &Project, model: &BuildingModel, catalog: &Catalog) -> Option<ReportAir> {
+    let scenario = recommend::design_scenario(&project.scenarios)?;
+    let base = roof_calibration(project, model).map(|c| c.absorptance);
+    let stage = |measures: &Measures| {
+        let (flows, energy) = balance_in(project, model, scenario, measures);
+        StageAir { flows, energy }
+    };
+    let with = |p: &Proposal| measures(catalog, model, base, p).ok().map(|m| stage(&m));
+    let proposal = active_proposal(project);
+    let operation = &project.parameters.operation;
+    Some(ReportAir {
+        current: stage(&Measures::none(base)),
+        first: proposal.and_then(|p| phases::pair(project, p)).and_then(|(first, _)| with(first)),
+        proposed: proposal.and_then(with),
+        fans_needed: proposal.filter(|p| !p.supply_fans.is_empty()).and_then(|p| air_balance(project, model, catalog, Some(p)).ok()).and_then(|b| b.advice).is_some_and(|a| a.fans_needed),
+        hours_per_day: operation.hours_per_day,
+        days_per_week: operation.days_per_week,
+        grid_kg_co2e_per_kwh: GRID_KG_CO2E_PER_KWH,
+    })
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportData {
@@ -503,6 +646,8 @@ pub struct ReportData {
     pub thermal_photos: Vec<ReportThermalPhoto>,
     pub ach_range: AchRange,
     pub simulation: Simulation,
+    /// `None` without scenarios.
+    pub air: Option<ReportAir>,
     pub design_scenario_id: Option<String>,
     pub proposal: Option<ReportProposal>,
     /// Set when the proposal is installed in two phases.
@@ -703,6 +848,7 @@ pub fn build_report(input: ReportInput) -> ReportData {
             .collect(),
         ach_range: ach_range(project.use_type),
         warnings: warnings(&project, &model, catalog),
+        air: report_air(&project, &model, catalog),
         design_scenario_id: design.map(|s| s.id),
         phases: active_proposal(&project).and_then(|a| phases::pair(&project, a)).map(|(first, complete)| report_phases(&project, &model, catalog, first, complete)),
         proposal,
@@ -912,6 +1058,52 @@ mod tests {
     }
 
     #[test]
+    fn the_air_balance_comes_with_advice_and_the_footprint_of_its_fans() {
+        let mut catalog = Catalog::initial(Locale::En);
+        let mut model = sample_warehouse();
+        // A closed building: one opening, and walls that cannot take more.
+        model.openings.truncate(1);
+        for w in [WallId::A, WallId::B, WallId::C, WallId::D] {
+            model.walls.get_mut(w).party_wall = w != model.openings[0].wall;
+        }
+        let mut p = project_with_scenarios();
+        p.parameters.target_ach = 40.0;
+        let today = air_balance(&p, &model, &catalog, None).unwrap();
+        assert!(today.advice.is_none() && today.supply_co2e_kg_year.is_none());
+        assert_eq!((today.flows.volume_m3, today.flows.required_flow_m3h), (4200.0, 168_000.0));
+        // Nothing uses electricity yet.
+        assert_eq!((today.energy.power_w, today.energy.co2e_kg_year, today.energy.natural_flow_m3h, today.energy.estimated), (0.0, 0.0, today.flows.fresh_air_m3h, false));
+
+        let mut with_turbines = proposal(&model, 40);
+        let plan = air_balance(&p, &model, &catalog, Some(&with_turbines)).unwrap();
+        let advice = plan.advice.unwrap();
+        let supply = advice.supply.unwrap();
+        assert!(advice.action == air_balance::AirAction::Supply && advice.fans_needed && !supply.fans.is_empty(), "{:?}", advice.open);
+        // The first fan of the catalog is the unit, with its own power: 550 W, 10 h a day, 6 days a week.
+        assert_eq!((supply.fans[0].model_id.as_deref(), supply.unit_name.as_deref()), (Some("fan-24"), Some(catalog.fans[0].name.as_str())));
+        let per_fan = 0.55 * 10.0 * 6.0 * 52.0 * 0.22;
+        assert!((plan.supply_co2e_kg_year.unwrap() - per_fan * supply.fans.len() as f64).abs() < 1e-6);
+        // The turbines move their air for nothing: that is the footprint they avoid.
+        assert!(plan.energy.power_w == 0.0 && plan.energy.natural_flow_m3h > 1000.0 && plan.energy.avoided_co2e_kg_year > 0.0);
+
+        with_turbines.supply_fans = supply.fans[..2].to_vec();
+        let fed = air_balance(&p, &model, &catalog, Some(&with_turbines)).unwrap();
+        assert!((fed.energy.co2e_kg_year - 2.0 * per_fan).abs() < 1e-6 && !fed.energy.estimated);
+        // What the fans blow in is theirs, even though it leaves through the turbines.
+        assert!((fed.energy.natural_flow_m3h - (fed.flows.fresh_air_m3h - fed.flows.supply_in_m3h)).abs() < 1e-6 && fed.flows.extractors_out_m3h > fed.energy.natural_flow_m3h);
+        // Without its power on record it is worked out from the flow, and the balance says so.
+        catalog.fans[0].power_w = None;
+        let guessed = air_balance(&p, &model, &catalog, Some(&with_turbines)).unwrap().energy;
+        assert!(guessed.estimated && (guessed.power_w - 1100.0).abs() < 1e-6);
+        // Half the hours, half the footprint.
+        p.parameters.operation.hours_per_day = 5.0;
+        assert!((air_balance(&p, &model, &catalog, Some(&with_turbines)).unwrap().energy.co2e_kg_year - per_fan).abs() < 1e-6);
+        use_proposal(&mut p, with_turbines);
+        let air = report_air(&p, &model, &catalog).unwrap();
+        assert!(air.fans_needed && air.first.is_none() && air.proposed.is_some() && (air.hours_per_day, air.grid_kg_co2e_per_kwh) == (5.0, 0.22));
+    }
+
+    #[test]
     fn compares_every_proposal_of_the_project() {
         let mut catalog = Catalog::initial(Locale::En);
         let model = sample_warehouse();
@@ -981,6 +1173,10 @@ mod tests {
         assert_eq!(build_report(input(p.clone(), simulation.clone())).phases.map(|x| x.first.id), Some("P2".to_string()));
         // With phase 1 open, the report, the simulation and a shared link present the whole project.
         assert_eq!(active_proposal(&p).map(|x| x.id.as_str()), Some("P1"));
+        // So does the air balance: today, once phase 1 is in and complete.
+        let air = build_report(input(p.clone(), simulation.clone())).air.unwrap();
+        let (first, complete) = (air.first.unwrap(), air.proposed.unwrap());
+        assert!(air.current.flows.ach < first.flows.ach && first.flows.ach < complete.flows.ach);
         // A proposal that is not split has none.
         p.proposals.truncate(1);
         p.active_proposal_id = Some("P1".into());

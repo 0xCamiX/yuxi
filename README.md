@@ -1,6 +1,6 @@
 # Yuxi · Ventilation simulator for wind turbine ventilators
 
-Desktop app (Windows and macOS) for ventilation advisors: from the photos and measurements of a site visit it builds a 3D model of the building, simulates its natural ventilation with and without wind turbine ventilators, recommends quantity, model and layout, and produces a branded PDF report. The UI ships in English and Spanish.
+Desktop app (Windows and macOS) for ventilation advisors: from the photos and measurements of a site visit it builds a 3D model of the building, simulates its natural ventilation with and without wind turbine ventilators, recommends quantity, model and layout, and produces a branded PDF report with the air to renew and the carbon footprint of the ventilation. The UI ships in English and Spanish.
 
 - Architecture, patterns and glossary: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - Original design (Spanish): [`Simulador de ventilación con extractores eólicos.md`](<Simulador de ventilación con extractores eólicos.md>)

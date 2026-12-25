@@ -18,7 +18,8 @@ import usage from './usage'
 import settings from './settings'
 import share from './share'
 import visit from './visit'
+import air from './air'
 
-const en = { common, shell, enums, projects, workspace, site, photos, model, viewer, climate, simulation, proposal, report, catalog, calibration, usage, settings, share, visit }
+const en = { common, shell, enums, projects, workspace, site, photos, model, viewer, climate, simulation, proposal, report, catalog, calibration, usage, settings, share, visit, air }
 
 export default en

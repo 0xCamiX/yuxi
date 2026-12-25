@@ -13,7 +13,7 @@
   "engine.supply_fan_operating_point": "{name}: against {pressure:num0} Pa it delivers {flow:flow_m3h}, {share:pct} of its rated flow.",
   "engine.supply_fan_without_outlet": "The supply fans have nowhere to let the air out: no opening is open and there is no turbine. Their flow is taken as zero.",
   "engine.temperature_capped": "Without enough ventilation, the one-zone model gives an unrealistic temperature; the cap of {cap:temp_delta_c} above outdoors is shown.",
-  "engine.turbine_backflow": "Air enters through some turbine: the wind on the facades pressurizes the building less than the available suction.",
+  "engine.turbine_backflow": "Air enters through some turbine instead of leaving: the building needs more air than its openings and supply fans let in. Open more of the walls or add supply fans.",
   "engine.turbine_not_spinning": "{name}: at {wind:speed_ms} at turbine height it does not spin (it starts at about {startup:speed_ms}); it works by stack effect only.",
   "engine.wind_beyond_curve": "{name}: the wind exceeds the last point of the curve; the last measured flow is used.",
   "error.ai.billing": "The Claude API responded with an error: there is a billing problem with the Claude API account.",

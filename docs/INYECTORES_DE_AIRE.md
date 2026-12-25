@@ -75,7 +75,20 @@ Pedido (22 y 23 de diciembre de 2026): poder ubicar un extractor existente en la
 | Sin ubicar | Los modelos guardados antes dan los mismos resultados: el ventilador cuenta igual y los eólicos se toman en lo más alto. |
 | Vistas | El 3D los dibuja en su lugar (con ducto hacia afuera en el muro, con sombrero en la cubierta) y un clic los selecciona. La planta y las fachadas de Propuesta, el plano del informe y el de la página compartida muestran en gris los que ya existen. El aire animado sale por cada unidad. |
 
+## Quinta entrega: aire a renovar, qué hacer primero y huella de carbono
+
+Pedido (24 y 25 de diciembre de 2026): mostrar el volumen a renovar en las vistas 3D y en el informe, sugerir primero abrir y después inyectar, decir cuánto falta si la propuesta ya inyecta, no contar el aire que entra al revés por los extractores, y dar la huella de carbono.
+
+| Tema | Lo construido |
+| --- | --- |
+| Volumen a renovar | Un recuadro en Modelo 3D y en el 3D de Propuesta con el volumen, el aire que debe entrar, el que entra, el que sale y el que falta, en el escenario de diseño. Se puede plegar. En la fase 2 cuenta las dos fases. |
+| Extractores al revés | Si los ventiladores que sacan aire piden más del que dejan entrar las aberturas, el recinto queda en depresión y el aire entra por los extractores eólicos. Ese aire ya no cuenta como renovado, y se muestra aparte. En esos proyectos las renovaciones por hora bajan frente a versiones anteriores. |
+| Qué hacer primero | La sección «Aire a renovar» de Propuesta prueba primero abrir todo y agregar rejillas en los muros libres. Si con eso alcanza, lo pone primero y la inyección queda como segunda opción. Si no alcanza, dice que el recinto es muy cerrado y que hacen falta inyectores. Los botones agregan rejillas o inyectores sin mover lo que ya está. |
+| Cuánto falta inyectar | Cuenta los inyectores que la propuesta ya tiene. Suele ser más que el aire que falta: al inyectar entra menos por las aberturas, y los extractores que trabajaban al revés vuelven a sacar. |
+| Huella de carbono | En el informe: potencia, electricidad al año, kg de CO2e al año y huella evitada por el aire que se renueva sin electricidad; hoy, en la fase 1 y con la propuesta. Si los inyectores son indispensables, lo explica. Usa el factor de la red colombiana (Resolución UPME 085 de 2026) y las horas y días de uso de «Datos de la visita». |
+
 ## Fuera de alcance
 
 - Las curvas sembradas son típicas, no de un fabricante: hay que reemplazarlas por las de la ficha del equipo que se instala.
-- Consumo eléctrico de los inyectores en el reporte.
+- La potencia de los ventiladores ya instalados: no se pregunta, se estima por su caudal.
+- El aire a renovar y la huella en la página compartida.

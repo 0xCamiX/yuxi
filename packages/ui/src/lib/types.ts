@@ -295,7 +295,9 @@ export interface Proposal {
 export type PhaseFocus = 'heat_sources' | 'spread' | 'half'
 /** First phase of the complete proposal `of`: `share` (0 to 1) of its equipment, in the same places. */
 export interface ProposalPhase { of: string; share: number; focus: PhaseFocus }
-export interface Parameters { targetAch: number; maxIndoorTempC: number | null; loads: InternalLoads; designMonth: number | null }
+export interface Parameters { targetAch: number; maxIndoorTempC: number | null; loads: InternalLoads; designMonth: number | null; operation: Operation }
+/** How much of the year the ventilation works. */
+export interface Operation { hoursPerDay: number; daysPerWeek: number }
 
 export type WeatherProviderId = 'open_meteo' | 'nasa_power'
 export interface PeriodSummary {
@@ -498,8 +500,10 @@ export interface SimResult {
   outdoorTempC: number
   indoorTempC: number
   atticTempC: number | null
-  /** Outdoor air entering the occupied space. */
+  /** Outdoor air entering the occupied space, without what comes in backwards through the extractors. */
   freshAirM3h: number
+  /** Air that comes in through wind turbines working backwards. */
+  reversedM3h?: number
   ach: number
   minutesPerAirChange: number | null
   turbineFlowM3h: number
@@ -653,6 +657,82 @@ export interface SupplySizing {
   meets: boolean
   fans: SupplyFan[]
 }
+/** Where the air goes in one scenario, against what the target needs. */
+export interface AirFlows {
+  scenarioId: string
+  /** Air of the occupied space: what one air change renews. */
+  volumeM3: number
+  targetAch: number
+  /** Volume times target. */
+  requiredFlowM3h: number
+  freshAirM3h: number
+  ach: number
+  /** 0 when the target is met. */
+  missingFlowM3h: number
+  openingsInM3h: number
+  openingsOutM3h: number
+  /** Blown in by fans, installed or proposed. */
+  supplyInM3h: number
+  exhaustOutM3h: number
+  extractorsOutM3h: number
+  /** Comes in through wind turbines working backwards; it does not count as renewed. */
+  extractorsInM3h: number
+}
+/** A year of the ventilation: its electricity and its carbon footprint. */
+export interface FanEnergy {
+  powerW: number
+  kwhYear: number
+  co2eKgYear: number
+  /** Some fan has no power on record: it was worked out from its flow. */
+  estimated: boolean
+  /** Air renewed without electricity: what no powered fan moves. */
+  naturalFlowM3h: number
+  /** What powered fans would use and emit to move that air. */
+  avoidedKwhYear: number
+  avoidedCo2eKgYear: number
+}
+export interface OpeningPlan {
+  /** Openings of the building not used fully open in the design scenario. */
+  openFully: string[]
+  /** Louvers to add, ready for the proposal. */
+  louvers: Opening[]
+  louverAreaM2: number
+  ach: number
+  meets: boolean
+}
+export interface SupplyPlan {
+  /** What the proposal already blows in. */
+  proposedFlowM3h: number
+  /** Least flow to add. */
+  missingFlowM3h: number
+  /** Units that give it, ready for the proposal. */
+  fans: SupplyFan[]
+  unitName: string | null
+  unitFlowM3h: number
+  ach: number
+  meets: boolean
+  /** Over 25 Pa: the air does not find enough ways out. */
+  needsOutlets: boolean
+}
+export interface AirAdvice {
+  action: 'none' | 'open' | 'supply'
+  open: OpeningPlan | null
+  supply: SupplyPlan | null
+  /** For a proposal that blows air in: the building opened up instead of those fans. */
+  withoutFans: OpeningPlan | null
+  /** The target is out of reach without blowing air in. */
+  fansNeeded: boolean
+}
+export interface AirBalance extends AirFlows {
+  energy: FanEnergy
+  /** Null for the building as it is. */
+  advice: AirAdvice | null
+  /** What the fans of the advice add to the footprint. */
+  supplyCo2eKgYear: number | null
+}
+/** The air of one stage of the project in the design scenario, and a year of its electricity. */
+export interface StageAir extends AirFlows { energy: FanEnergy }
+
 export interface Recommendation {
   targetAch: number
   volumeM3: number
@@ -1064,6 +1144,18 @@ export interface ReportData {
   thermalPhotos: { id: string; label: string; place: string; tempC: number | null }[]
   achRange: AchRange
   simulation: Simulation
+  /** Air to renew and footprint of doing it; null without scenarios. */
+  air: {
+    current: StageAir
+    /** Only for a proposal installed in two phases. */
+    first: StageAir | null
+    proposed: StageAir | null
+    /** The proposal cannot do without the fans that blow air in. */
+    fansNeeded: boolean
+    hoursPerDay: number
+    daysPerWeek: number
+    gridKgCo2ePerKwh: number
+  } | null
   designScenarioId: string | null
   proposal: {
     id: string

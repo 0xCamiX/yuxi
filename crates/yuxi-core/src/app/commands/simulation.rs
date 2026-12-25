@@ -4,17 +4,17 @@ use super::ProjectIdArgs;
 use crate::app::core::Ctx;
 use crate::app::registry::{MinRole, Registry};
 use crate::clock;
-use crate::domain::building::{BuildingModel, WallId};
+use crate::domain::building::BuildingModel;
 use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::project::{LayoutStrategy, PhaseFocus, ProjectStatus, Proposal};
+use crate::engine::air_balance::AirFlows;
 use crate::engine::flow_field::{self, FlowField};
 use crate::engine::network::{self, SimInput, SimResult, ENGINE_VERSION};
 use crate::engine::phases;
-use crate::engine::physics;
 use crate::engine::recommend::{self, Recommendation};
 use crate::engine::layout;
 use crate::engine::supply::{self, FanSpec, SupplySizing};
-use crate::services::simulation::{self as service, Comparison, Measures, Simulation};
+use crate::services::simulation::{self as service, AirBalance, Comparison, Measures, Simulation};
 use serde::{Deserialize, Serialize};
 
 pub fn register(r: &mut Registry) {
@@ -24,6 +24,7 @@ pub fn register(r: &mut Registry) {
     r.register("proposals_compare", MinRole::Advisor, proposals_compare);
     r.register("turbines_layout", MinRole::Public, turbines_layout);
     r.register("supply_fans_size", MinRole::Advisor, supply_fans_size);
+    r.register("air_balance", MinRole::Advisor, air_balance);
     r.register("proposal_first_phase", MinRole::Advisor, proposal_first_phase);
     r.register("proposal_second_phase", MinRole::Advisor, proposal_second_phase);
 }
@@ -183,6 +184,30 @@ fn proposal_second_phase(_ctx: &Ctx, args: SecondPhaseArgs) -> AppResult<SecondP
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct AirBalanceArgs {
+    project_id: String,
+    /// The proposal as it stands in the editor; without one, the building as it is.
+    #[serde(default)]
+    proposal: Option<Proposal>,
+    /// The model as it stands in the editor, instead of the saved one.
+    #[serde(default)]
+    model: Option<BuildingModel>,
+}
+
+/// How much air has to be renewed in the design scenario, what comes in and
+/// goes out, and for a proposal what to do about what is missing.
+fn air_balance(ctx: &Ctx, args: AirBalanceArgs) -> AppResult<AirBalance> {
+    let repos = ctx.repos();
+    let project = repos.projects.get(&args.project_id)?;
+    let model = match args.model {
+        Some(model) => model,
+        None => repos.models.current(&args.project_id)?.ok_or_else(|| AppError::validation(keys::ERROR_MODEL_MISSING))?.1,
+    };
+    service::air_balance(&project, &model, &repos.catalog.catalog()?, args.proposal.as_ref())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct SupplySizeArgs {
     project_id: String,
     /// The proposal as it stands in the editor, saved or not: its turbines,
@@ -214,16 +239,10 @@ fn supply_fans_size(ctx: &Ctx, args: SupplySizeArgs) -> AppResult<SupplySizing> 
         spec.flow_m3h = x.rated_flow();
         fan_models.push(x.clone());
     }
-    // Walls from the one the design wind blows on most to the most sheltered.
-    let mut wind_order: Vec<(WallId, f64)> = WallId::ALL
-        .into_iter()
-        .filter(|w| !model.walls.get(*w).party_wall)
-        .map(|w| (w, physics::wall_cp(physics::incidence_angle(design.wind_direction_deg, w.azimuth(model.envelope.wall_a_azimuth_deg)), site.shelter)))
-        .collect();
-    wind_order.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let wind_order: Vec<WallId> = wind_order.into_iter().map(|(w, _)| w).collect();
-    let ach = |fans: &[crate::domain::building::SupplyFan]| {
-        network::simulate(&SimInput {
+    let wind_order = service::wind_order(&project, &model, design);
+    let target = project.parameters.target_ach;
+    let run = |fans: &[crate::domain::building::SupplyFan]| {
+        let result = network::simulate(&SimInput {
             model: &model,
             site,
             scenario: design,
@@ -233,8 +252,8 @@ fn supply_fans_size(ctx: &Ctx, args: SupplySizeArgs) -> AppResult<SupplySizing> 
             supply_fans: fans,
             fan_models: &fan_models,
             roof_absorptance: measures.roof_absorptance,
-        })
-        .ach
+        });
+        (result.ach, AirFlows::of(&result, target).balanced())
     };
-    Ok(supply::size(&model, measures.louvers, &spec, &wind_order, &design.id, project.parameters.target_ach, ach))
+    Ok(supply::size(&model, measures.louvers, &spec, &wind_order, &design.id, target, run))
 }

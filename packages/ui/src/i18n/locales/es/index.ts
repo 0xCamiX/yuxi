@@ -18,8 +18,9 @@ import usage from './usage'
 import settings from './settings'
 import share from './share'
 import visit from './visit'
+import air from './air'
 import type en from '../en'
 
-const es: typeof en = { common, shell, enums, projects, workspace, site, photos, model, viewer, climate, simulation, proposal, report, catalog, calibration, usage, settings, share, visit }
+const es: typeof en = { common, shell, enums, projects, workspace, site, photos, model, viewer, climate, simulation, proposal, report, catalog, calibration, usage, settings, share, visit, air }
 
 export default es
