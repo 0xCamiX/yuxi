@@ -1,3 +1,5 @@
 /* The desktop app wears the package's design tokens; the classes of its own screens are read from its source. */
 @import "../../../../packages/ui/src/styles/globals.css";
+/* The toasts add this sheet by script, which the security policy of the installed app blocks: without it they are drawn off the screen. */
+@import "sonner/dist/styles.css";
 @source "..";

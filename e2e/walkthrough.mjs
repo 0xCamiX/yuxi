@@ -138,6 +138,11 @@ try {
   await id('stepper').waitFor()
   await shot('workspace')
   check(await page.evaluate(() => getComputedStyle(document.body).overflow === 'hidden' && document.documentElement.scrollHeight <= window.innerHeight), 'the app is a fixed shell: the document itself does not scroll')
+  // The installed app blocks the styles a library adds by script, and this browser does not: the toasts need theirs in a file.
+  check(
+    await page.evaluate(() => [...document.styleSheets].some((s) => s.href && [...s.cssRules].some((r) => r.selectorText?.includes('[data-sonner-toaster]') && r.style.position === 'fixed'))),
+    'the styles of the notifications come in a file of the app',
+  )
   const projectId = new URL(page.url()).searchParams.get('id')
   const heatSources = async () => (await api('project_get', { id: projectId })).data.model.model.heatSources
 
