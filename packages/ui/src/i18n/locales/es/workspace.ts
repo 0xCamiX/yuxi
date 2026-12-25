@@ -54,6 +54,7 @@ const workspace: typeof en = {
   hintReportComplete_one: "{count} reporte generado.",
   hintReportComplete_other: "{count} reportes generados.",
   hintProposalCoating: "Se propone pintura térmica en la cubierta.",
+  hintProposalInstalled: "Se propone cambiar los ventiladores del sitio.",
   hintProposalSupply_one: "{count} inyector de aire propuesto.",
   hintProposalSupply_other: "{count} inyectores de aire propuestos.",
 }

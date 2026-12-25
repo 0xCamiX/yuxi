@@ -66,16 +66,25 @@ function roofHeatColor(aboveC: number, outdoorC: number): THREE.Color {
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
 
-/** Floor slab and a reference grid with a line every 5 m. */
+/** Metres between the lines of the reference grid. */
+const GRID_STEP_M = 5
+
+/** How far the ground goes past the walls: room for the dimensions and the north arrow, and no more. */
+const groundMargin = (size: number) => Math.max(1, Math.round((size * 0.2) / GRID_STEP_M)) * GRID_STEP_M
+
+/** Floor slab and a reference grid that follows the building: a line every 5 m from its corner. */
 function addGround({ group, model, size, ink }: SceneContext) {
   const { lengthM: length, widthM: width } = model.envelope
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(length, width), new THREE.MeshStandardMaterial({ color: COLOR.floor, roughness: 1 }))
   floor.position.set(length / 2, width / 2, 0)
   group.add(floor)
-  const side = Math.ceil((size * 2.4) / 10) * 10
-  const grid = new THREE.GridHelper(side, side / 5, ink.gridMajor, ink.gridMinor)
-  grid.rotation.x = Math.PI / 2
-  grid.position.set(length / 2, width / 2, -0.02)
+  const margin = groundMargin(size)
+  const [endX, endY] = [length, width].map((side) => Math.ceil(side / GRID_STEP_M) * GRID_STEP_M + margin)
+  const lines: THREE.Vector3[] = []
+  for (let x = -margin; x <= endX; x += GRID_STEP_M) lines.push(v(x, -margin, 0), v(x, endY, 0))
+  for (let y = -margin; y <= endY; y += GRID_STEP_M) lines.push(v(-margin, y, 0), v(endX, y, 0))
+  const grid = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines), new THREE.LineBasicMaterial({ color: ink.grid }))
+  grid.position.z = -0.02
   group.add(grid)
 }
 
@@ -356,7 +365,7 @@ export function addBuilding(ctx: SceneContext, options: BuildingOptions) {
   for (const opening of ctx.model.openings) if (!ctx.model.walls[opening.wall].partyWall) addOpening(ctx, opening, false, options.scenario)
   for (const louver of options.proposal?.inletLouvers ?? []) addOpening(ctx, louver, true, options.scenario)
   addProposedFans(ctx, options.proposal?.supplyFans)
-  addInstalledFans(ctx)
+  addInstalledFans(ctx, options.proposal?.installedFans)
   addRoof(ctx, options.roofVisible, !!options.proposal?.roofCoating, options.roof)
   if (options.roof) addRoofReadings(ctx, options.roof)
   addCeiling(ctx, !!options.movable)

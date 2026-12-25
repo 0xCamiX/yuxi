@@ -283,6 +283,10 @@ fn administration_contract() {
     let e = err(&f.core, "turbine_save", json!({"turbine": t}));
     assert_eq!((e.code, e.key()), (ErrorCode::Forbidden, keys::ERROR_TURBINE_PRICE_ADMIN_ONLY));
     t.price = None;
+    t.includes_labor = true;
+    t.labor_price = Some(1.0);
+    assert_eq!(err(&f.core, "turbine_save", json!({"turbine": t})).key(), keys::ERROR_TURBINE_PRICE_ADMIN_ONLY);
+    t.includes_labor = false;
     t.curve[1].wind_kmh = t.curve[0].wind_kmh;
     assert_eq!(err(&f.core, "turbine_save", json!({"turbine": t})).key(), keys::ERROR_TURBINE_CURVE_DUPLICATE_WIND);
 }
@@ -630,6 +634,13 @@ fn wall_fans_are_kept_in_the_catalog_and_sized_by_their_curve() {
     mine["price"] = json!(1.0);
     assert_eq!(err(&f.core, "fan_save", json!({"fan": mine})).key(), keys::ERROR_TURBINE_PRICE_ADMIN_ONLY);
     f.core.dispatch("session_login", json!({"userId": "admin"})).unwrap();
+    // The labour is the admin's too, and its price goes away when it is no longer quoted.
+    let mut quoted = saved.clone();
+    quoted["includesLabor"] = json!(true);
+    quoted["laborPrice"] = json!(70000.0);
+    assert_eq!(f.core.dispatch("fan_save", json!({"fan": quoted})).unwrap()["laborPrice"], json!(70000.0));
+    quoted["includesLabor"] = json!(false);
+    assert!(f.core.dispatch("fan_save", json!({"fan": quoted})).unwrap()["laborPrice"].is_null());
 
     // Sized with a catalog fan: its rated flow and size come from the catalog, and the windward wall fills first.
     let bundle = f.core.dispatch("project_create_sample", json!({})).unwrap();

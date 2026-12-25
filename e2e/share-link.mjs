@@ -82,9 +82,9 @@ try {
   const bundle = await core('project_create_sample')
   const projectId = bundle.project.id
   const { catalog } = await core('catalog_get')
-  for (const turbine of catalog.turbines) await core('turbine_save', { turbine: { ...turbine, price: turbine.id === 'turbine-31' ? 950000 : 720000 } })
+  for (const turbine of catalog.turbines) await core('turbine_save', { turbine: { ...turbine, price: turbine.id === 'turbine-31' ? 950000 : 720000, includesLabor: true, laborPrice: 151515 } })
   for (const base of catalog.bases) await core('base_save', { base: { ...base, price: 120000 } })
-  await core('coating_save', { coating: { ...catalog.coatings[0], pricePerM2: 18000 } })
+  await core('coating_save', { coating: { ...catalog.coatings[0], pricePerM2: 18000, includesLabor: true, laborPricePerM2: 6500 } })
   const recommendation = await core('recommend', { projectId })
   const [first, second] = recommendation.alternatives.map((a) => a.proposal)
   const project = (await core('project_get', { id: projectId })).project
@@ -100,10 +100,17 @@ try {
         { id: 'I1', wall: 'D', positionM: 6, heightM: 2.5, diameterCm: 60, flowM3h: 8000, price: 4567000, modelId: null },
         { id: 'I2', wall: 'D', positionM: 14, heightM: 2.5, diameterCm: 60, flowM3h: 8000, price: 4567000, modelId: null },
       ],
+      // Quoted with labour, except the supply fans, which have none of their own.
+      includesLabor: true,
       note: 'Instalación en dos días, sin detener la operación.',
     },
     second,
   ]
+  // A fan already on site that takes air out, and that the proposal turns around.
+  const { model } = await core('project_get', { id: projectId })
+  const installed = { id: 'X9', kind: 'exhaust_fan', quantity: 2, description: '', throatCm: null, areaM2: null, flowM3h: 4000, wall: 'B', spots: [], diameterCm: null, onRoof: false, roofSpots: [], confidence: 1, photos: [], origin: 'advisor' }
+  await core('model_save', { projectId, model: { ...model.model, existingVentilation: [...model.model.existingVentilation, installed] } })
+  project.proposals[0].installedFans = [{ id: 'X9', useAs: 'blows_in' }]
   await core('project_save', { project })
   await core('report_save', { projectId, pdfBase64: Buffer.from('%PDF-1.4\n% informe de prueba\n').toString('base64') })
 
@@ -195,6 +202,13 @@ try {
   check((await id('share-proposal').innerText()).includes('Pintura térmica') && (await id('share-proposal').innerText()).includes('Cali'), 'it lists what is proposed, with the field test of the paint')
   check((await id('share-options').locator('tbody tr').count()) === 3, 'the options are compared with the building today')
   check(/\$\s?[\d.]+/.test(await id('share-quote').innerText()), 'the quote shows prices because the advisor included them')
+  const quote = await id('share-quote').innerText()
+  check((await id('share-installed-fans').innerText()).includes('2 que hoy sacan aire se invierten para inyectar aire de afuera.'), 'it says what is done with the fans already on site')
+  check(quote.includes('Inyector de aire de 8.000 m³/h') && quote.includes('9.134.000'), 'the quote lists the air supply fans that are in its total')
+  check(quote.includes('Mano de obra: ') && quote.includes('Total con mano de obra') && quote.includes('La mano de obra no incluye la instalación de: Inyector de aire'), 'the quote shows the labor and what it does not cover')
+  const fits = await id('share-quote').locator('[data-slot="table-container"]').evaluate((box) => box.scrollWidth <= box.clientWidth + 1)
+  check(fits, 'on a phone the quote fits without sliding it, subtotals included')
+  check((await id('share-options').innerText()).includes('con mano de obra'), 'the options say which one is quoted with labor')
   check((await id('share-supply-fans').innerText()).includes('2 inyectores de aire en los muros (16.000 m³/h en total)') && (await id('share-supply-fans').innerText()).includes('Muros D'), 'it lists the air supply fans, their flow and their wall')
   for (const section of ['share-proposal', 'share-results', 'share-options', 'share-quote']) {
     await id(section).scrollIntoViewIfNeeded()
@@ -239,6 +253,8 @@ try {
   await id('share-viewer').waitFor({ timeout: 60000 })
   check((await id('share-quote').count()) === 0 && (await id('share-options').count()) === 0, 'the replaced link no longer shows prices or the other options')
   check(!(await page.content()).includes('4567000'), 'without prices, the quoted price of the supply fans is not in the page')
+  const bare = await page.content()
+  check(!bare.includes('151515') && !bare.includes('151.515') && !/mano de obra/i.test(bare), 'without prices, nothing is said about labor')
   await page.reload()
   await id('share-viewer').waitFor({ timeout: 60000 })
   check(true, 'the browser is remembered after the PIN')

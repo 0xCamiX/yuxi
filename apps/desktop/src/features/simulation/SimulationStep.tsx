@@ -3,7 +3,7 @@
 // results. Scenario edits auto-save and the simulation follows.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeftIcon, ChevronRightIcon, PlayIcon, WindIcon } from 'lucide-react'
+import { ChevronLeftIcon, ChevronRightIcon, PlayIcon, TriangleAlertIcon, WindIcon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { EmptyState, IconButton, SelectField, Spinner, Tip } from '@yuxi/ui/components/fields'
 import { Glass, useViewportExpansion, ViewportOverlay } from '@yuxi/ui/components/viewport'
@@ -68,6 +68,22 @@ function ScenarioBar({ scenario, canStep, onStep, result, targetAch }: { scenari
   )
 }
 
+/** Flows under this (m³/h) are numerical noise, not air. */
+const MIN_REVERSED_M3H = 1
+
+/** How much air comes in through the wind turbines and how many of them let it in; null when they all take it out. */
+function reversedTurbines(result: SimResult | null | undefined): { flowM3h: number; inwards: number; total: number } | null {
+  if (!result || !((result.reversedM3h ?? 0) > MIN_REVERSED_M3H)) return null
+  let [inwards, total] = [0, 0]
+  for (const path of result.paths) {
+    if (path.kind !== 'turbine' && path.existingKind !== 'wind_turbine') continue
+    const quantity = path.quantity ?? 0
+    total += quantity
+    inwards += path.unitFlowsM3h ? path.unitFlowsM3h.filter((flow) => flow > MIN_REVERSED_M3H).length : path.inflowM3h > path.outflowM3h ? quantity : 0
+  }
+  return { flowM3h: result.reversedM3h ?? 0, inwards, total }
+}
+
 const STAGE_TEXT = {
   first: ['stageFirst', 'stageFirstHint'],
   second: ['stageSecond', 'stageSecondHint'],
@@ -76,6 +92,7 @@ const STAGE_TEXT = {
 
 export default function SimulationStep() {
   const t = useT('simulation')
+  const f = useUnits()
   const bundle = useBundle()
   const project = bundle.project
   const model = bundle.model?.model ?? null
@@ -173,6 +190,7 @@ export default function SimulationStep() {
     [scenarios, scenarioName, t],
   )
   const shownResult = staged ? stageFlow.result : resultFor(shownVariant === 'proposed' ? simulation?.proposed : simulation?.current, scenario?.id)
+  const reversed = reversedTurbines(shownResult)
   // The turbines turn with the wind of the scenario shown: fast in the high wind, slower in the mean one, still in the calm.
   const spin = shownResult ? { windMs: shownResult.assumptions.turbineWindMs, fraction: shownResult.assumptions.spinFraction } : null
   // The roof as the heat source it is, and what each source inside releases, as the engine computed them.
@@ -228,6 +246,12 @@ export default function SimulationStep() {
             ]}
           />
         </Glass>
+        {reversed && (
+          <Glass className="max-w-sm items-start gap-1.5 px-2 py-1.5 leading-snug text-warning">
+            <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+            <span data-testid="simulation-reversed" data-inwards={reversed.inwards}>{t('reversedTurbines', { flow: f.flow(reversed.flowM3h), count: reversed.inwards, total: reversed.total })}</span>
+          </Glass>
+        )}
         {(staged ? stageFlow.loading : fieldLoading) && (
           <Glass className="gap-1.5 px-2 py-1.5 text-muted-foreground">
             <Spinner className="size-3.5" />

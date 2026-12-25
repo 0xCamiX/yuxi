@@ -9,6 +9,7 @@ import type { TurbineModel } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { CurveSpark } from './CurveChart'
 import { flexNum, maxFlow, sortCurve } from './model'
+import { PriceWithLabor } from './pricing'
 
 export function TurbineTable({ turbines, currency, selectedId, onOpen }: { turbines: TurbineModel[]; currency: string; selectedId: string | null; onOpen: (turbine: TurbineModel) => void }) {
   const t = useT('catalog')
@@ -54,7 +55,7 @@ export function TurbineTable({ turbines, currency, selectedId, onOpen }: { turbi
               </TableCell>
               <TableCell className="text-right tabular-nums">{f.num(maxFlow(m.curve))}</TableCell>
               <TableCell className="text-right tabular-nums">{f.num(m.correctionFactor, 2)}</TableCell>
-              <TableCell className="text-right tabular-nums">{m.price === null ? <span className="text-muted-foreground">{tc('toBeDefined')}</span> : f.money(m.price, currency)}</TableCell>
+              <TableCell className="text-right tabular-nums"><PriceWithLabor price={m.price} includesLabor={m.includesLabor} laborPrice={m.laborPrice} currency={currency} /></TableCell>
               <TableCell>
                 <Pill tone={m.active ? 'success' : 'neutral'} title={m.active ? undefined : t('withdrawnHint')}>
                   {m.active ? tc('active') : t('withdrawn')}

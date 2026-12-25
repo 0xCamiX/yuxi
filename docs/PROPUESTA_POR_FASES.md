@@ -106,6 +106,19 @@ calor, y una segunda fase con el 100 %, que completa el resto de la bodega.
   hay uno, el diálogo pide generarlo antes en Reporte con el interruptor
   apagado.
 
+## Mano de obra
+
+- En el **Catálogo**, cada extractor, cada ventilador de muro y la pintura
+  térmica tienen la casilla **«También incluye mano de obra»** y su valor: por
+  unidad (la del extractor cubre también su base) o por m² de pintura. Solo el
+  administrador lo cambia.
+- En la **Propuesta**, en Costo, la casilla **«Con mano de obra»** la suma al
+  total. En una propuesta en dos fases vale para las dos. Si a un producto le
+  falta el valor, se avisa cuál es y no se suma.
+- El **reporte** y el **enlace** la muestran solo cuando llevan precios: cada
+  línea, el subtotal de equipos, el de mano de obra y el total. Sin precios no
+  se menciona.
+
 ## Reparto a mano: guía y alineación
 
 - Al arrastrar un extractor en la planta de cubierta, si pasa a menos de

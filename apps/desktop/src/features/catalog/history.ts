@@ -21,6 +21,7 @@ export interface ChangeSummary {
 }
 
 const MAX_TEXT = 48
+const PRICES = ['price', 'pricePerM2', 'laborPrice', 'laborPricePerM2']
 
 /** `describe(change)` for the history views. */
 export function useChangeDescriber(): (change: CatalogChange) => ChangeSummary {
@@ -42,7 +43,7 @@ export function useChangeDescriber(): (change: CatalogChange) => ChangeSummary {
       return t('historyCurve', { count: value.length, flow: f.num(Math.max(0, ...flows)) })
     }
     const valueText = (field: string, value: unknown): string => {
-      const price = field === 'price' || field === 'pricePerM2'
+      const price = PRICES.includes(field)
       if (value === null || value === undefined || value === '') return price ? tc('toBeDefined') : t('historyEmpty')
       if (field === 'curve') return curveText(value)
       if (typeof value === 'boolean') return value ? tc('yes') : tc('no')

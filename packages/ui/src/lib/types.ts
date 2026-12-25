@@ -129,6 +129,8 @@ export interface SupplyFan {
   flowM3h: number
   /** Price per unit quoted by the advisor, for a fan that is not in the catalog. */
   price: number | null
+  /** Labour of installing it, for a fan that is not in the catalog. */
+  laborPrice: number | null
   /** Catalog fan it is: its flow follows the fan's curve and its price is the catalog's. */
   modelId: string | null
 }
@@ -286,11 +288,21 @@ export interface Proposal {
   inletLouvers: Opening[]
   /** Fans in the walls that blow outdoor air in, to make up for the inlets. */
   supplyFans: SupplyFan[]
+  /** Powered fans already on site it stops or turns around. Missing in links published before it could. */
+  installedFans?: InstalledFanChange[]
   roofCoating: RoofCoatingUse | null
+  /** Quoted with the labour of installing it. */
+  includesLabor: boolean
   note: string
   /** Set when the proposal is the first phase of a complete one. Missing in proposals saved before phases. */
   phase?: ProposalPhase | null
 }
+/** How a proposal leaves a powered fan already on site: off, or an exhaust fan of a wall turned around to blow air in. */
+export type InstalledFanUse = 'suspended' | 'blows_in'
+/** `id` is the one of the fans in the model's existing ventilation. */
+export interface InstalledFanChange { id: string; useAs: InstalledFanUse }
+/** Units already on site a proposal changes. */
+export interface InstalledFanUnits { suspended: number; reversed: number }
 /** Where a phase's equipment goes first: over the heat sources, or spread over the building. */
 export type PhaseFocus = 'heat_sources' | 'spread' | 'half'
 /** First phase of the complete proposal `of`: `share` (0 to 1) of its equipment, in the same places. */
@@ -450,6 +462,8 @@ export interface PathResult {
   effectiveAreaM2: number
   heightM: number
   cp: number | null
+  /** Net flow of each turbine placed on the roof, in the order of its positions (positive enters). */
+  unitFlowsM3h?: number[]
 }
 export interface Assumptions {
   outdoorDensity: number
@@ -536,7 +550,15 @@ export interface Simulation {
   roofCalibration: RoofCalibration | null
   findings: Finding[]
 }
-export interface FlowPoint { id: string; x: number; y: number; z: number; flowM3s: number }
+export interface FlowPoint {
+  id: string
+  x: number
+  y: number
+  z: number
+  flowM3s: number
+  /** What it crosses the roof through. Missing for the walls, the ceiling and in links published before it existed. */
+  roof?: 'turbine' | 'opening'
+}
 export interface FlowField {
   nx: number
   ny: number
@@ -639,6 +661,7 @@ export interface FanSpec {
   heightM?: number | null
   /** For a fan that is not in the catalog. */
   price?: number | null
+  laborPrice?: number | null
   modelId?: string | null
   /** Over every free wall, or the windward wall of the design scenario first. */
   placement?: FanPlacement
@@ -714,8 +737,32 @@ export interface SupplyPlan {
   /** Over 25 Pa: the air does not find enough ways out. */
   needsOutlets: boolean
 }
+/** The building with some of its installed fans working another way. */
+export interface InstalledFansPlan {
+  /** Ready for the proposal. */
+  changes: InstalledFanChange[]
+  freshAirM3h: number
+  ach: number
+  missingFlowM3h: number
+  extractorsInM3h: number
+  meets: boolean
+  /** The air blown in would not find enough ways out. */
+  needsOutlets: boolean
+}
+/** What to do with the powered fans already on site, before buying anything. */
+export interface InstalledFansAdvice {
+  /** Units it is about, and what they move all together. */
+  units: number
+  flowM3h: number
+  recommended: InstalledFanUse
+  suspend: InstalledFansPlan
+  /** Null when nothing is missing or none can be turned around. */
+  reverse: InstalledFansPlan | null
+}
 export interface AirAdvice {
   action: 'none' | 'open' | 'supply'
+  /** Null when changing the fans on site brings nothing. */
+  installed: InstalledFansAdvice | null
   open: OpeningPlan | null
   supply: SupplyPlan | null
   /** For a proposal that blows air in: the building opened up instead of those fans. */
@@ -729,6 +776,8 @@ export interface AirBalance extends AirFlows {
   advice: AirAdvice | null
   /** What the fans of the advice add to the footprint. */
   supplyCo2eKgYear: number | null
+  /** What stopping the installed fans the advice names takes off the footprint. */
+  suspendedCo2eKgYear: number | null
 }
 /** The air of one stage of the project in the design scenario, and a year of its electricity. */
 export interface StageAir extends AirFlows { energy: FanEnergy }
@@ -767,6 +816,9 @@ export interface TurbineModel {
   correctionFactor: number
   /** In the organization's currency (`Settings.currency`). */
   price: number | null
+  /** Its installation is quoted too, at `laborPrice` per unit with its base (null: to be defined). */
+  includesLabor: boolean
+  laborPrice: number | null
   active: boolean
 }
 export interface TurbineBase {
@@ -796,6 +848,9 @@ export interface RoofCoating {
   testSite: string
   /** Per square metre of roof, in the organization's currency. */
   pricePerM2: number | null
+  /** Applying it is quoted too, at `laborPricePerM2` (null: to be defined). */
+  includesLabor: boolean
+  laborPricePerM2: number | null
   note: string
   active: boolean
 }
@@ -812,6 +867,9 @@ export interface FanModel {
   curveProvisional: boolean
   powerW: number | null
   price: number | null
+  /** Its installation is quoted too, at `laborPrice` per unit (null: to be defined). */
+  includesLabor: boolean
+  laborPrice: number | null
   note: string
   active: boolean
 }
@@ -978,6 +1036,8 @@ export interface SharedOption {
   /** Name of the roof coating, if it applies one. */
   coating: string | null
   coatingAreaM2: number
+  /** Fans already on site it stops or turns around. Missing in links published before it could. */
+  installedFans?: InstalledFanUnits
   /** Air supply fans it adds in the walls, and the air they blow in together. Missing in links published before they existed. */
   supplyFans?: number
   supplyFlowM3h?: number
@@ -987,6 +1047,8 @@ export interface SharedOption {
   meetsDesign: boolean
   /** Only with prices included. */
   cost: number | null
+  /** The cost has the labour in it. Missing in links published before it existed. */
+  includesLabor?: boolean
 }
 /** Names of the files that may travel with a snapshot. */
 export const SHARE_FILES = { fieldCurrent: 'field-current.json', fieldProposed: 'field-proposed.json', report: 'report.pdf', preview: 'preview.jpg' } as const
@@ -1079,6 +1141,8 @@ export interface ReportPhase {
   id: string
   turbines: number
   supplyFans: number
+  /** Fans already on site it stops or turns around. Missing in links published before it could. */
+  installedFans?: InstalledFanUnits
   louvers: number
   coatingAreaM2: number
   /** At catalog prices; null while a price is missing. */
@@ -1091,6 +1155,8 @@ export interface ReportPhase {
   scenarios?: StageScenario[]
   /** What the stage installs, line by line. Missing in older reports. */
   items?: StageItem[]
+  /** Null when the proposal is quoted without labour. Missing in older links. */
+  labor?: LaborQuote | null
 }
 export interface StageScenario {
   scenarioId: string
@@ -1109,6 +1175,13 @@ export interface StageItem {
   /** In m2 for the coating. */
   quantity: number
   unitPrice: number | null
+}
+/** Labour of installing a proposal, by product. */
+export interface LaborQuote {
+  /** At the labour price of the catalog, or the one the advisor quoted. */
+  items: StageItem[]
+  /** Products without a labour price of their own: the quote does not cover installing them. */
+  missing: StageItem[]
 }
 export interface ReportPhases {
   share: number
@@ -1178,6 +1251,8 @@ export interface ReportData {
     inletLouvers: Opening[]
     /** With the catalog price of the ones that name a model. */
     supplyFans: SupplyFan[]
+    /** Fans already on site it stops or turns around. */
+    installedFans?: InstalledFanChange[]
     /** Names of the catalog fans they name, by model id. */
     fanNames: Record<string, string>
     coating: {
@@ -1194,6 +1269,8 @@ export interface ReportData {
     } | null
     /** Null without turbines. */
     inlets: InletCheck | null
+    /** Null when it is quoted without labour. Missing in older links. */
+    labor?: LaborQuote | null
     /** At catalog prices; null while a price is missing. */
     cost: number | null
   } | null

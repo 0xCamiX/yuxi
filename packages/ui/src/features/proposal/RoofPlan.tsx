@@ -9,6 +9,7 @@ import { cn } from 'cn'
 import { useT } from '@yuxi/ui/i18n'
 import { nearestDistance, snapToGuides } from '@yuxi/ui/lib/align'
 import { existingRoofSpots, isOnRoof, pointOnWall, roofPlanLines } from '@yuxi/ui/lib/geometry'
+import { installedFanUse } from '@yuxi/ui/lib/installed-fans'
 import type { BuildingModel, ExistingVentilation, Proposal } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { hasUnit, sameUnit, shiftWithin, unitsInBox, unitsOf, type PickedUnit, type PlanGroups, type PlanMove, type PlanPoint, type PlanUnit } from './plan-selection'
@@ -34,7 +35,7 @@ function unitAt(target: EventTarget, units: PickedUnit[]): PickedUnit | undefine
 }
 
 /** What the plan draws: the places of the units, and the air inlets a proposal adds. */
-export type PlanContents = PlanGroups & Partial<Pick<Proposal, 'inletLouvers' | 'supplyFans'>>
+export type PlanContents = PlanGroups & Partial<Pick<Proposal, 'inletLouvers' | 'supplyFans' | 'installedFans'>>
 
 export function RoofPlan({ model, proposal, existing, unitLabel, selectedGroup, onSelectGroup, onMove, picked = [], onPick, fresh, className }: {
   model: BuildingModel
@@ -203,9 +204,14 @@ export function RoofPlan({ model, proposal, existing, unitLabel, selectedGroup, 
         .filter((v) => isOnRoof(v) && (v.roofSpots?.length ?? 0) > 0)
         .flatMap((v) =>
           existingRoofSpots(model, v).map(([ex, ey], i) => (
-            <circle key={`${v.id}-${i}`} cx={ex} cy={y(ey)} r={radius * 0.9} strokeWidth={radius * 0.25} strokeDasharray={`${radius * 0.5} ${radius * 0.3}`} className="fill-muted-foreground/30 stroke-muted-foreground" data-testid="plan-existing">
-              <title>{v.id}</title>
-            </circle>
+            <g key={`${v.id}-${i}`}>
+              <circle cx={ex} cy={y(ey)} r={radius * 0.9} strokeWidth={radius * 0.25} strokeDasharray={`${radius * 0.5} ${radius * 0.3}`} className="fill-muted-foreground/30 stroke-muted-foreground" data-testid="plan-existing">
+                <title>{v.id}</title>
+              </circle>
+              {installedFanUse(v, proposal.installedFans) === 'suspended' && (
+                <path d={`M${ex - radius} ${y(ey - radius)}l${2 * radius} ${-2 * radius}m0 ${2 * radius}l${-2 * radius} ${-2 * radius}`} strokeWidth={radius * 0.3} className="stroke-destructive" />
+              )}
+            </g>
           )),
         )}
       {drag?.guideY != null && <line x1={0} x2={L} y1={y(drag.guideY)} y2={y(drag.guideY)} strokeWidth={stroke * 0.7} strokeDasharray={`${size * 0.012} ${size * 0.008}`} className="pointer-events-none stroke-primary" data-testid="plan-guide" />}

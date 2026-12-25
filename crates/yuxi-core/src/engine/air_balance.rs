@@ -4,15 +4,17 @@
 //! The advice follows the order an advisor follows on site: first the openings
 //! the building has, opened all the way, then more of them in the free walls,
 //! and only then fans that blow air in: the less a building depends on them,
-//! the less electricity it uses. Some are too closed to do without, and those
+//! the less electricity it uses. Before all that comes what the powered fans
+//! already on site do: the ones that take air out ask for more of it to come in,
+//! so stopping them or turning them around may be enough. Some are too closed to do without, and those
 //! are told how much air has to be blown in, on top of what they already plan.
 
 use super::network::{self, effective_area, InstalledTurbine, PathKind, SimInput, SimResult, Site, SUPPLY_FAN_PRESSURE_LIMIT_PA};
 use super::recommend::louvers_for;
 use super::supply::{self, FanSpec};
-use crate::domain::building::{BuildingModel, ExistingVentKind, Opening, SupplyFan, WallId};
+use crate::domain::building::{BuildingModel, ExistingVentKind, ExistingVentilation, Opening, SupplyFan, WallId};
 use crate::domain::catalog::FanModel;
-use crate::domain::project::{InternalLoads, Scenario};
+use crate::domain::project::{change_installed_fans, InstalledFanChange, InstalledFanUse, InternalLoads, Scenario};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -139,10 +141,42 @@ pub struct SupplyPlan {
     pub needs_outlets: bool,
 }
 
+/// The building with some of its installed fans working another way.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledFansPlan {
+    /// Ready for the proposal.
+    pub changes: Vec<InstalledFanChange>,
+    /// What comes in and counts as renewed air once it is done.
+    pub fresh_air_m3h: f64,
+    pub ach: f64,
+    pub missing_flow_m3h: f64,
+    pub extractors_in_m3h: f64,
+    pub meets: bool,
+    /// The air blown in would not find enough ways out.
+    pub needs_outlets: bool,
+}
+
+/// What to do with the powered fans already on site.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledFansAdvice {
+    /// Units it is about, and what they move all together.
+    pub units: u32,
+    pub flow_m3h: f64,
+    pub recommended: InstalledFanUse,
+    pub suspend: InstalledFansPlan,
+    /// Turning around the ones in the walls that take air out, with those on
+    /// the roof off. `None` when nothing is missing or none can be turned around.
+    pub reverse: Option<InstalledFansPlan>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AirAdvice {
     pub action: AirAction,
+    /// `None` when changing the fans on site brings nothing.
+    pub installed: Option<InstalledFansAdvice>,
     /// `None` when nothing is missing.
     pub open: Option<OpeningPlan>,
     pub supply: Option<SupplyPlan>,
@@ -190,6 +224,77 @@ impl AdviceInput<'_> {
 
     fn balanced(&self, result: &SimResult) -> bool {
         AirFlows::of(result, self.target_ach).balanced()
+    }
+
+    /// The installed fans `which` picks, among those that move air today.
+    fn working_fans(&self, which: impl Fn(ExistingVentKind) -> bool) -> Vec<&ExistingVentilation> {
+        let m = self.model;
+        m.existing_ventilation
+            .iter()
+            .filter(|v| matches!(v.kind, ExistingVentKind::ExhaustFan | ExistingVentKind::SupplyFan) && which(v.kind))
+            .filter(|v| v.quantity > 0 && v.flow_m3h.is_some_and(|q| q > 0.0) && !v.wall.is_some_and(|w| !v.on_roof && m.walls.get(w).party_wall))
+            .collect()
+    }
+
+    /// What the building does with `fans` stopped, or turned around where they can be.
+    fn installed_plan(&self, fans: &[&ExistingVentilation], wanted: InstalledFanUse) -> InstalledFansPlan {
+        let change = |fan: &&ExistingVentilation| {
+            let turned = InstalledFanChange { id: fan.id.clone(), use_as: wanted };
+            if turned.applies_to(fan) { turned } else { InstalledFanChange { use_as: InstalledFanUse::Suspended, ..turned } }
+        };
+        let changes: Vec<InstalledFanChange> = fans.iter().map(change).collect();
+        let building = change_installed_fans(self.model, &changes);
+        let result = AdviceInput { model: &building, ..*self }.run(self.scenario, &[], &[]);
+        let flows = AirFlows::of(&result, self.target_ach);
+        InstalledFansPlan {
+            fresh_air_m3h: flows.fresh_air_m3h,
+            ach: flows.ach,
+            missing_flow_m3h: flows.missing_flow_m3h,
+            extractors_in_m3h: flows.extractors_in_m3h,
+            meets: flows.balanced(),
+            needs_outlets: flows.supply_in_m3h > 0.0 && result.indoor_pressure_pa > SUPPLY_FAN_PRESSURE_LIMIT_PA,
+            changes,
+        }
+    }
+
+    /// What to do with the powered fans on site, before buying anything.
+    ///
+    /// With the target met, stopping the ones that are not needed saves their
+    /// electricity. With air missing or coming in through the extractors, the
+    /// ones that take air out are stopped if that is enough, as it spends
+    /// nothing, and turned around if not.
+    fn installed_advice(&self, today: &AirFlows) -> Option<InstalledFansAdvice> {
+        let advice = |fans: &[&ExistingVentilation], recommended: InstalledFanUse, suspend: InstalledFansPlan, reverse: Option<InstalledFansPlan>| InstalledFansAdvice {
+            units: fans.iter().map(|v| v.quantity).sum(),
+            flow_m3h: fans.iter().map(|v| v.quantity as f64 * v.flow_m3h.unwrap_or(0.0)).sum(),
+            recommended,
+            suspend,
+            reverse,
+        };
+        let exhaust = self.working_fans(|k| k == ExistingVentKind::ExhaustFan);
+        if today.balanced() {
+            let all = self.working_fans(|_| true);
+            return [all, exhaust].into_iter().filter(|fans| !fans.is_empty()).find_map(|fans| {
+                let plan = self.installed_plan(&fans, InstalledFanUse::Suspended);
+                plan.meets.then(|| advice(&fans, InstalledFanUse::Suspended, plan, None))
+            });
+        }
+        if exhaust.is_empty() {
+            return None;
+        }
+        let suspend = self.installed_plan(&exhaust, InstalledFanUse::Suspended);
+        let turns = exhaust.iter().any(|v| InstalledFanChange { id: v.id.clone(), use_as: InstalledFanUse::BlowsIn }.applies_to(v));
+        let reverse = turns.then(|| self.installed_plan(&exhaust, InstalledFanUse::BlowsIn));
+        // What is left to solve: the air that is missing and the one that comes in where it should go out.
+        let pending = |missing: f64, backwards: f64| missing + backwards;
+        let left = |plan: &InstalledFansPlan| pending(plan.missing_flow_m3h, plan.extractors_in_m3h);
+        let better = reverse.as_ref().filter(|r| !suspend.meets && (r.meets || left(r) < left(&suspend)));
+        let (recommended, best) = match better {
+            Some(r) => (InstalledFanUse::BlowsIn, r),
+            None => (InstalledFanUse::Suspended, &suspend),
+        };
+        let helps = best.meets || left(best) < 0.99 * pending(today.missing_flow_m3h, today.extractors_in_m3h);
+        helps.then(|| advice(&exhaust, recommended, suspend.clone(), reverse.clone()))
     }
 
     /// Everything the proposal puts in the walls, as the openings it takes.
@@ -250,7 +355,7 @@ impl AdviceInput<'_> {
         // Blown in at the rated flow by one fan of any size: the least that is missing.
         let wall = WallId::ALL.into_iter().find(|w| !self.model.walls.get(*w).party_wall);
         let with_flow = |flow: f64| {
-            let fan = wall.map(|wall| SupplyFan { id: String::new(), wall, position_m: self.model.wall_length(wall) / 2.0, height_m: supply::DEFAULT_HEIGHT_M, diameter_cm: 0.0, flow_m3h: flow, price: None, model_id: None });
+            let fan = wall.map(|wall| SupplyFan { id: String::new(), wall, position_m: self.model.wall_length(wall) / 2.0, height_m: supply::DEFAULT_HEIGHT_M, diameter_cm: 0.0, flow_m3h: flow, price: None, labor_price: None, model_id: None });
             self.run(self.scenario, &[], fan.as_slice())
         };
         // With all of it blown in and what the powered fans take on top, nothing is left to ask of the extractors.
@@ -292,12 +397,14 @@ pub fn advise(input: &AdviceInput) -> AirAdvice {
     let today = AirFlows::of(&input.run(input.scenario, &[], &[]), input.target_ach);
     let blows_in = input.supply_fans.iter().any(|f| f.works_in(input.model));
     let without_fans = blows_in.then(|| AdviceInput { supply_fans: &[], ..*input }.opening_plan());
+    let installed = input.installed_advice(&today);
     if today.balanced() {
-        return AirAdvice { action: AirAction::None, open: None, supply: None, fans_needed: without_fans.as_ref().is_some_and(|p| !p.meets), without_fans };
+        return AirAdvice { action: AirAction::None, installed, open: None, supply: None, fans_needed: without_fans.as_ref().is_some_and(|p| !p.meets), without_fans };
     }
     let open = input.opening_plan();
     AirAdvice {
         action: if open.meets { AirAction::Open } else { AirAction::Supply },
+        installed,
         fans_needed: !without_fans.as_ref().unwrap_or(&open).meets,
         supply: Some(input.supply_plan(&today)),
         open: Some(open),
@@ -309,7 +416,7 @@ pub fn advise(input: &AdviceInput) -> AirAdvice {
 mod tests {
     use super::*;
     use crate::domain::building::tests::sample_warehouse;
-    use crate::domain::building::{DataOrigin, ExistingVentilation};
+    use crate::domain::building::DataOrigin;
     use crate::domain::project::tests::test_scenario;
     use crate::engine::network::tests::{install, site};
     use crate::engine::supply::FanPlacement;
@@ -338,7 +445,7 @@ mod tests {
     }
 
     fn fan(id: &str, flow_m3h: f64) -> SupplyFan {
-        SupplyFan { id: id.into(), wall: WallId::D, position_m: 3.0, height_m: 2.5, diameter_cm: 60.0, flow_m3h, price: None, model_id: None }
+        SupplyFan { id: id.into(), wall: WallId::D, position_m: 3.0, height_m: 2.5, diameter_cm: 60.0, flow_m3h, price: None, labor_price: None, model_id: None }
     }
 
     struct Case {
@@ -350,7 +457,7 @@ mod tests {
 
     impl Case {
         fn with<T>(&self, f: impl Fn(&AdviceInput) -> T) -> T {
-            let unit = FanSpec { diameter_cm: 60.0, flow_m3h: 8000.0, height_m: None, price: None, model_id: None, placement: FanPlacement::Spread };
+            let unit = FanSpec { diameter_cm: 60.0, flow_m3h: 8000.0, height_m: None, price: None, labor_price: None, model_id: None, placement: FanPlacement::Spread };
             f(&AdviceInput {
                 model: &self.model, site: site(), scenario: &self.scenario, loads: &InternalLoads::default(), target_ach: TARGET, turbines: &self.turbines, louvers: &[],
                 supply_fans: &self.fans, fan_models: &[], roof_absorptance: None, unit: &unit, wind_order: &WallId::ALL,
@@ -436,11 +543,43 @@ mod tests {
     }
 
     #[test]
+    fn the_fans_on_site_are_stopped_or_turned_around_before_buying_more() {
+        // Nearly closed, and two fans on site that take out more than comes in.
+        let model = warehouse(30000.0);
+        let case = Case { scenario: scenario(&model, 0.02), model, turbines: install("turbine-31", 10), fans: vec![] };
+        assert!(case.flows().extractors_in_m3h > 1000.0);
+        let advice = case.advice().installed.unwrap();
+        let reverse = advice.reverse.as_ref().unwrap();
+        assert_eq!((advice.units, advice.flow_m3h, advice.recommended), (2, 30000.0, InstalledFanUse::BlowsIn), "{advice:?}");
+        assert_eq!(reverse.changes, [InstalledFanChange { id: "X1".into(), use_as: InstalledFanUse::BlowsIn }]);
+        // Turned around they blow in what they took out; stopped, no air comes in backwards but too little is renewed.
+        assert!(reverse.meets && reverse.fresh_air_m3h >= 30000.0 - 1.0 && reverse.extractors_in_m3h < 1.0);
+        assert!(!advice.suspend.meets && advice.suspend.extractors_in_m3h < 1.0 && advice.suspend.missing_flow_m3h > 0.0);
+        // Once it is done, as the plan said it would be, there is nothing left to say about them.
+        let done = Case { model: change_installed_fans(&case.model, &reverse.changes).into_owned(), ..case };
+        assert!((done.flows().ach - reverse.ach).abs() < 1e-9 && done.advice().installed.is_none());
+
+        // With the walls open, the wind and the extractors are enough: the fans only spend electricity.
+        let model = warehouse(4000.0);
+        let open = Case { scenario: scenario(&model, 1.0), model, turbines: install("turbine-31", 20), fans: vec![] };
+        let advice = open.advice();
+        let installed = advice.installed.unwrap();
+        assert_eq!((advice.action, installed.recommended, installed.suspend.meets, installed.reverse), (AirAction::None, InstalledFanUse::Suspended, true, None));
+
+        // One on the roof is only stopped.
+        let mut model = warehouse(30000.0);
+        model.existing_ventilation[0].on_roof = true;
+        let roof = Case { scenario: scenario(&model, 0.02), model, turbines: install("turbine-31", 10), fans: vec![] };
+        let installed = roof.advice().installed.unwrap();
+        assert_eq!((installed.recommended, installed.reverse), (InstalledFanUse::Suspended, None));
+    }
+
+    #[test]
     fn enough_air_needs_no_advice_and_a_closed_building_needs_fans() {
         let model = warehouse(0.0);
         let open = Case { scenario: scenario(&model, 1.0), model, turbines: install("turbine-31", 20), fans: vec![] };
         assert!(open.flows().balanced() && open.flows().natural_flow_m3h() == open.flows().fresh_air_m3h);
-        assert_eq!(open.advice(), AirAdvice { action: AirAction::None, open: None, supply: None, without_fans: None, fans_needed: false });
+        assert_eq!(open.advice(), AirAdvice { action: AirAction::None, installed: None, open: None, supply: None, without_fans: None, fans_needed: false });
         // One narrow facade to the outside and the target far away: louvers do not reach, fans do.
         let mut model = warehouse(0.0);
         for id in [WallId::A, WallId::B, WallId::C] {

@@ -32,6 +32,7 @@ import { useSession } from '@/stores/session'
 import { ProposalEditor } from './ProposalEditor'
 import { PhaseDialog } from './PhaseDialog'
 import { ProposalOptions } from './ProposalOptions'
+import type { FanChoice } from './InstalledFansEditor'
 import { MAX_TURBINES, newGroup, newLouver, newSupplyFan, proposalTitle, throatOf } from './proposal-utils'
 import { ProposalViewport, type ProposalView } from './ProposalViewport'
 import { usePhaseStages } from './stages'
@@ -179,6 +180,22 @@ export default function ProposalStep() {
         complete.note = second.note
       } else mutate(first)
       Object.assign(complete, sumPhases(first, second))
+    })
+  /** Labour is quoted for the whole project: in two phases, both have it or none does. */
+  const setLabor = (on: boolean) =>
+    draft.change((d) => {
+      const ids = pair ? [pair.first.id, pair.complete.id] : [activeProposal(d)?.id]
+      for (const p of d.proposals) if (ids.includes(p.id)) p.includesLabor = on
+    })
+  /** The fans on site are the building's: in two phases, they change with the first one and stay so. */
+  const setInstalledFans = (choices: FanChoice[]) =>
+    draft.change((d) => {
+      const ids = pair ? [pair.first.id, pair.complete.id] : [activeProposal(d)?.id]
+      for (const p of d.proposals) {
+        if (!ids.includes(p.id)) continue
+        const others = (p.installedFans ?? []).filter((c) => !choices.some((x) => x.id === c.id))
+        p.installedFans = [...others, ...choices.flatMap(({ id, useAs }) => (useAs ? [{ id, useAs }] : []))]
+      }
     })
   /** Turbines of the other phase, which the one edited keeps clear of. */
   const otherPhase = (): [number, number][] => (pair ? turbinePositions(editingSecond ? pair.first : pair.second) : [])
@@ -531,6 +548,9 @@ export default function ProposalStep() {
             // One editor per proposal: which sections start open depends on what each one holds.
             key={`${target.id}-${phaseKey}`}
             proposal={target}
+            withLabor={(pair?.complete ?? target).includesLabor}
+            onLabor={setLabor}
+            onInstalledFans={setInstalledFans}
             model={model}
             catalog={catalog}
             coatingAbsorptance={coatingAbsorptance}
@@ -550,7 +570,7 @@ export default function ProposalStep() {
             onAddLouver={addLouver}
             onAddSupplyFan={addSupplyFan}
             onCompensate={compensate}
-            air={blocked ? null : { ...air, scenario: design, bothPhases: editingSecond, onAddLouvers: (louvers) => addForAir({ louvers }), onAddFans: (fans) => addForAir({ fans }) }}
+            air={blocked ? null : { ...air, scenario: design, bothPhases: editingSecond, onAddLouvers: (louvers) => addForAir({ louvers }), onAddFans: (fans) => addForAir({ fans }), onChangeInstalled: (changes) => { setInstalledFans(changes); notify.success(ta('installedDone')) } }}
             onOpenPlan={() => setView('plan')}
             onOpenOptions={() => changeTab('options')}
           />

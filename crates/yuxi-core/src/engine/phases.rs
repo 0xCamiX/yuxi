@@ -104,7 +104,10 @@ pub fn first_phase(model: &BuildingModel, full: &Proposal, share: f64, focus: Ph
         groups,
         inlet_louvers,
         supply_fans,
+        // Changing what is on site needs no equipment: it is done from the first phase.
+        installed_fans: full.installed_fans.clone(),
         roof_coating,
+        includes_labor: full.includes_labor,
         note: String::new(),
         phase: Some(ProposalPhase { of: full.id.clone(), share, focus }),
     }
@@ -179,7 +182,9 @@ pub fn second_phase(first: &Proposal, complete: &Proposal) -> Proposal {
         groups,
         inlet_louvers: complete.inlet_louvers.iter().zip(&louvers).filter(|(_, r)| **r).map(|(o, _)| o.clone()).collect(),
         supply_fans: complete.supply_fans.iter().zip(&fans).filter(|(_, r)| **r).map(|(f, _)| f.clone()).collect(),
+        installed_fans: complete.installed_fans.iter().filter(|c| !first.installed_fans.contains(c)).cloned().collect(),
         roof_coating: complete.roof_coating.as_ref().filter(|_| paint > 1e-6).map(|c| RoofCoatingUse { coating_id: c.coating_id.clone(), coverage: paint }),
+        includes_labor: complete.includes_labor,
         note: String::new(),
         phase: None,
     }
@@ -200,6 +205,7 @@ pub fn stray_units(first: &Proposal, complete: &Proposal) -> usize {
 pub fn complete_stage(first: &Proposal, complete: &Proposal) -> Proposal {
     let extra = second_phase(complete, first);
     let mut out = complete.clone();
+    out.installed_fans.extend(extra.installed_fans.into_iter().filter(|c| !complete.installed_fans.iter().any(|x| x.id == c.id)));
     for group in extra.groups {
         match out.groups.iter_mut().find(|g| g.model_id == group.model_id && g.neck_height_m == group.neck_height_m && g.base_id == group.base_id) {
             Some(g) => {
@@ -238,6 +244,7 @@ mod tests {
     use super::*;
     use crate::domain::building::tests::{opening, sample_warehouse};
     use crate::domain::building::{HeatSource, OpeningKind, SupplyFan, WallId};
+    use crate::domain::project::{InstalledFanChange, InstalledFanUse};
     use crate::engine::layout;
 
     fn full(model: &BuildingModel, turbines: u32) -> Proposal {
@@ -247,7 +254,7 @@ mod tests {
             groups: vec![TurbineGroup { model_id: "turbine-31".into(), quantity: turbines, neck_height_m: 0.3, strategy: LayoutStrategy::Uniform, positions: layout::place(model, turbines, 50.0, LayoutStrategy::Uniform), base_id: None }],
             inlet_louvers: (0..4).map(|i| opening(&format!("R{i}"), OpeningKind::Louver, WallId::A, 3.0 + 8.0 * i as f64, 1.0, 1.0, 1.0, 1.0)).collect(),
             supply_fans: (0..4)
-                .map(|i| SupplyFan { id: format!("I{}", i + 1), wall: if i < 2 { WallId::B } else { WallId::D }, position_m: 5.0 + 10.0 * (i % 2) as f64, height_m: 2.5, diameter_cm: 60.0, flow_m3h: 8000.0, price: None, model_id: None })
+                .map(|i| SupplyFan { id: format!("I{}", i + 1), wall: if i < 2 { WallId::B } else { WallId::D }, position_m: 5.0 + 10.0 * (i % 2) as f64, height_m: 2.5, diameter_cm: 60.0, flow_m3h: 8000.0, price: None, labor_price: None, model_id: None })
                 .collect(),
             roof_coating: Some(RoofCoatingUse { coating_id: "coating-thermal".into(), coverage: 1.0 }),
             ..Default::default()
@@ -256,6 +263,21 @@ mod tests {
 
     fn oven_at(x: f64, y: f64) -> HeatSource {
         HeatSource { x_m: Some(x), y_m: Some(y), ..HeatSource::new("F1", "Oven", Some(40.0)) }
+    }
+
+    #[test]
+    fn the_fans_on_site_change_with_the_first_phase() {
+        let m = sample_warehouse();
+        let change = |id: &str, use_as| InstalledFanChange { id: id.into(), use_as };
+        let complete = Proposal { installed_fans: vec![change("X1", InstalledFanUse::BlowsIn), change("X2", InstalledFanUse::Suspended)], ..full(&m, 8) };
+        let mut first = first_phase(&m, &complete, 0.5, PhaseFocus::Spread);
+        assert_eq!(first.installed_fans, complete.installed_fans);
+        // Phase 2 has nothing left to do with them, and the finished project keeps them as phase 1 left them.
+        assert!(second_phase(&first, &complete).installed_fans.is_empty());
+        first.installed_fans.push(change("X3", InstalledFanUse::Suspended));
+        assert_eq!(complete_stage(&first, &complete).installed_fans, first.installed_fans);
+        first.installed_fans.clear();
+        assert_eq!(second_phase(&first, &complete).installed_fans, complete.installed_fans);
     }
 
     #[test]

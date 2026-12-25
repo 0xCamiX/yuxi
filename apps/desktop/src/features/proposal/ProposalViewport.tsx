@@ -4,7 +4,7 @@
 
 import { useMemo, useState } from 'react'
 import { cn } from 'cn'
-import { WindIcon } from 'lucide-react'
+import { WindIcon, XIcon } from 'lucide-react'
 import { IconButton, Spinner } from '@yuxi/ui/components/fields'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { BELOW_TOP_BAR, Glass, ViewportOverlay } from '@yuxi/ui/components/viewport'
@@ -15,6 +15,7 @@ import { Viewer3D } from '@yuxi/ui/features/viewer3d/Viewer3D'
 import { useT } from '@yuxi/ui/i18n'
 import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
 import { fanWall, isOnRoof, WALLS } from '@yuxi/ui/lib/geometry'
+import { installedFanUnits, installedFanUse } from '@yuxi/ui/lib/installed-fans'
 import type { Alternative, BuildingModel, Catalog, ExistingVentilation, Proposal, Scenario, WallId, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
 import { AirCard } from '@/features/air/AirCard'
@@ -105,7 +106,8 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   const [wall, setWall] = useState<WallId>(() => firstWall(model, proposal))
   const unitsOfExisting = (which: (v: ExistingVentilation) => boolean) => model.existingVentilation.filter(which).reduce((sum, v) => sum + v.quantity, 0)
   const unplaced = unitsOfExisting((v) => (v.kind === 'supply_fan' || (v.kind === 'exhaust_fan' && !v.onRoof)) && !v.wall)
-  const hasExhaustInWalls = model.existingVentilation.some((v) => v.kind === 'exhaust_fan' && fanWall(v))
+  const hasExhaustInWalls = model.existingVentilation.some((v) => v.kind === 'exhaust_fan' && fanWall(v) && installedFanUse(v, shown?.installedFans) !== 'blows_in')
+  const onSite = installedFanUnits(model, shown?.installedFans)
   const hasPlacedOnRoof = model.existingVentilation.some((v) => isOnRoof(v) && (v.roofSpots?.length ?? 0) > 0)
   const fansOn = (id: WallId) =>
     (shown?.supplyFans ?? []).filter((x) => x.wall === id).length + unitsOfExisting((v) => fanWall(v) === id)
@@ -128,13 +130,25 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
             />
           </Glass>
           <div className="relative min-h-0 w-full flex-1">
-            <FacadePlan className="absolute inset-0" model={model} wall={wall} proposed={shown.supplyFans ?? []} louvers={shown.inletLouvers} onMoveProposed={readOnly ? undefined : onMoveFan} />
+            <FacadePlan className="absolute inset-0" model={model} wall={wall} proposed={shown.supplyFans ?? []} louvers={shown.inletLouvers} changes={shown.installedFans} onMoveProposed={readOnly ? undefined : onMoveFan} />
           </div>
           <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <li className="flex items-center gap-1.5">
               <span className="size-2.5 rounded-full border border-dashed border-muted-foreground bg-muted-foreground/45" />
               {t('legendExistingFan')}
             </li>
+            {onSite.reversed > 0 && (
+              <li className="flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full border-2 border-primary bg-muted-foreground/45" />
+                {t('legendReversed')}
+              </li>
+            )}
+            {onSite.suspended > 0 && (
+              <li className="flex items-center gap-1.5">
+                <XIcon className="size-3 text-destructive" strokeWidth={3} aria-hidden />
+                {t('legendSuspended')}
+              </li>
+            )}
             {hasExhaustInWalls && (
               <li className="flex items-center gap-1.5">
                 <span className="size-2.5 rounded-full border border-dashed border-muted-foreground bg-background" />

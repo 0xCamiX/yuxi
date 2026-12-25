@@ -154,6 +154,7 @@ const simulation: typeof en = {
   heatFromPower: "{power} kW",
   heatInternal: "Personas, iluminación y equipos en total",
   hudWind: "Viento {wind}",
+  reversedTurbines: "Entran {flow} por {count} de {total} extractores: se saca más aire del que dejan entrar las aberturas.",
   hudLabel: "Escenario y cifras clave",
 }
 

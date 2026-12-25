@@ -77,7 +77,7 @@ export function stepStatuses(bundle: ProjectBundle, t: Translator<'workspace'>):
       : fans > 0
         ? status('complete', t.n('hintProposalSupply', fans))
         : hasMeasures(open)
-          ? status('complete', t('hintProposalCoating'))
+          ? status('complete', t(open?.roofCoating ? 'hintProposalCoating' : 'hintProposalInstalled'))
           : status('empty', t('hintProposalEmpty'))
 
   const report = reports.length > 0 ? status('complete', t.n('hintReportComplete', reports.length)) : status('empty', t('hintReportEmpty'))

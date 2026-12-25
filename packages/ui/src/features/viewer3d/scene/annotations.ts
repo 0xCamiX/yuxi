@@ -59,8 +59,8 @@ export function addDimensions({ group, model, size, ink }: SceneContext, formatL
     label.position.copy(a2).lerp(b2, 0.5).addScaledVector(outward, size * 0.03)
     group.add(label)
   }
-  dimension(v(0, 0, 0), v(length, 0, 0), v(0, -1, 0), size * 0.15, formatLength(length, 1))
-  dimension(v(0, 0, 0), v(0, width, 0), v(-1, 0, 0), size * 0.13, formatLength(width, 1))
+  dimension(v(0, 0, 0), v(length, 0, 0), v(0, -1, 0), size * 0.1, formatLength(length, 1))
+  dimension(v(0, 0, 0), v(0, width, 0), v(-1, 0, 0), size * 0.09, formatLength(width, 1))
   dimension(v(0, 0, 0), v(0, 0, eave), v(-1, -1, 0).normalize(), size * 0.045, formatLength(eave, 2))
   if (top > eave + 0.05) {
     // The highest point is dimensioned on the wall where the roof reaches it.
@@ -86,10 +86,11 @@ export function addDimensions({ group, model, size, ink }: SceneContext, formatL
 export function addNorth({ group, model, size, ink }: SceneContext, label: string) {
   const [x, y] = bearingVector(0, model.envelope.wallAAzimuthDeg)
   const direction = v(x, y, 0)
-  const origin = v(-size * 0.3, -size * 0.3, 0.05)
-  group.add(new THREE.ArrowHelper(direction, origin, size * 0.16, ink.north, size * 0.045, size * 0.028))
-  const letter = makeLabel(label, LABEL.north, size * 0.04)
-  letter.position.copy(origin).addScaledVector(direction, size * 0.2)
+  // Its middle is where it turns, so it stays off the corner whatever way the north is.
+  const origin = v(-size * 0.13, -size * 0.13, 0.05).addScaledVector(direction, -size * 0.05)
+  group.add(new THREE.ArrowHelper(direction, origin, size * 0.1, ink.north, size * 0.035, size * 0.022))
+  const letter = makeLabel(label, LABEL.north, size * 0.034)
+  letter.position.copy(origin).addScaledVector(direction, size * 0.13)
   group.add(letter)
 }
 
@@ -99,10 +100,12 @@ export function addWind({ group, model, size }: SceneContext, scenario: Scenario
   const { lengthM: length, widthM: width } = model.envelope
   const [x, y] = bearingVector(scenario.windDirectionDeg + 180, model.envelope.wallAAzimuthDeg)
   const direction = v(x, y, 0)
-  // The arrow ends just before the building, so that it fits in the default framing.
-  const from = v(length / 2, width / 2, maxHeight(model) * 1.25).addScaledVector(direction, -(0.5 * Math.max(length, width) + 0.2 * size))
-  group.add(new THREE.ArrowHelper(direction, from, size * 0.24, COLOR.wind, size * 0.06, size * 0.04))
+  // The arrow ends just before the walls, on the side the wind comes from, so that it fits in the default framing.
+  const toWall = Math.min(length / 2 / Math.max(Math.abs(x), 1e-6), width / 2 / Math.max(Math.abs(y), 1e-6))
+  const from = v(length / 2, width / 2, maxHeight(model) + size * 0.03).addScaledVector(direction, -(toWall + 0.2 * size))
+  group.add(new THREE.ArrowHelper(direction, from, size * 0.18, COLOR.wind, size * 0.05, size * 0.034))
   const text = makeLabel(label, LABEL.wind, size * 0.036)
-  text.position.copy(from).add(v(0, 0, size * 0.06))
+  // Over the head of the arrow, the end closest to the building: over the tail it would run off the view.
+  text.position.copy(from).addScaledVector(direction, size * 0.17).add(v(0, 0, size * 0.06))
   group.add(text)
 }

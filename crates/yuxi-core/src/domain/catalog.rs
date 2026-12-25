@@ -39,6 +39,13 @@ pub struct TurbineModel {
     /// In the organization's currency (`Settings.currency`).
     #[serde(default)]
     pub price: Option<f64>,
+    /// Whether the company also quotes its installation, which a proposal
+    /// quoted with labour adds.
+    #[serde(default)]
+    pub includes_labor: bool,
+    /// Labour of installing one, with its base; `None` while it is to be defined.
+    #[serde(default)]
+    pub labor_price: Option<f64>,
     #[serde(default = "yes")]
     pub active: bool,
 }
@@ -159,6 +166,12 @@ pub struct RoofCoating {
     /// Per square metre of roof, in the organization's currency.
     #[serde(default)]
     pub price_per_m2: Option<f64>,
+    /// Whether the company also quotes applying it.
+    #[serde(default)]
+    pub includes_labor: bool,
+    /// Labour of applying it, per square metre; `None` while it is to be defined.
+    #[serde(default)]
+    pub labor_price_per_m2: Option<f64>,
     #[serde(default)]
     pub note: String,
     #[serde(default = "yes")]
@@ -191,6 +204,12 @@ pub struct FanModel {
     pub power_w: Option<f64>,
     #[serde(default)]
     pub price: Option<f64>,
+    /// Whether the company also quotes its installation.
+    #[serde(default)]
+    pub includes_labor: bool,
+    /// Labour of installing one; `None` while it is to be defined.
+    #[serde(default)]
+    pub labor_price: Option<f64>,
     #[serde(default)]
     pub note: String,
     #[serde(default = "yes")]
@@ -267,6 +286,8 @@ impl Catalog {
                 curve_provisional: true,
                 power_w: Some(550.0),
                 price: None,
+                includes_labor: false,
+                labor_price: None,
                 note: note.into(),
                 active: true,
             },
@@ -278,6 +299,8 @@ impl Catalog {
                 curve_provisional: true,
                 power_w: Some(1100.0),
                 price: None,
+                includes_labor: false,
+                labor_price: None,
                 note: note.into(),
                 active: true,
             },
@@ -299,6 +322,8 @@ impl Catalog {
             test_solar_wm2: 800.0,
             test_site: "Cali".into(),
             price_per_m2: None,
+            includes_labor: false,
+            labor_price_per_m2: None,
             note: if es { "Medida en teja ondulada de fibrocemento (Eternit)." } else { "Measured on corrugated fiber-cement (Eternit) roofing." }.into(),
             active: true,
         }]
@@ -341,6 +366,8 @@ impl Catalog {
                 startup_wind_ms: 2.0,
                 correction_factor: 1.0,
                 price: None,
+                includes_labor: false,
+                labor_price: None,
                 active: true,
             },
             TurbineModel {
@@ -361,6 +388,8 @@ impl Catalog {
                 startup_wind_ms: 2.0,
                 correction_factor: 1.0,
                 price: None,
+                includes_labor: false,
+                labor_price: None,
                 active: true,
             },
         ];

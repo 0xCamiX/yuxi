@@ -71,31 +71,50 @@ export interface CostRow {
   subtotal: number | null
 }
 
+export interface ProposalCost {
+  rows: CostRow[]
+  /** Labour of what is installed; null when the proposal is quoted without it. */
+  labor: { rows: CostRow[]; /** Products without a labour price: they are not in the total. */ missing: string[]; total: number | null } | null
+  equipment: number | null
+  /** Equipment and labour; null while any price is missing. */
+  total: number | null
+}
+
+const sum = (rows: CostRow[]): number | null => rows.reduce<number | null>((total, row) => (total === null || row.subtotal === null ? null : total + row.subtotal), 0)
+
 /**
- * Turbines, bases and the coating with catalog prices, and the supply fans at the
- * price the advisor quoted. The total is null while any price is missing.
+ * Turbines, bases and the coating with catalog prices, the supply fans at the
+ * price the advisor quoted and, if the proposal has it, the labour. Follows the
+ * core's `proposal_cost`: installing a turbine covers its base.
  * `fanName` words one kind of supply fan (by its flow).
  */
-export function proposalCost(proposal: Proposal, catalog: Catalog | null, model: BuildingModel, baseFallback: string, fanName: (flowM3h: number) => string): { rows: CostRow[]; total: number | null } {
+export function proposalCost(proposal: Proposal, catalog: Catalog | null, model: BuildingModel, baseFallback: string, fanName: (flowM3h: number) => string): ProposalCost {
   const rows: CostRow[] = []
-  let total: number | null = 0
+  const labor = { rows: [] as CostRow[], missing: [] as string[] }
+  const addLabor = (name: string, quantity: number, included: boolean, unitPrice: number | null, perArea = false) => {
+    if (!included) return void (labor.missing.includes(name) || labor.missing.push(name))
+    const same = labor.rows.find((r) => r.name === name && r.unitPrice === unitPrice)
+    const total = quantity + (same?.quantity ?? 0)
+    const row: CostRow = { name, quantity: total, perArea, unitPrice, subtotal: unitPrice === null ? null : unitPrice * total }
+    if (same) Object.assign(same, row)
+    else labor.rows.push(row)
+  }
   for (const group of proposal.groups) {
     if (group.quantity <= 0) continue
     const turbine = turbineOf(catalog, group.modelId)
     const base = baseOf(catalog, model, group)
     for (const [name, unitPrice] of [[turbine?.name ?? group.modelId, turbine?.price ?? null], [base?.name ?? baseFallback, base?.price ?? null]] as [string, number | null][]) {
-      const subtotal = unitPrice === null ? null : unitPrice * group.quantity
-      rows.push({ name, quantity: group.quantity, unitPrice, subtotal })
-      total = total === null || subtotal === null ? null : total + subtotal
+      rows.push({ name, quantity: group.quantity, unitPrice, subtotal: unitPrice === null ? null : unitPrice * group.quantity })
     }
+    addLabor(turbine?.name ?? group.modelId, group.quantity, !!turbine?.includesLabor, turbine?.laborPrice ?? null)
   }
   if (proposal.roofCoating) {
     const coating = coatingOf(catalog, proposal.roofCoating.coatingId)
     const area = coatedArea(model, proposal.roofCoating)
     const unitPrice = coating?.pricePerM2 ?? null
-    const subtotal = unitPrice === null ? null : unitPrice * area
-    rows.push({ name: coating?.name ?? proposal.roofCoating.coatingId, quantity: area, perArea: true, unitPrice, subtotal })
-    total = total === null || subtotal === null ? null : total + subtotal
+    const name = coating?.name ?? proposal.roofCoating.coatingId
+    rows.push({ name, quantity: area, perArea: true, unitPrice, subtotal: unitPrice === null ? null : unitPrice * area })
+    addLabor(name, area, !!coating?.includesLabor, coating?.laborPricePerM2 ?? null, true)
   }
   // One row per kind of fan: the same catalog model, or the same flow and quoted price.
   const kinds = new Map<string, { name: string; price: number | null; count: number }>()
@@ -105,13 +124,15 @@ export function proposalCost(proposal: Proposal, catalog: Catalog | null, model:
     const kind = kinds.get(key) ?? { name: model?.name ?? fanName(fan.flowM3h), price: model ? model.price : fan.price, count: 0 }
     kind.count++
     kinds.set(key, kind)
+    addLabor(kind.name, 1, model ? model.includesLabor : fan.laborPrice !== null, model ? model.laborPrice : fan.laborPrice)
   }
   for (const kind of kinds.values()) {
-    const subtotal = kind.price === null ? null : kind.price * kind.count
-    rows.push({ name: kind.name, quantity: kind.count, unitPrice: kind.price, subtotal })
-    total = total === null || subtotal === null ? null : total + subtotal
+    rows.push({ name: kind.name, quantity: kind.count, unitPrice: kind.price, subtotal: kind.price === null ? null : kind.price * kind.count })
   }
-  return { rows, total }
+  const equipment = sum(rows)
+  const laborTotal = sum(labor.rows)
+  if (!proposal.includesLabor) return { rows, labor: null, equipment, total: equipment }
+  return { rows, labor: { ...labor, total: laborTotal }, equipment, total: equipment === null || laborTotal === null ? null : equipment + laborTotal }
 }
 
 /** Whether the open proposal carries this alternative: same models and quantities, same number of louvers. */
@@ -157,6 +178,7 @@ export function newSupplyFan(model: BuildingModel, proposal: Proposal): SupplyFa
     diameterCm,
     flowM3h: like?.flowM3h ?? DEFAULT_SUPPLY_FAN.flowM3h,
     price: like?.price ?? null,
+    laborPrice: like?.laborPrice ?? null,
     modelId: like?.modelId ?? null,
   }
 }

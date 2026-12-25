@@ -44,6 +44,9 @@ pub struct FanSpec {
     /// Price quoted by the advisor, for a fan that is not in the catalog.
     #[serde(default)]
     pub price: Option<f64>,
+    /// Labour of installing one, for a fan that is not in the catalog.
+    #[serde(default)]
+    pub labor_price: Option<f64>,
     /// Catalog fan; its diameter and rated flow replace the ones above.
     #[serde(default)]
     pub model_id: Option<String>,
@@ -186,7 +189,8 @@ pub fn place(model: &BuildingModel, extra: &[Opening], n: u32, spec: &FanSpec, w
                 height_m: z,
                 diameter_cm: spec.diameter_cm,
                 flow_m3h: spec.flow_m3h,
-                price: if spec.model_id.is_some() { None } else { spec.price },
+                price: spec.price.filter(|_| spec.model_id.is_none()),
+                labor_price: spec.labor_price.filter(|_| spec.model_id.is_none()),
                 model_id: spec.model_id.clone(),
             });
         }
@@ -248,7 +252,7 @@ mod tests {
     use crate::engine::network::{simulate, SimInput};
 
     fn spec(diameter_cm: f64, flow_m3h: f64) -> FanSpec {
-        FanSpec { diameter_cm, flow_m3h, height_m: None, price: Some(450.0), model_id: None, placement: FanPlacement::Spread }
+        FanSpec { diameter_cm, flow_m3h, height_m: None, price: Some(450.0), labor_price: None, model_id: None, placement: FanPlacement::Spread }
     }
 
     fn ach_of(m: &BuildingModel, fans: &[SupplyFan]) -> f64 {

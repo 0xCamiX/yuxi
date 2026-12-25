@@ -125,6 +125,11 @@ pub struct PathResult {
     pub effective_area_m2: f64,
     pub height_m: f64,
     pub cp: Option<f64>,
+    /// Net flow of each turbine that has its place on the roof, in the order of
+    /// its positions (m³/h, positive enters): the ones lower on the slope can
+    /// let air in while the others take it out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unit_flows_m3h: Vec<f64>,
 }
 
 /// Coefficients and intermediate values, to be able to defend each result.
@@ -764,6 +769,7 @@ pub fn simulate(input: &SimInput) -> SimResult {
     let rho = [rho_of(t[0]), rho_of(t[1])];
     let mut inflow = vec![0.0; net.groups.len()];
     let mut outflow = vec![0.0; net.groups.len()];
+    let mut units: Vec<Vec<f64>> = vec![vec![]; net.groups.len()];
     let mut fresh_air = 0.0;
     let mut through_turbines = 0.0;
     let mut reversed = 0.0;
@@ -771,6 +777,9 @@ pub fn simulate(input: &SimInput) -> SimResult {
     for (path, &mf) in net.paths.iter().zip(&flows) {
         let kind = net.groups[path.group].kind;
         let extractor = kind == PathKind::Turbine || net.groups[path.group].existing_kind == Some(ExistingVentKind::WindTurbine);
+        if extractor {
+            units[path.group].push(if mf >= 0.0 { -mf / rho[path.from] } else { -mf / rho_o } * 3600.0);
+        }
         match path.to {
             Node::Outside => {
                 if mf >= 0.0 {
@@ -850,6 +859,8 @@ pub fn simulate(input: &SimInput) -> SimResult {
             effective_area_m2: g.area,
             height_m: g.z,
             cp: g.cp,
+            // One path for all of them when nobody placed them: there is nothing to tell apart.
+            unit_flows_m3h: if g.quantity.is_some_and(|n| n as usize == units[i].len()) { std::mem::take(&mut units[i]) } else { vec![] },
         })
         .collect();
     assumptions.indoor_density = rho[0];
@@ -1284,7 +1295,7 @@ pub(crate) mod tests {
     }
 
     fn fan(id: &str, wall: WallId, position_m: f64, flow_m3h: f64) -> SupplyFan {
-        SupplyFan { id: id.into(), wall, position_m, height_m: 2.5, diameter_cm: 60.0, flow_m3h, price: None, model_id: None }
+        SupplyFan { id: id.into(), wall, position_m, height_m: 2.5, diameter_cm: 60.0, flow_m3h, price: None, labor_price: None, model_id: None }
     }
 
     fn run_with_fans(m: &BuildingModel, sc: &Scenario, turbines: &[InstalledTurbine], fans: &[SupplyFan]) -> SimResult {

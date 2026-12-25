@@ -71,6 +71,9 @@ fn coating_save(ctx: &Ctx, args: CoatingArgs) -> AppResult<SavedCoating> {
     if !(COATING_TEST_SOLAR_RANGE.0..=COATING_TEST_SOLAR_RANGE.1).contains(&c.test_solar_wm2) {
         return Err(AppError::validation(keys::ERROR_COATING_TEST_SOLAR_OUT_OF_RANGE).with("min", COATING_TEST_SOLAR_RANGE.0).with("max", COATING_TEST_SOLAR_RANGE.1));
     }
+    if !c.includes_labor {
+        c.labor_price_per_m2 = None;
+    }
     ctx.repos().catalog.save_coating(&c, &ctx.user()?.name)?;
     Ok(SavedCoating { absorptance: roof::coating_absorptance(&c), coating: c })
 }
@@ -96,10 +99,13 @@ fn fan_save(ctx: &Ctx, args: FanArgs) -> AppResult<FanModel> {
     if f.curve.len() < 2 || !first_at_zero || !rising || f.curve.iter().any(|p| !(p.flow_m3h >= 0.0)) {
         return Err(AppError::validation(keys::ERROR_FAN_CURVE_INVALID));
     }
+    if !f.includes_labor {
+        f.labor_price = None;
+    }
     // As with the turbines: the curve belongs to the engineer, prices and withdrawals to the admin.
+    let sales = |x: &FanModel| (x.price, x.includes_labor, x.labor_price, x.active);
     let catalog = ctx.repos().catalog.catalog()?;
-    let (previous_price, previous_active) = catalog.fan(&f.id).map_or((None, true), |x| (x.price, x.active));
-    if (previous_price != f.price || previous_active != f.active) && user.role < Role::Admin {
+    if catalog.fan(&f.id).map_or((None, false, None, true), sales) != sales(&f) && user.role < Role::Admin {
         return Err(AppError::forbidden(keys::ERROR_TURBINE_PRICE_ADMIN_ONLY));
     }
     ctx.repos().catalog.save_fan(&f, &user.name)?;
@@ -134,9 +140,12 @@ fn turbine_save(ctx: &Ctx, args: TurbineArgs) -> AppResult<TurbineModel> {
         return Err(AppError::validation(keys::ERROR_TURBINE_COEFFICIENTS_OUT_OF_RANGE));
     }
     // Prices and withdrawals belong to the admin; curves and calibration, to the engineer.
+    if !t.includes_labor {
+        t.labor_price = None;
+    }
+    let sales = |x: &TurbineModel| (x.price, x.includes_labor, x.labor_price, x.active);
     let catalog = ctx.repos().catalog.catalog()?;
-    let (previous_price, previous_active) = catalog.turbine(&t.id).map_or((None, true), |x| (x.price, x.active));
-    if (previous_price != t.price || previous_active != t.active) && user.role < Role::Admin {
+    if catalog.turbine(&t.id).map_or((None, false, None, true), sales) != sales(&t) && user.role < Role::Admin {
         return Err(AppError::forbidden(keys::ERROR_TURBINE_PRICE_ADMIN_ONLY));
     }
     ctx.repos().catalog.save_turbine(&t, &user.name)?;

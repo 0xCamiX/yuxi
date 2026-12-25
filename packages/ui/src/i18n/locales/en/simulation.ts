@@ -152,6 +152,7 @@ const simulation = {
   heatFromPower: "{power} kW",
   heatInternal: "People, lighting and equipment in total",
   hudWind: "Wind {wind}",
+  reversedTurbines: "{flow} comes in through {count} of {total} turbines: more air is taken out than the openings let in.",
   hudLabel: "Scenario and key figures",
 }
 

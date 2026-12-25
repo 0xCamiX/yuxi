@@ -51,13 +51,12 @@ export interface Ink {
   dimension: number
   north: number
   frame: number
-  gridMajor: number
-  gridMinor: number
+  grid: number
 }
 
 export const INK: Record<'light' | 'dark', Ink> = {
-  light: { dimension: 0x3d4a51, north: 0x1b2126, frame: 0x3d4a51, gridMajor: 0xb7c2c7, gridMinor: 0xcbd4d8 },
-  dark: { dimension: 0xb4c0c7, north: 0xdde5ea, frame: 0x9fb0b8, gridMajor: 0x3b464d, gridMinor: 0x2a3237 },
+  light: { dimension: 0x3d4a51, north: 0x1b2126, frame: 0x3d4a51, grid: 0xcbd4d8 },
+  dark: { dimension: 0xb4c0c7, north: 0xdde5ea, frame: 0x9fb0b8, grid: 0x2a3237 },
 }
 
 /** Used when the `--viewport` CSS variable cannot be resolved, and for report captures. */

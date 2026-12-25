@@ -29,6 +29,7 @@ export function ReportContents({ data, prices = true }: { data: ReportData | nul
     [withProposal && (data?.proposal?.groups.length ?? 0) > 0, t(prices ? 'contentTurbines' : 'contentTurbinesNoPrices')],
     [withProposal && (data?.proposal?.inletLouvers.length ?? 0) > 0, t('contentLouvers')],
     [withProposal && (data?.proposal?.supplyFans.length ?? 0) > 0, t('contentSupplyFans')],
+    [withProposal && (data?.proposal?.installedFans?.length ?? 0) > 0, t('contentInstalledFans')],
     [!!data?.proposal?.coating, t('contentCoating')],
     [!!data?.phases, t('contentPhases')],
     [true, t('contentBasis')],

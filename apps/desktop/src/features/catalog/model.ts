@@ -36,6 +36,8 @@ export function newTurbine(material: string): TurbineModel {
     startupWindMs: 2,
     correctionFactor: 1,
     price: null,
+    includesLabor: false,
+    laborPrice: null,
     active: true,
   }
 }
