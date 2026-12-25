@@ -89,11 +89,14 @@ export async function pickProjectFile(title: string): Promise<string | null> {
   return (await uploadFiles(await pickInBrowser('.yuxi', false)))[0] ?? null
 }
 
-/** Where to save an exported project. In the browser it goes to the bridge's data folder. */
-export async function pickSavePath(title: string, fileName: string, dataDir: string): Promise<string | null> {
+/** Kinds of file the app lets the user save. */
+const SAVED = { yuxi: 'Yuxi project', mp4: 'Video' }
+
+/** Where to save an exported project or a video. In the browser it goes to the bridge's data folder. */
+export async function pickSavePath(title: string, fileName: string, dataDir: string, extension: keyof typeof SAVED = 'yuxi'): Promise<string | null> {
   if (inTauri) {
     const { save } = await import('@tauri-apps/plugin-dialog')
-    return await save({ title, defaultPath: fileName, filters: [{ name: 'Yuxi project', extensions: ['yuxi'] }] })
+    return await save({ title, defaultPath: fileName, filters: [{ name: SAVED[extension], extensions: [extension] }] })
   }
   return `${dataDir}/${fileName}`
 }

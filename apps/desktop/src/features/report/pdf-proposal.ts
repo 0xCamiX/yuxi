@@ -6,7 +6,8 @@ import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
 import { existingRoofSpots, isOnRoof, roofPlanLines } from '@yuxi/ui/lib/geometry'
 import { changedFans, fanPlace } from '@yuxi/ui/lib/installed-fans'
 import type { ExistingVentilation, LaborQuote, ReportPhase, StageItem } from '@yuxi/ui/lib/types'
-import { CONTENT_WIDTH, INK, MARGIN, MUTED, type Cell } from './pdf-kit'
+import { INK } from './accent'
+import { CONTENT_WIDTH, MARGIN, MUTED, type Cell } from './pdf-kit'
 import { resultOf, wording, type ReportContext } from './pdf-sections'
 
 /** Turbines drawn on the plan: filled, or as rings (the ones a later phase adds). */

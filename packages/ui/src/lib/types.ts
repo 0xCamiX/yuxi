@@ -1092,6 +1092,11 @@ export interface ReportRecord { id: number; file: string; createdAt: string; aut
 /** Whether a saved report shows prices: the ones made without end their file name so. */
 export const reportHasPrices = (r: ReportRecord) => !r.file.endsWith('-no-prices.pdf')
 
+/** Shape of a proposal's video: for a screen or for a phone held upright. */
+export type VideoFormat = 'horizontal' | 'vertical'
+/** A video in the project's folder. */
+export interface VideoRecord { file: string; format: VideoFormat; createdAt: string; sizeBytes: number }
+
 export interface ProjectBundle {
   project: Project
   photos: Photo[]

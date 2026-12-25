@@ -10,8 +10,8 @@ import autoTable, { type CellDef, type Styles } from 'jspdf-autotable'
 import type { Message } from '@yuxi/ui/lib/types'
 import type { Dictionary } from '@yuxi/ui/i18n'
 import type { Formatter } from '@yuxi/ui/lib/units'
+import { INK, parseAccent, readableOn, type Rgb } from './accent'
 
-export type Rgb = [number, number, number]
 export type Cell = string | (CellDef & { content: string })
 export type ColumnStyles = Record<number, Partial<Styles>>
 export type ReportKey = keyof Dictionary['report'] & string
@@ -36,29 +36,12 @@ const TOP = 21
 /** Space kept free at the bottom for the footer. */
 const BOTTOM = 23
 
-export const INK: Rgb = [27, 33, 38]
 export const MUTED: Rgb = [92, 103, 112]
 export const RULE: Rgb = [220, 217, 209]
 export const PAPER: Rgb = [250, 249, 246]
 export const GOOD: Rgb = [29, 122, 76]
 export const SHORT: Rgb = [168, 89, 10]
 const STRIPE: Rgb = [246, 245, 241]
-const FALLBACK_ACCENT: Rgb = [13, 107, 128]
-
-/** `#rrggbb` to RGB; the house teal when empty or malformed. */
-export function parseAccent(hex: string): Rgb {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim())
-  return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : FALLBACK_ACCENT
-}
-
-/** White or ink, whichever reads better on `background`. */
-export function readableOn(background: Rgb): Rgb {
-  const [r, g, b] = background.map((c) => {
-    const v = c / 255
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 ? INK : [255, 255, 255]
-}
 
 const REPLACEMENTS: [RegExp, string][] = [
   [/[‘’‚′]/g, "'"],

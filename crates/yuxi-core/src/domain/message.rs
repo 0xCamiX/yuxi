@@ -297,6 +297,7 @@ pub mod keys {
         ERROR_NOT_FOUND_USER = "error.not_found.user";
         ERROR_NOT_FOUND_SCENARIO = "error.not_found.scenario";
         ERROR_NOT_FOUND_REPORT = "error.not_found.report";
+        ERROR_NOT_FOUND_VIDEO = "error.not_found.video";
         /// `id`
         ERROR_NOT_FOUND_TURBINE_MODEL = "error.not_found.turbine_model";
         /// `id`
@@ -483,6 +484,7 @@ pub mod keys {
         ERROR_USAGE_ALL_PROJECTS_ADMIN_ONLY = "error.usage.all_projects_admin_only";
         ERROR_REPORT_PDF_CORRUPT = "error.report.pdf_corrupt";
         ERROR_REPORT_NOT_PDF = "error.report.not_pdf";
+        ERROR_VIDEO_NOT_MP4 = "error.video.not_mp4";
         ERROR_FILE_DATA_DIR_MISSING = "error.file.data_dir_missing";
         ERROR_FILE_MISSING = "error.file.missing";
         ERROR_FILE_OUTSIDE_DATA_DIR = "error.file.outside_data_dir";

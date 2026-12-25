@@ -363,7 +363,7 @@ export function addBuilding(ctx: SceneContext, options: BuildingOptions) {
   addWalls(ctx, options.wallLabel)
   // An opening on a party wall is a data error the editor reports; it is not drawn.
   for (const opening of ctx.model.openings) if (!ctx.model.walls[opening.wall].partyWall) addOpening(ctx, opening, false, options.scenario)
-  for (const louver of options.proposal?.inletLouvers ?? []) addOpening(ctx, louver, true, options.scenario)
+  for (const louver of options.proposal?.inletLouvers ?? []) if (!ctx.model.walls[louver.wall].partyWall) addOpening(ctx, louver, true, options.scenario)
   addProposedFans(ctx, options.proposal?.supplyFans)
   addInstalledFans(ctx, options.proposal?.installedFans)
   addRoof(ctx, options.roofVisible, !!options.proposal?.roofCoating, options.roof)
