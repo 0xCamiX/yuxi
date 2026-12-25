@@ -17,6 +17,8 @@ import { rowAxis, spacingOf } from '@yuxi/ui/lib/align'
 import { fanWall, isOnRoof, WALLS } from '@yuxi/ui/lib/geometry'
 import type { Alternative, BuildingModel, Catalog, ExistingVentilation, Proposal, Scenario, WallId, WallSpot } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
+import { AirCard } from '@/features/air/AirCard'
+import { useAirBalance } from '@/features/air/useAirBalance'
 import { Segmented } from '@/features/simulation/Segmented'
 import { useStageField, type PhaseStages } from './stages'
 
@@ -36,7 +38,7 @@ function firstWall(model: BuildingModel, proposal: Proposal | null): WallId {
   return WALLS.find(withFan) ?? WALLS.find((id) => !model.walls[id].partyWall) ?? 'A'
 }
 
-export function ProposalViewport({ model, catalog, proposal, preview, view, onView, selectedGroup, onSelectGroup, onMove, fresh, onMoveFan, onApply, onStopPreview, phases, projectId, scenario, canSimulate }: {
+export function ProposalViewport({ model, catalog, proposal, preview, view, onView, selectedGroup, onSelectGroup, onMove, fresh, onMoveFan, onApply, onStopPreview, phases, projectId, scenario, canSimulate, targetAch, revision }: {
   model: BuildingModel
   catalog: Catalog | null
   /** Proposal in use (the draft being edited). */
@@ -61,6 +63,9 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   scenario: Scenario | null
   /** False while the model or the scenarios keep the engine from running. */
   canSimulate: boolean
+  targetAch: number
+  /** Changes with what the air depends on besides the proposal. */
+  revision: string
 }) {
   const t = useT('proposal')
   const te = useT('enums')
@@ -88,6 +93,10 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
   }
   const flow = useStageField(projectId, scenario?.id, shown, air && canSimulate && view === '3d')
   const spin = flow.result ? { windMs: flow.result.assumptions.turbineWindMs, fraction: flow.result.assumptions.spinFraction } : null
+  // Phase 2 works with phase 1 in: its air is that of both.
+  const second = staged?.value === 'second'
+  const airOf = second ? (phases?.options.find((s) => s.value === 'complete')?.proposal ?? null) : shown
+  const renewal = useAirBalance(projectId, { proposal: airOf }, canSimulate && view === '3d', revision)
   // Only the open proposal is edited; the other stages are drawn read-only.
   const readOnly = !!preview || (!!staged && !staged.editable)
   // Turbines picked on the plan to move together; a layout that changes lets go of them.
@@ -196,6 +205,7 @@ export function ProposalViewport({ model, catalog, proposal, preview, view, onVi
           )}
         </div>
       )}
+      {view === '3d' && <AirCard balance={renewal.balance} stale={renewal.stale} volumeM3={null} targetAch={targetAch} scenario={scenario} bothPhases={second} />}
       <ViewportOverlay corner="top-right">
         <Glass>
           <Segmented

@@ -318,6 +318,20 @@ impl Proposal {
     }
 }
 
+/// How much of the year the ventilation works: the electricity of the powered fans follows from it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Operation {
+    pub hours_per_day: f64,
+    pub days_per_week: f64,
+}
+
+impl Default for Operation {
+    fn default() -> Self {
+        Operation { hours_per_day: 10.0, days_per_week: 6.0 }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Parameters {
@@ -330,6 +344,8 @@ pub struct Parameters {
     /// Month (1 to 12) the scenarios are generated from; `None` uses the hottest.
     #[serde(default)]
     pub design_month: Option<u32>,
+    #[serde(default)]
+    pub operation: Operation,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -494,7 +510,7 @@ pub(crate) mod tests {
             status: ProjectStatus::Capture,
             measurements: SiteMeasurements { length_m: Some(30.0), width_m: Some(20.0), eave_height_m: Some(6.0), reference_description: String::new(), reference_length_m: None },
             consent: Consent::default(),
-            parameters: Parameters { target_ach: 6.0, max_indoor_temp_c: None, loads: InternalLoads::default(), design_month: None },
+            parameters: Parameters { target_ach: 6.0, max_indoor_temp_c: None, loads: InternalLoads::default(), design_month: None, operation: Operation::default() },
             climate: None,
             scenarios: vec![],
             proposals: vec![],

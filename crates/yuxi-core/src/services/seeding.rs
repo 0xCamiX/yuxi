@@ -6,7 +6,7 @@ use crate::domain::building::{BuildingModel, DataOrigin, HeatSource, Opening, Op
 use crate::domain::catalog::Catalog;
 use crate::domain::climate::{city_climate, generate_scenarios};
 use crate::domain::message::AppResult;
-use crate::domain::project::{Client, Consent, InternalLoads, Location, LocationSource, Parameters, Project, ProjectStatus, Shelter, SiteMeasurements, Terrain};
+use crate::domain::project::{Client, Consent, InternalLoads, Location, LocationSource, Operation, Parameters, Project, ProjectStatus, Shelter, SiteMeasurements, Terrain};
 use crate::domain::settings::{Locale, Preferences, Role, User};
 use crate::ports::repository::Repositories;
 
@@ -79,7 +79,7 @@ pub fn sample_project(locale: Locale, id: &str, author: &str, ai_budget_usd: f64
             reference_length_m: Some(4.0),
         },
         consent: Consent { granted: false, note: text(locale, "Demo project with no photos or client data.", "Proyecto de demostración sin fotos ni datos de clientes."), ..Default::default() },
-        parameters: Parameters { target_ach: 6.0, max_indoor_temp_c: Some(26.0), loads: InternalLoads { people: 8, heat_per_person_w: 100.0, lighting_w_m2: 8.0 }, design_month: None },
+        parameters: Parameters { target_ach: 6.0, max_indoor_temp_c: Some(26.0), loads: InternalLoads { people: 8, heat_per_person_w: 100.0, lighting_w_m2: 8.0 }, design_month: None, operation: Operation::default() },
         climate: Some(climate),
         scenarios,
         proposals: vec![],

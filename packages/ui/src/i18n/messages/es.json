@@ -13,7 +13,7 @@
   "engine.supply_fan_operating_point": "{name}: contra {pressure:num0} Pa entrega {flow:flow_m3h}, el {share:pct} de su caudal de placa.",
   "engine.supply_fan_without_outlet": "Los inyectores no tienen por dónde dejar salir el aire: no hay ninguna abertura abierta ni extractor. Su caudal se toma como cero.",
   "engine.temperature_capped": "Sin ventilación suficiente, el modelo de una zona da una temperatura irreal; se muestra el tope de {cap:temp_delta_c} sobre el exterior.",
-  "engine.turbine_backflow": "Entra aire por algún extractor: el viento sobre las fachadas presuriza el recinto menos que la succión disponible.",
+  "engine.turbine_backflow": "Por algún extractor entra aire en vez de salir: el recinto necesita más aire del que dejan entrar las aberturas y los inyectores. Abra más aberturas o agregue inyectores.",
   "engine.turbine_not_spinning": "{name}: con {wind:speed_ms} a la altura de la turbina no gira (arranca cerca de {startup:speed_ms}); trabaja solo por efecto chimenea.",
   "engine.wind_beyond_curve": "{name}: el viento supera el último punto de la curva; se usa el último caudal medido.",
   "error.ai.billing": "La API de Claude respondió con un error: hay un problema de facturación en la cuenta de la API de Claude.",

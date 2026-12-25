@@ -78,11 +78,9 @@ pub fn centre_height(model: &BuildingModel, diameter_m: f64, wanted: f64) -> Opt
     (high >= low).then(|| round2(wanted.clamp(low, high)))
 }
 
-/// Stretches of the exterior walls a fan whose ring spans `bottom` to `top`
-/// can take: clear of the wall ends and of every opening at that height.
-fn free_stretches(model: &BuildingModel, extra: &[Opening], bottom: f64, top: f64) -> Vec<(WallId, f64, f64)> {
-    // The fans already installed take their square of wall too.
-    let installed: Vec<Opening> = model
+/// The square of wall each fan already installed takes, as an opening.
+pub fn installed_footprints(model: &BuildingModel) -> Vec<Opening> {
+    model
         .existing_ventilation
         .iter()
         .filter_map(|v| {
@@ -91,7 +89,13 @@ fn free_stretches(model: &BuildingModel, extra: &[Opening], bottom: f64, top: f6
             Some(v.wall_spots(model).into_iter().map(move |s| Opening { wall, position_m: s.position_m, width_m: d, height_m: d, sill_height_m: (s.height_m - d / 2.0).max(0.0), ..SupplyFan::footprint_like() }))
         })
         .flatten()
-        .collect();
+        .collect()
+}
+
+/// Stretches of the exterior walls a fan whose ring spans `bottom` to `top`
+/// can take: clear of the wall ends and of every opening at that height.
+fn free_stretches(model: &BuildingModel, extra: &[Opening], bottom: f64, top: f64) -> Vec<(WallId, f64, f64)> {
+    let installed = installed_footprints(model);
     let mut stretches = vec![];
     for id in WallId::ALL.into_iter().filter(|id| !model.walls.get(*id).party_wall) {
         let length = model.wall_length(id);
@@ -190,30 +194,31 @@ pub fn place(model: &BuildingModel, extra: &[Opening], n: u32, spec: &FanSpec, w
     fans
 }
 
-/// Smallest number of fans of the chosen unit that reaches `target_ach`.
-/// `ach` simulates the design scenario with the proposal's other measures and
-/// the given fans. Without a way to meet it, the walls are filled and the
-/// result says so.
-pub fn size(model: &BuildingModel, extra: &[Opening], spec: &FanSpec, wind_order: &[WallId], scenario_id: &str, target_ach: f64, ach: impl Fn(&[SupplyFan]) -> f64) -> SupplySizing {
-    let ach_without = ach(&[]);
+/// Smallest number of fans of the chosen unit that is enough. `run` simulates
+/// the design scenario with the proposal's other measures and the given fans:
+/// it returns the air changes and whether they are enough (the target is met
+/// and no extractor lets air in). Without a way to meet it, the walls are
+/// filled and the result says so.
+pub fn size(model: &BuildingModel, extra: &[Opening], spec: &FanSpec, wind_order: &[WallId], scenario_id: &str, target_ach: f64, run: impl Fn(&[SupplyFan]) -> (f64, bool)) -> SupplySizing {
+    let (ach_without, enough_without) = run(&[]);
     let cap = if spec.flow_m3h > 0.0 { capacity(model, extra, spec) } else { 0 };
-    let result = |fans: Vec<SupplyFan>, ach_with: f64| SupplySizing {
+    let result = |fans: Vec<SupplyFan>, ach_with: f64, meets: bool| SupplySizing {
         scenario_id: scenario_id.to_string(),
         target_ach,
         ach_without,
         ach_with,
         quantity: fans.len() as u32,
         capacity: cap,
-        meets: ach_with >= target_ach - 1e-9,
+        meets,
         fans,
     };
-    if ach_without >= target_ach - 1e-9 || cap == 0 {
-        return result(vec![], ach_without);
+    if enough_without || cap == 0 {
+        return result(vec![], ach_without, enough_without);
     }
     let most = place(model, extra, cap, spec, wind_order);
-    let ach_most = ach(&most);
-    if ach_most < target_ach {
-        return result(most, ach_most);
+    let (ach_most, enough) = run(&most);
+    if !enough {
+        return result(most, ach_most, false);
     }
     // The air changes grow with the quantity: bisection on the first that complies.
     let (mut lo, mut hi) = (0u32, cap);
@@ -221,15 +226,15 @@ pub fn size(model: &BuildingModel, extra: &[Opening], spec: &FanSpec, wind_order
     while hi - lo > 1 {
         let mid = (lo + hi) / 2;
         let fans = place(model, extra, mid, spec, wind_order);
-        let reached = ach(&fans);
-        if reached >= target_ach {
+        let (reached, enough) = run(&fans);
+        if enough {
             hi = mid;
             best = (fans, reached);
         } else {
             lo = mid;
         }
     }
-    result(best.0, best.1)
+    result(best.0, best.1, true)
 }
 
 #[cfg(test)]
@@ -351,7 +356,8 @@ mod tests {
     fn sizing_finds_the_fewest_fans_that_reach_the_target() {
         let m = sample_warehouse();
         let target = 6.0;
-        let s = size(&m, &[], &spec(60.0, 8000.0), &[], "calm", target, |fans| ach_of(&m, fans));
+        let run = |fans: &[SupplyFan]| (ach_of(&m, fans), ach_of(&m, fans) >= target);
+        let s = size(&m, &[], &spec(60.0, 8000.0), &[], "calm", target, run);
         assert!(s.ach_without < target, "{s:?}");
         assert!(s.meets && s.ach_with >= target, "{s:?}");
         assert_eq!(s.quantity as usize, s.fans.len());
@@ -359,10 +365,10 @@ mod tests {
         let fewer = place(&m, &[], s.quantity - 1, &spec(60.0, 8000.0), &[]);
         assert!(ach_of(&m, &fewer) < target);
         // Already compliant: no fans.
-        let none = size(&m, &[], &spec(60.0, 8000.0), &[], "calm", 0.1, |fans| ach_of(&m, fans));
+        let none = size(&m, &[], &spec(60.0, 8000.0), &[], "calm", 0.1, |fans| (ach_of(&m, fans), ach_of(&m, fans) >= 0.1));
         assert_eq!((none.quantity, none.meets), (0, true));
         // Out of reach: the walls are filled and it says so.
-        let small = size(&m, &[], &spec(30.0, 200.0), &[], "calm", target, |fans| ach_of(&m, fans));
+        let small = size(&m, &[], &spec(30.0, 200.0), &[], "calm", target, run);
         assert_eq!((small.quantity, small.meets), (small.capacity, false));
         assert!(small.ach_with > small.ach_without);
     }

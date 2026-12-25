@@ -297,6 +297,12 @@ try {
   await saved()
   check(!(await ceiling()).exists, 'the ceiling can be taken away again')
 
+  // The volume of air to renew, over the 3D view of the model.
+  await id('air-card').waitFor({ timeout: 30000 })
+  await page.getByText('Has to come in', { exact: false }).first().waitFor()
+  check(/^[\d,.]+ m³$/.test((await id('air-volume').innerText()).trim()), 'the model says how much air has to be renewed')
+  await shot('model-air', 800)
+
   console.log('3. Climate and scenarios')
   await step('climate')
   check((await id('scenarios').locator('tbody tr').count()) >= 3, 'the three default scenarios are listed')
@@ -331,6 +337,8 @@ try {
   await page.getByRole('option', { name: 'Thermal roof paint' }).click()
   await saved()
   check(await id('proposal-coating').getByText('less on the roof surface (Cali)').isVisible(), 'the thermal paint shows the field test behind it')
+  await id('air-advice-short').waitFor({ timeout: 30000 })
+  check((await id('air-volume').innerText()).includes('4,200'), 'the 3D view of the proposal shows the volume to renew')
   await shot('proposal-applied', 1500)
   // A second option from the recommendation; the first one is chosen as final.
   await id('proposal-step').getByRole('tab', { name: 'Recommendation' }).click()
@@ -380,6 +388,15 @@ try {
   await id('proposal-new').click()
   await id('proposal-new-supply').click()
   await saved()
+  // An empty option says what is missing and adds the fans that give it; the sizing below replaces them.
+  const advice = (action) => page.locator(`[data-testid="air-advice"][data-action="${action}"]`)
+  await advice('open').or(advice('supply')).first().waitFor({ timeout: 30000 })
+  await shot('proposal-air-advice', 800)
+  await id('air-add-fans').click()
+  await advice('none').waitFor({ timeout: 30000 })
+  await saved()
+  const balance = (await api('air_balance', { projectId, proposal: (await api('project_get', { id: projectId })).data.project.proposals.at(-1) })).data
+  check(balance.missingFlowM3h === 0 && balance.supplyInM3h > 0 && balance.energy.co2eKgYear > 0, 'the fans it asks for bring in the air that was missing, with their carbon footprint')
   // The catalog's 24" wall fan, on the windward wall first.
   await id('supply-placement').click()
   await page.getByRole('option', { name: 'Windward wall first' }).click()
@@ -450,6 +467,7 @@ try {
   check(bundle.ok && bundle.data.project.status === 'reported', 'the project status becomes "reported"')
   const pdf = readFileSync((await api('report_path', { projectId, file: bundle.data.reports[0].file })).data.path, 'latin1')
   check(['Points measured with a thermal camera', 'Ridge beam', '52.4 °C'].every((text) => pdf.includes(text)) && !pdf.includes('Picture not available'), 'the PDF shows the thermal picture with its point and its temperature')
+  check(['Air to renew', 'Volume to renew', 'Air still missing', 'Carbon footprint of the ventilation', 'Footprint avoided'].every((text) => pdf.includes(text)), 'the PDF shows the volume to renew and the carbon footprint')
   await shot('report-generated')
   // Sharing is offered in the project header, but nothing can be published until an administrator sets the service up.
   await id('project-share').click()

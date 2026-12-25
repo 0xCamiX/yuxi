@@ -7,7 +7,7 @@ use crate::clock;
 use crate::domain::building::{ModelOrigin, UseType};
 use crate::domain::catalog::{ach_range, heat_per_person};
 use crate::domain::message::{keys, AppError, AppResult};
-use crate::domain::project::{Client, Consent, InternalLoads, Location, Parameters, Project, ProjectStatus, ProjectSummary, SiteMeasurements};
+use crate::domain::project::{Client, Consent, InternalLoads, Location, Operation, Parameters, Project, ProjectStatus, ProjectSummary, SiteMeasurements};
 use crate::domain::settings::Role;
 use crate::domain::share::ShareStatus;
 use crate::services::seeding;
@@ -59,6 +59,7 @@ fn project_create(ctx: &Ctx, args: CreateArgs) -> AppResult<ProjectBundle> {
             max_indoor_temp_c: None,
             loads: InternalLoads { people: 0, heat_per_person_w: heat_per_person(args.use_type), lighting_w_m2: 8.0 },
             design_month: None,
+            operation: Operation::default(),
         },
         climate: None,
         scenarios: vec![],

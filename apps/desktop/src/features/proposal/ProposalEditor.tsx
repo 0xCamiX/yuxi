@@ -12,6 +12,7 @@ import { useScenarioName } from '@yuxi/ui/features/simulation/labels'
 import { useT } from '@yuxi/ui/i18n'
 import type { BuildingModel, Catalog, FanSpec, Proposal, Scenario, Simulation, SupplySizing, TurbineGroup } from '@yuxi/ui/lib/types'
 import { useUnits } from '@yuxi/ui/lib/units'
+import { AirSection, type AirSectionProps } from '@/features/air/AirSection'
 import { resultFor } from '@/features/simulation/useSimulation'
 import { useWorkspaceNav } from '@/features/workspace/navigation'
 import { CoatingEditor } from './CoatingEditor'
@@ -20,7 +21,7 @@ import { LouversEditor } from './LouversEditor'
 import { composedTitle, proposalCost } from './proposal-utils'
 import { SupplyFansEditor } from './SupplyFansEditor'
 
-export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, currency, scenarios, targetAch, simulation, simulating, selectedGroup, onSelectGroup, onChange, onRedistribute, onAddUnit, keepManual, onKeepManual, onAddGroup, onAddLouver, onAddSupplyFan, onCompensate, onOpenPlan, onOpenOptions }: {
+export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, currency, scenarios, targetAch, simulation, simulating, selectedGroup, onSelectGroup, onChange, onRedistribute, onAddUnit, keepManual, onKeepManual, onAddGroup, onAddLouver, onAddSupplyFan, onCompensate, air, onOpenPlan, onOpenOptions }: {
   proposal: Proposal
   model: BuildingModel
   catalog: Catalog | null
@@ -45,6 +46,8 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
   onAddSupplyFan: () => void
   /** Sizes the supply fans of `fan` for the target and puts them in the proposal. */
   onCompensate: (fan: FanSpec) => Promise<SupplySizing | undefined>
+  /** The air it renews and what is missing; null while it cannot be simulated. */
+  air: AirSectionProps | null
   onOpenPlan: () => void
   /** Shows every proposal, where one is marked as final, duplicated, split or removed. */
   onOpenOptions: () => void
@@ -89,6 +92,8 @@ export function ProposalEditor({ proposal, model, catalog, coatingAbsorptance, c
           </Field>
         </div>
       </Section>
+
+      {air && <AirSection {...air} />}
 
       <Section title={t('groupsTitle')} description={t('groupsHint')}>
         <div className="flex flex-col gap-3">

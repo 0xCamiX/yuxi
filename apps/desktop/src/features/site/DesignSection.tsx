@@ -46,6 +46,14 @@ export function DesignSection({ project, change }: SectionProps) {
         <Field label={t('maxIndoorTemp')} hint={t('maxIndoorTempHint')}>
           <QuantityField quantity="temp" value={project.parameters.maxIndoorTempC} optional min={10} max={45} decimals={1} onChange={(v) => change((p) => void (p.parameters.maxIndoorTempC = v))} />
         </Field>
+        <FieldGrid columns={2}>
+          <Field label={t('hoursPerDay')} hint={t('operationHint')}>
+            <NumberField value={project.parameters.operation.hoursPerDay} min={0} max={24} decimals={1} onChange={(v) => v !== null && change((p) => void (p.parameters.operation.hoursPerDay = v))} />
+          </Field>
+          <Field label={t('daysPerWeek')}>
+            <NumberField value={project.parameters.operation.daysPerWeek} min={0} max={7} decimals={1} onChange={(v) => v !== null && change((p) => void (p.parameters.operation.daysPerWeek = v))} />
+          </Field>
+        </FieldGrid>
       </FieldGrid>
     </Section>
   )

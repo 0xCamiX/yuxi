@@ -243,7 +243,7 @@ export function toProject(v: Visit, now: string): Project {
     status: 'model',
     measurements: { lengthM: v.lengthM, widthM: v.widthM, eaveHeightM: v.eaveHeightM, referenceDescription: v.referenceDescription, referenceLengthM: v.referenceLengthM },
     consent: { granted: v.consent.granted, grantedBy: v.consent.by, date: v.consent.granted ? v.date : '', method: v.consent.method, note: '' },
-    parameters: { targetAch: Math.round(min + 0.2 * (max - min)), maxIndoorTempC: v.maxIndoorTempC, loads: { people: v.people ?? 0, heatPerPersonW: personW, lightingWM2: 8 }, designMonth: null },
+    parameters: { targetAch: Math.round(min + 0.2 * (max - min)), maxIndoorTempC: v.maxIndoorTempC, loads: { people: v.people ?? 0, heatPerPersonW: personW, lightingWM2: 8 }, designMonth: null, operation: { hoursPerDay: 10, daysPerWeek: 6 } },
     climate: null, scenarios: [], proposals: [], activeProposalId: null,
     skippedShots: SHOTS.filter((s) => s.required && v.photos[s.id] === 'skipped').map((s) => s.id),
     aiBudgetUsd: 5,

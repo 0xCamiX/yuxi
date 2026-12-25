@@ -106,6 +106,9 @@ const site = {
   targetAch: "Target air changes per hour",
   targetAchHint: "Recommended for “{use}”: {min} to {max} (DIN 1946).",
   targetAchOutside: "The target is outside that range.",
+  hoursPerDay: "Hours a day it works",
+  daysPerWeek: "Days a week",
+  operationHint: "For the electricity and the carbon footprint in the report.",
   maxIndoorTemp: "Maximum indoor temperature wanted",
   maxIndoorTempHint: "Optional. It is compared with the result.",
 

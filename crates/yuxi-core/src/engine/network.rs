@@ -25,7 +25,7 @@ use crate::domain::settings::Locale;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const ENGINE_VERSION: &str = "1.1.0";
+pub const ENGINE_VERSION: &str = "1.2.0";
 
 /// Discharge coefficient of windows, doors and gates.
 pub const OPENING_CD: f64 = 0.65;
@@ -165,8 +165,13 @@ pub struct SimResult {
     pub outdoor_temp_c: f64,
     pub indoor_temp_c: f64,
     pub attic_temp_c: Option<f64>,
-    /// Outdoor air that enters the occupied space.
+    /// Outdoor air that enters the occupied space through the openings and the
+    /// supply fans. What comes in backwards through an extractor is left out.
     pub fresh_air_m3h: f64,
+    /// Outdoor air that comes in through the wind turbines, which then work
+    /// backwards: the building is asked for more air than its inlets let in.
+    #[serde(default)]
+    pub reversed_m3h: f64,
     pub ach: f64,
     pub minutes_per_air_change: Option<f64>,
     /// Air that leaves through the proposal's turbines.
@@ -761,9 +766,11 @@ pub fn simulate(input: &SimInput) -> SimResult {
     let mut outflow = vec![0.0; net.groups.len()];
     let mut fresh_air = 0.0;
     let mut through_turbines = 0.0;
+    let mut reversed = 0.0;
     let mut turbine_backflow = false;
     for (path, &mf) in net.paths.iter().zip(&flows) {
         let kind = net.groups[path.group].kind;
+        let extractor = kind == PathKind::Turbine || net.groups[path.group].existing_kind == Some(ExistingVentKind::WindTurbine);
         match path.to {
             Node::Outside => {
                 if mf >= 0.0 {
@@ -775,11 +782,13 @@ pub fn simulate(input: &SimInput) -> SimResult {
                 } else {
                     let q = -mf / rho_o * 3600.0;
                     inflow[path.group] += q;
-                    if path.from == 0 {
+                    // A turbine that lets air in is not renewing the building: with
+                    // powered fans pulling, that air goes from the roof straight to them.
+                    if extractor {
+                        reversed += q;
+                        turbine_backflow |= q > 1.0;
+                    } else if path.from == 0 {
                         fresh_air += q;
-                    }
-                    if kind == PathKind::Turbine && q > 1.0 {
-                        turbine_backflow = true;
                     }
                 }
             }
@@ -877,6 +886,7 @@ pub fn simulate(input: &SimInput) -> SimResult {
         indoor_temp_c: t[0],
         attic_temp_c: net.two_zones.then_some(t[1]),
         fresh_air_m3h: fresh_air,
+        reversed_m3h: reversed,
         ach,
         minutes_per_air_change: (ach > 1e-6).then(|| 60.0 / ach),
         turbine_flow_m3h: through_turbines,
@@ -1171,6 +1181,33 @@ pub(crate) mod tests {
         let f = r.paths.iter().find(|t| t.id == "F1").unwrap();
         assert!((f.outflow_m3h - 10000.0).abs() < 1.0);
         assert!((r.fresh_air_m3h - 10000.0).abs() < 60.0, "{}", r.fresh_air_m3h);
+    }
+
+    #[test]
+    fn air_that_comes_in_through_an_extractor_is_not_a_renewal() {
+        // Powered fans pull more than the openings let in: the turbines work backwards.
+        let mut m = sample_warehouse();
+        m.existing_ventilation = vec![existing("F1", ExistingVentKind::ExhaustFan, "", None, None, Some(20000.0))];
+        let mut sc = test_scenario(8.0, 28.0, 750.0);
+        for id in ["P1", "V1", "V2"] {
+            sc.opening_states.insert(id.into(), 0.1);
+        }
+        let turbines = install("turbine-31", 10);
+        let r = run_with_fans(&m, &sc, &turbines, &[]);
+        let turbine = r.paths.iter().find(|p| p.kind == PathKind::Turbine).unwrap();
+        assert!(turbine.inflow_m3h > 1000.0 && has(&r, keys::ENGINE_TURBINE_BACKFLOW), "{turbine:?}");
+        assert!((r.reversed_m3h - turbine.inflow_m3h).abs() < 1e-6);
+        // Only what the openings let in counts, and the turbines take some of it away from them.
+        let openings: f64 = r.paths.iter().filter(|p| p.kind == PathKind::Opening).map(|p| p.inflow_m3h).sum();
+        assert!((r.fresh_air_m3h - openings).abs() < 1e-6 && (r.ach - openings / m.occupied_volume()).abs() < 1e-9);
+        assert!(r.ach < run_with_fans(&m, &sc, &[], &[]).ach);
+        // Turbines that were already there are told apart in the same way.
+        m.existing_ventilation.push(ExistingVentilation { quantity: 10, ..existing("X1", ExistingVentKind::WindTurbine, "", Some(50.0), None, None) });
+        let old = run_with_fans(&m, &sc, &[], &[]);
+        assert!(old.reversed_m3h > 1000.0 && has(&old, keys::ENGINE_TURBINE_BACKFLOW));
+        // With enough air blown in, they extract again.
+        let fed = run_with_fans(&m, &sc, &turbines, &[fan("I1", WallId::B, 10.0, 60000.0)]);
+        assert!(fed.reversed_m3h < 1.0 && !has(&fed, keys::ENGINE_TURBINE_BACKFLOW) && fed.turbine_flow_m3h > 5000.0);
     }
 
     fn existing(id: &str, kind: ExistingVentKind, description: &str, throat_cm: Option<f64>, area_m2: Option<f64>, flow_m3h: Option<f64>) -> ExistingVentilation {
