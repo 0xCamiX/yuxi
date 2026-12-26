@@ -89,6 +89,7 @@ try {
   const [first, second] = recommendation.alternatives.map((a) => a.proposal)
   // The example of the guide for clients is this same project as it comes, with that first alternative.
   const sampleToday = (await core('simulate', { projectId })).current.find((r) => r.scenarioId === 'mean-wind')
+  await core('scenarios_day_night', { projectId, include: true })
   const project = (await core('project_get', { id: projectId })).project
   project.client = { name: 'Textiles del Valle', contact: 'Marta Ruiz', phone: '+57 300 555 0101', email: 'marta@textiles.example' }
   project.proposals = [
@@ -147,6 +148,8 @@ try {
   check((await page.content()).includes('Ventilación Andina') && (await id('share-status').innerText()) === 'Propuesta final', 'it carries the company and says the proposal is the final one')
   const text = await page.locator('body').innerText()
   check(!/300 555|marta@|Marta Ruiz/.test(await page.content()), "the client's contact details are nowhere in the page")
+  const temperatures = (await id('share-peak').innerText()).replace(/\s+/g, ' ')
+  check(/Máxima pico del día \d+,\d °C/.test(temperatures) && /Promedio día y noche \d+,\d °C/.test(temperatures), 'it tells the peak temperature of the day apart from the average of the day and the night')
   check(/Renovaciones de aire por hora/i.test(text) && /→/.test(await id('share-summary').innerText()), 'the summary compares today with the proposal')
   await id('share-scene').locator('canvas').waitFor({ timeout: 60000 })
   await shot('link-top', 3500)

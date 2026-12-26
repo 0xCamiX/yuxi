@@ -3,10 +3,10 @@
 use crate::app::core::{Ctx, ProjectBundle};
 use crate::app::registry::{MinRole, Registry};
 use crate::clock;
-use crate::domain::climate::{city_climate, generate_scenarios, summarize};
+use crate::domain::climate::{city_climate, day_night_scenario, generate_scenarios, summarize};
 use crate::domain::message::{keys, AppError, AppResult};
 use crate::domain::places::NamedPoint;
-use crate::domain::project::{Project, Scenario};
+use crate::domain::project::{Project, Scenario, ScenarioKind};
 use crate::services::map_link::{self, Located};
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +17,7 @@ pub fn register(r: &mut Registry) {
     r.register("climate_download", MinRole::Advisor, climate_download);
     r.register("climate_use_city", MinRole::Advisor, climate_use_city);
     r.register("scenarios_generate", MinRole::Advisor, scenarios_generate);
+    r.register("scenarios_day_night", MinRole::Advisor, scenarios_day_night);
 }
 
 fn check_coordinates(lat: f64, lon: f64) -> AppResult<()> {
@@ -64,13 +65,21 @@ fn location_from_link(ctx: &Ctx, args: LinkArgs) -> AppResult<Located> {
     Ok(located)
 }
 
-/// Rebuilds the three default scenarios from the stored climate. Custom
+/// Rebuilds the scenarios of the stored climate: the three default ones and
+/// the average of the day and the night when the project includes it. Custom
 /// scenarios are kept, and so are the opening states and occupancy of each
-/// default one.
+/// generated one.
 fn regenerate_scenarios(project: &mut Project) {
     let Some(climate) = &project.climate else { return };
     let previous = std::mem::take(&mut project.scenarios);
     let mut fresh = generate_scenarios(climate, project.parameters.design_month);
+    if let Some(old) = previous.iter().find(|s| s.kind == ScenarioKind::DayNight) {
+        let average = day_night_scenario(climate, project.parameters.design_month);
+        if old.is_design && average.is_some() {
+            fresh.iter_mut().for_each(|s| s.is_design = false);
+        }
+        fresh.extend(average.map(|s| Scenario { is_design: old.is_design, ..s }));
+    }
     for n in &mut fresh {
         if let Some(old) = previous.iter().find(|x| x.id == n.id) {
             n.opening_states = old.opening_states.clone();
@@ -165,6 +174,39 @@ fn scenarios_generate(ctx: &Ctx, args: GenerateArgs) -> AppResult<ProjectBundle>
     }
     project.parameters.design_month = args.month;
     regenerate_scenarios(&mut project);
+    ctx.core.touch(&mut project)?;
+    ctx.core.bundle(&args.project_id)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DayNightArgs {
+    project_id: String,
+    include: bool,
+}
+
+/// Includes the average of the day and the night among the scenarios, or takes
+/// it out. The others stay as the advisor left them.
+fn scenarios_day_night(ctx: &Ctx, args: DayNightArgs) -> AppResult<ProjectBundle> {
+    let mut project = ctx.repos().projects.get(&args.project_id)?;
+    let included = project.scenarios.iter().any(|s| s.kind == ScenarioKind::DayNight);
+    if args.include && !included {
+        let average = project.climate.as_ref().and_then(|c| day_night_scenario(c, project.parameters.design_month));
+        let mut average = average.ok_or_else(|| AppError::validation(keys::ERROR_CLIMATE_MISSING))?;
+        // The doors start as in the design scenario, like in any other the advisor adds.
+        if let Some(design) = project.scenarios.iter().find(|s| s.is_design) {
+            average.opening_states = design.opening_states.clone();
+        }
+        let at = project.scenarios.iter().position(|s| s.kind == ScenarioKind::Custom).unwrap_or(project.scenarios.len());
+        project.scenarios.insert(at, average);
+    } else if !args.include && included {
+        project.scenarios.retain(|s| s.kind != ScenarioKind::DayNight);
+        if !project.scenarios.iter().any(|s| s.is_design) {
+            if let Some(s) = project.scenarios.iter_mut().find(|s| s.kind == ScenarioKind::MeanWind) {
+                s.is_design = true;
+            }
+        }
+    }
     ctx.core.touch(&mut project)?;
     ctx.core.bundle(&args.project_id)
 }

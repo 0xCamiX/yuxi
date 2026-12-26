@@ -70,6 +70,7 @@ export default function ClimateStep() {
   const download = () => coreTask('download', () => run('climate_download', { projectId }), t('downloaded'))
   const useCity = (city: string) => coreTask('city', () => run('climate_use_city', { projectId, city }), t('cityLoaded', { city }))
   const designMonth = (month: number | null) => coreTask('scenarios', () => run('scenarios_generate', { projectId, month }), t('scenariosUpdated'))
+  const dayNight = (include: boolean) => coreTask('day-night', () => run('scenarios_day_night', { projectId, include }), t('scenariosUpdated'))
   const addScenario = () => change((p) => addCustomScenario(p, (n) => t('customName', { n })))
 
   const hasPoint = project.location.lat !== null && project.location.lon !== null
@@ -93,7 +94,7 @@ export default function ClimateStep() {
         </header>
         {/* The climate and the design month come from the saved project; the location may still be a draft. */}
         <ClimateSection project={{ ...bundle.project, location: project.location, scenarios: project.scenarios }} provider={provider} busy={busy} onDownload={download} onUseCity={useCity} onDesignMonth={designMonth} />
-        <ScenariosSection scenarios={project.scenarios} change={change} onAdd={addScenario} />
+        <ScenariosSection scenarios={project.scenarios} busy={busy !== null} change={change} onAdd={addScenario} onDayNight={dayNight} />
         {hasOpenings && project.scenarios.length > 0 && (
           <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground" data-testid="climate-openings">
             {t('openingsElsewhere')}

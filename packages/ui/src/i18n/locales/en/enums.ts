@@ -65,6 +65,7 @@ const enums = {
   "scenario.calm": "No wind",
   "scenario.mean_wind": "Mean wind",
   "scenario.high_wind": "High wind",
+  "scenario.day_night": "Day and night average",
   "scenario.night": "Night",
   "scenario.custom": "Custom scenario",
   "strategy.ridge": "Along the ridge",

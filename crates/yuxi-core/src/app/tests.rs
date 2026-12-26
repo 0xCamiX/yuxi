@@ -1165,6 +1165,7 @@ fn offline_climate_and_base_model() {
     assert_eq!((with_model["model"]["version"]["origin"].as_str(), with_model["project"]["status"].as_str()), (Some("base"), Some("model")));
     assert_eq!(err(&f.core, "simulate", json!({"projectId": id})).key(), keys::ERROR_SIMULATION_NO_SCENARIOS);
     assert_eq!(err(&f.core, "scenarios_generate", json!({"projectId": id, "month": null})).key(), keys::ERROR_CLIMATE_MISSING);
+    assert_eq!(err(&f.core, "scenarios_day_night", json!({"projectId": id, "include": true})).key(), keys::ERROR_CLIMATE_MISSING);
     assert_eq!(err(&f.core, "climate_download", json!({"projectId": id})).key(), keys::ERROR_CLIMATE_COORDINATES_MISSING);
     let e = err(&f.core, "climate_use_city", json!({"projectId": id, "city": "Atlantis"}));
     assert_eq!((e.code, e.key(), e.message.params["city"].as_str()), (ErrorCode::NotFound, keys::ERROR_NOT_FOUND_CITY, Some("Atlantis")));
@@ -1227,6 +1228,30 @@ fn climate_download_uses_the_configured_provider_and_keeps_custom_scenarios() {
     // A month with no data falls back to the hottest; the parameter is kept.
     let b = core.dispatch("scenarios_generate", json!({"projectId": id, "month": 7})).unwrap();
     assert_eq!((b["project"]["parameters"]["designMonth"].as_u64(), b["project"]["scenarios"][0]["month"].as_u64()), (Some(7), Some(3)));
+
+    // The average of the day and the night goes in before the custom one, with the doors of the design scenario.
+    // Nothing else moves: neither a value corrected by hand nor the design scenario.
+    let mut p: Project = serde_json::from_value(b["project"].clone()).unwrap();
+    p.scenarios[1].wind_kmh = 7.7;
+    p.scenarios[3].opening_states.insert("P1".into(), 0.5);
+    core.dispatch("project_save", json!({"project": p})).unwrap();
+    let ids = |b: &Value| b["project"]["scenarios"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let design = |b: &Value| b["project"]["scenarios"].as_array().unwrap().iter().filter(|s| s["isDesign"] == true).map(|s| s["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let include = |on: bool| core.dispatch("scenarios_day_night", json!({"projectId": id, "include": on})).unwrap();
+    for _ in 0..2 {
+        let b = include(true);
+        assert_eq!((ids(&b), design(&b)), (["calm", "mean-wind", "high-wind", "day-night", "storm"].map(String::from).to_vec(), vec!["storm".to_string()]));
+        let s = &b["project"]["scenarios"];
+        assert_eq!((s[1]["windKmh"].as_f64(), s[3]["openingStates"]["P1"].as_f64(), s[3]["kind"].as_str()), (Some(7.7), Some(0.5), Some("day_night")));
+    }
+    // It follows another month or a city, also as the design scenario; without it the design goes back to the mean wind.
+    let mut p: Project = serde_json::from_value(include(true)["project"].clone()).unwrap();
+    p.scenarios.iter_mut().for_each(|s| s.is_design = s.id == "day-night");
+    core.dispatch("project_save", json!({"project": p})).unwrap();
+    let b = core.dispatch("climate_use_city", json!({"projectId": id, "city": "Medellín"})).unwrap();
+    assert_eq!((ids(&b).len(), design(&b), b["project"]["scenarios"][3]["openingStates"]["P1"].as_f64()), (5, vec!["day-night".to_string()], Some(0.5)));
+    let b = include(false);
+    assert_eq!((ids(&b), design(&b)), (["calm", "mean-wind", "high-wind", "storm"].map(String::from).to_vec(), vec!["mean-wind".to_string()]));
 
     assert_eq!(core.dispatch("location_elevation", json!({"lat": 4.65, "lon": -74.1})).unwrap(), json!({"elevationM": 2557.0}));
     let e = err(&core, "location_elevation", json!({"lat": 94.0, "lon": -74.1}));
