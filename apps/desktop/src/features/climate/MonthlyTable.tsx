@@ -37,11 +37,11 @@ export function MonthlyTable({ months, scenarioMonth }: {
             <TableHead colSpan={7} className="h-8 text-center text-xs text-muted-foreground">
               {tc('day')}
             </TableHead>
-            <TableHead colSpan={3} className={cn('h-8 text-center text-xs text-muted-foreground', NIGHT)}>
+            <TableHead colSpan={4} className={cn('h-8 text-center text-xs text-muted-foreground', NIGHT)}>
               {tc('night')}
             </TableHead>
           </TableRow>
-          <TableRow className="hover:bg-transparent [&>th]:h-8 [&>th]:text-xs [&>th]:font-medium [&>th]:text-muted-foreground">
+          <TableRow className="hover:bg-transparent [&>th]:h-auto [&>th]:py-1.5 [&>th]:align-bottom [&>th]:text-xs [&>th]:leading-tight [&>th]:font-medium [&>th]:whitespace-normal [&>th]:text-muted-foreground">
             <TableHead className={NUM}>{t('colMeanWind', { unit: units.wind })}</TableHead>
             <TableHead className={NUM}>{t('colHighWind', { unit: units.wind })}</TableHead>
             <TableHead>{t('colWindFrom')}</TableHead>
@@ -51,6 +51,7 @@ export function MonthlyTable({ months, scenarioMonth }: {
             <TableHead className={NUM}>{t('colHumidity')}</TableHead>
             <TableHead className={cn(NUM, NIGHT)}>{t('colMeanWind', { unit: units.wind })}</TableHead>
             <TableHead className={NUM}>{t('colMinTemp', { unit: units.temp })}</TableHead>
+            <TableHead className={NUM}>{t('colMeanTemp', { unit: units.temp })}</TableHead>
             <TableHead className={NUM}>{t('colHumidity')}</TableHead>
           </TableRow>
         </TableHeader>
@@ -72,6 +73,7 @@ export function MonthlyTable({ months, scenarioMonth }: {
               <TableCell className={NUM}>{f.num(day.humidityPct)}</TableCell>
               <TableCell className={cn(NUM, NIGHT)}>{wind(night.meanWindKmh)}</TableCell>
               <TableCell className={NUM}>{temp(night.extremeTempC)}</TableCell>
+              <TableCell className={NUM}>{temp(night.meanTempC)}</TableCell>
               <TableCell className={NUM}>{f.num(night.humidityPct)}</TableCell>
             </TableRow>
           ))}

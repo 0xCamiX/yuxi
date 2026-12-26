@@ -325,6 +325,30 @@ impl Climate {
 pub const SCENARIO_CALM: &str = "calm";
 pub const SCENARIO_MEAN_WIND: &str = "mean-wind";
 pub const SCENARIO_HIGH_WIND: &str = "high-wind";
+/// Id of the average of the day and the night, which the advisor includes or not.
+pub const SCENARIO_DAY_NIGHT: &str = "day-night";
+
+/// Mean sun of the 24 hours over the one of 11:00 to 14:59 a climate keeps. In
+/// NASA POWER's 2025 it stays between 0.31 and 0.34 for every month of Bogotá,
+/// Medellín, Cali, Barranquilla, Bucaramanga and Pasto.
+const DAILY_SOLAR_SHARE: f64 = 0.33;
+
+/// The day and the night averaged: temperature, wind and sun of the 24 hours
+/// of the scenarios' month. The three default scenarios are its peak, the
+/// mean of each day's highest temperature.
+pub fn day_night_scenario(climate: &Climate, month: Option<u32>) -> Option<Scenario> {
+    let mut s = generate_scenarios(climate, month).into_iter().find(|s| s.id == SCENARIO_MEAN_WIND)?;
+    if let Some(m) = climate.months.iter().find(|m| Some(m.month) == s.month) {
+        let (day, night) = (m.day.hours as f64, m.night.hours as f64);
+        s.wind_kmh = r1((m.day.mean_wind_kmh * day + m.night.mean_wind_kmh * night) / (day + night).max(1.0));
+    }
+    s.id = SCENARIO_DAY_NIGHT.into();
+    s.kind = ScenarioKind::DayNight;
+    s.outdoor_temp_c = s.daily_mean_temp_c.unwrap_or(s.outdoor_temp_c);
+    s.solar_radiation_wm2 = (DAILY_SOLAR_SHARE * s.solar_radiation_wm2).round();
+    s.is_design = false;
+    Some(s)
+}
 
 /// The three default scenarios. The mean-wind one is the design scenario: the
 /// proposal is sized with the site's usual wind, not with the maximum. They
@@ -424,6 +448,20 @@ pub(crate) mod tests {
         assert!(s.iter().all(|x| x.name.is_empty() && x.month == Some(3)));
         assert_eq!((s[0].kind, s[1].kind, s[2].kind), (ScenarioKind::Calm, ScenarioKind::MeanWind, ScenarioKind::HighWind));
         assert_eq!((s[0].id.as_str(), s[1].id.as_str(), s[2].id.as_str()), ("calm", "mean-wind", "high-wind"));
+    }
+
+    #[test]
+    fn the_day_and_the_night_are_averaged_beside_the_peak() {
+        let c = summarize(&synthetic_series(), WeatherProviderId::OpenMeteo, false, 2025, "").unwrap();
+        let peak = generate_scenarios(&c, None).remove(1);
+        let s = day_night_scenario(&c, None).unwrap();
+        assert_eq!((s.id.as_str(), s.kind, s.month, s.is_design), ("day-night", ScenarioKind::DayNight, Some(3), false));
+        // Eleven hours of day at 6 km/h and eleven of night at 2; a third of the midday sun.
+        assert_eq!((Some(s.outdoor_temp_c), s.wind_kmh, s.solar_radiation_wm2), (peak.daily_mean_temp_c, 4.0, 264.0));
+        assert!(s.outdoor_temp_c < peak.outdoor_temp_c);
+        // The averages of a city are enough for it too.
+        let s = day_night_scenario(&city_climate("Bogotá", "").unwrap(), None).unwrap();
+        assert_eq!((s.outdoor_temp_c, s.wind_kmh, s.solar_radiation_wm2), (14.0, 6.1, 248.0));
     }
 
     #[test]

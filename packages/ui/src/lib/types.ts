@@ -213,7 +213,7 @@ export interface ModelVersion { version: number; origin: ModelOrigin; note: stri
 
 export type Terrain = 'open' | 'suburban' | 'urban'
 export type Shelter = 'exposed' | 'semi_sheltered' | 'sheltered'
-export type ScenarioKind = 'calm' | 'mean_wind' | 'high_wind' | 'night' | 'custom'
+export type ScenarioKind = 'calm' | 'mean_wind' | 'high_wind' | 'day_night' | 'night' | 'custom'
 export type LayoutStrategy = 'ridge' | 'uniform' | 'heat_sources' | 'away_from_inlets' | 'manual'
 export type ProjectStatus = 'capture' | 'model' | 'simulated' | 'reported'
 export type LocationSource = 'manual' | 'city' | 'photo_gps' | 'map' | 'map_link'

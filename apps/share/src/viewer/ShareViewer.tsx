@@ -10,6 +10,7 @@ import { TooltipProvider } from '@yuxi/ui/components/ui/tooltip'
 import { listenOnWindow, ViewportHostProvider, type ViewportHost } from '@yuxi/ui/components/viewport'
 import { RoofPlan } from '@yuxi/ui/features/proposal/RoofPlan'
 import { useScenarioName } from '@yuxi/ui/features/simulation/labels'
+import { peakAndAverage } from '@yuxi/ui/features/simulation/peak-and-average'
 import { LOCALE_NAMES, LOCALES, useMessage, useT } from '@yuxi/ui/i18n'
 import { formatDate } from '@yuxi/ui/lib/format'
 import { isOnRoof } from '@yuxi/ui/lib/geometry'
@@ -257,6 +258,7 @@ export default function ShareViewer({ token }: { token: string }) {
   const today = resultOf(snapshot.current, design?.id)
   const proposed = resultOf(snapshot.proposed, design?.id)
   const target = snapshot.targetAch
+  const both = peakAndAverage(snapshot.scenarios)
   const fromTo = (from: string, to: string | null) => (to === null ? from : t('pageFromTo', { from, to }))
   const money = (value: number | null) => (value === null ? t('pageToBeDefined') : f.money(value, snapshot.currency))
   const accent = /^#[0-9a-f]{6}$/i.test(branding.accentColor) ? branding.accentColor : '#0d6b80'
@@ -315,7 +317,7 @@ export default function ShareViewer({ token }: { token: string }) {
         <main className="mx-auto flex max-w-4xl flex-col gap-9 px-4 py-7">
           {design && today && (
             <section className="flex flex-col gap-3" data-testid="share-summary">
-              <p className="text-sm leading-snug text-muted-foreground">{t('pageDesign', { wind: f.wind(design.windKmh), temp: f.temp(design.outdoorTempC) })}</p>
+              <p className="text-sm leading-snug text-muted-foreground">{t(design.kind === 'day_night' ? 'pageDesignAverage' : 'pageDesign', { wind: f.wind(design.windKmh), temp: f.temp(design.outdoorTempC) })}</p>
               <div className="grid gap-3 sm:grid-cols-3">
                 <Figure
                   label={t('pageBoxAch')}
@@ -334,6 +336,33 @@ export default function ShareViewer({ token }: { token: string }) {
                   foot={proposed ? t('pageBoxRoofFootBoth', { from: f.temp(today.roof.innerSurfaceTempC, 0), to: f.temp(proposed.roof.innerSurfaceTempC, 0) }) : t('pageBoxRoofFoot', { temp: f.temp(today.roof.innerSurfaceTempC, 0) })}
                 />
               </div>
+              {both && (
+                <div className="overflow-x-auto rounded-xl border bg-card" data-testid="share-peak">
+                  <Table aria-label={t('pagePeakTitle')}>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="pl-4 whitespace-normal">{t('pagePeakTitle')}</TableHead>
+                        <TableHead className="text-right">{t('pageColOutdoors')}</TableHead>
+                        <TableHead className="pr-4 text-right">{t('pageColIndoor')}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {([['pagePeak', both.peak], ['pageAverage', both.average]] as const).map(([label, scenario]) => {
+                        const a = resultOf(snapshot.current, scenario.id)
+                        const b = resultOf(snapshot.proposed, scenario.id)
+                        return (
+                          <TableRow key={label}>
+                            <TableCell className="pl-4 font-medium whitespace-normal">{t(label)}</TableCell>
+                            <TableCell className="text-right tabular-nums">{f.temp(scenario.outdoorTempC)}</TableCell>
+                            <TableCell className="pr-4 text-right whitespace-normal tabular-nums">{fromTo(f.temp(a?.indoorTempC), b ? f.temp(b.indoorTempC) : null)}</TableCell>
+                          </TableRow>
+                        )
+                      })}
+                    </TableBody>
+                  </Table>
+                  <p className="border-t px-4 py-2.5 text-xs leading-snug text-muted-foreground">{t('pagePeakHint')}</p>
+                </div>
+              )}
               {/* In a tab of its own: the study stays open behind it. */}
               <a href={GUIDE_PATH[locale]} target="_blank" rel="noopener" className="flex items-center gap-2 self-start py-1 text-sm font-medium text-primary hover:underline" data-testid="share-guide">
                 <BookOpenIcon className="size-4 shrink-0" aria-hidden />
@@ -457,7 +486,7 @@ export default function ShareViewer({ token }: { token: string }) {
 
           {snapshot.phases && <PhasesSection phases={snapshot.phases} model={snapshot.model} today={today} prices={snapshot.pricesIncluded} money={money} />}
 
-          <Section title={t('pageResultsTitle')} hint={t('pageResultsHint')} testId="share-results">
+          <Section title={t('pageResultsTitle')} hint={t(both ? 'pageResultsHintAverage' : 'pageResultsHint')} testId="share-results">
             <div className="overflow-x-auto rounded-xl border bg-card">
               <Table>
                 <TableHeader>

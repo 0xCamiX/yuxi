@@ -144,6 +144,8 @@ pub enum ScenarioKind {
     Calm,
     MeanWind,
     HighWind,
+    /// The average of the 24 hours, beside the hot afternoon of the three above.
+    DayNight,
     Night,
     Custom,
 }

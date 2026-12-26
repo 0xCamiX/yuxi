@@ -67,6 +67,7 @@ const enums: typeof en = {
   "scenario.calm": "Sin viento",
   "scenario.mean_wind": "Viento medio",
   "scenario.high_wind": "Viento alto",
+  "scenario.day_night": "Promedio día y noche",
   "scenario.night": "Noche",
   "scenario.custom": "Escenario propio",
   "strategy.ridge": "Junto a la cumbrera",

@@ -139,6 +139,8 @@ export class Sheet {
       head: [head.map(latin1)],
       body: body.map((row) => row.map(cleanCell)),
       theme: 'striped',
+      // A row whose text takes two lines stays whole on one page.
+      rowPageBreak: 'avoid',
       margin: { left: MARGIN, right: MARGIN, top: TOP, bottom: BOTTOM },
       styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 1.5, textColor: INK, overflow: 'linebreak' },
       headStyles: { fillColor: this.accent, textColor: this.onAccent, fontStyle: 'bold' },

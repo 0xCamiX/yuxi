@@ -310,7 +310,24 @@ try {
 
   console.log('3. Climate and scenarios')
   await step('climate')
-  check((await id('scenarios').locator('tbody tr').count()) >= 3, 'the three default scenarios are listed')
+  const listedScenarios = await id('scenarios').locator('tbody tr').count()
+  check(listedScenarios >= 3, 'the three default scenarios are listed')
+  // The average of the day and the night comes in and goes out with its switch, and stays in for the simulation and the report.
+  const climateScenarios = async () => (await api('project_get', { id: projectId })).data.project.scenarios
+  const dayNight = id('scenarios-day-night').getByRole('switch')
+  const toggleDayNight = async (rows) => {
+    await dayNight.click()
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="scenarios"] tbody tr').length === n, rows, { timeout: 15000 })
+  }
+  check(/peak temperature of the day/.test(await id('scenarios-day-night').innerText()), 'the climate says its scenarios use the peak temperature of the day')
+  await toggleDayNight(listedScenarios + 1)
+  const withAverage = await climateScenarios()
+  const average = withAverage.find((s) => s.kind === 'day_night')
+  const peak = withAverage.find((s) => s.kind === 'mean_wind')
+  check(average.outdoorTempC === peak.dailyMeanTempC && average.outdoorTempC < peak.outdoorTempC && peak.isDesign && !average.isDesign, 'the switch adds the average of the day and the night and leaves the design scenario alone')
+  await toggleDayNight(listedScenarios)
+  check(!(await climateScenarios()).some((s) => s.kind === 'day_night'), 'and takes it out again')
+  await toggleDayNight(listedScenarios + 1)
   await shot('climate')
 
   console.log('4. Simulation of the current state')
@@ -472,6 +489,7 @@ try {
   check(bundle.ok && bundle.data.project.status === 'reported', 'the project status becomes "reported"')
   const pdf = readFileSync((await api('report_path', { projectId, file: bundle.data.reports[0].file })).data.path, 'latin1')
   check(['Points measured with a thermal camera', 'Ridge beam', '52.4 °C'].every((text) => pdf.includes(text)) && !pdf.includes('Picture not available'), 'the PDF shows the thermal picture with its point and its temperature')
+  check(['Peak of the day', 'Day and night average'].every((text) => pdf.includes(text)), 'the PDF tells the peak temperature and the average of the day and the night')
   check(['Air to renew', 'Volume to renew', 'Air still missing', 'Carbon footprint of the ventilation', 'Footprint avoided'].every((text) => pdf.includes(text)), 'the PDF shows the volume to renew and the carbon footprint')
   await shot('report-generated')
   // Sharing is offered in the project header, but nothing can be published until an administrator sets the service up.

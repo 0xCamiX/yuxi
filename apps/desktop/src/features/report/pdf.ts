@@ -6,6 +6,7 @@
 // accent colour, footer) and written in the language of the `ReportText` it
 // receives, which may differ from the language of the UI.
 
+import { peakAndAverage } from '@yuxi/ui/features/simulation/peak-and-average'
 import { formatDate } from '@yuxi/ui/lib/format'
 import { installedFanUnits } from '@yuxi/ui/lib/installed-fans'
 import type { ReportData } from '@yuxi/ui/lib/types'
@@ -71,6 +72,23 @@ function cover({ d, sheet, text }: ReportContext) {
   sheet.y = bandTop + pad + 34 + 8
 }
 
+/** The peak of the day beside the average of the day and the night, when the study includes it: neither is taken for the other. */
+function peakTable(ctx: ReportContext) {
+  const { d, sheet } = ctx
+  const { t, f } = ctx.text
+  const both = peakAndAverage(d.project.scenarios)
+  if (!both) return
+  const proposal = d.simulation.proposed
+  const row = (label: string, id: string) => {
+    const today = resultOf(d.simulation.current, id)
+    const cells = [label, f.temp(today?.outdoorTempC), f.temp(today?.indoorTempC)]
+    return proposal ? [...cells, f.temp(resultOf(proposal, id)?.indoorTempC)] : cells
+  }
+  const head = [t('pdfPeakTitle'), t('pdfColOutdoor'), t('pdfColIndoorToday')]
+  sheet.table(proposal ? [...head, t('pdfColIndoorProposal')] : head, [row(t('pdfPeak'), both.peak.id), row(t('pdfAverage'), both.average.id)], { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } })
+  sheet.paragraph(t('pdfPeakNote'), { size: 8.5, color: MUTED })
+}
+
 /** The headline: air changes today and with the proposal in the design scenario, and the 3D captures. */
 function summary(ctx: ReportContext, images: ReportImages) {
   const { d, sheet, design } = ctx
@@ -112,6 +130,7 @@ function summary(ctx: ReportContext, images: ReportImages) {
       proposed ? t('pdfRoofLineProposal', { above, below, aboveAfter: f.temp(proposed.roof.outerSurfaceTempC), belowAfter: f.temp(proposed.roof.innerSurfaceTempC) }) : t('pdfRoofLine', { above, below }),
       { size: 9, color: MUTED },
     )
+    peakTable(ctx)
   }
 
   const coating = d.proposal?.coating

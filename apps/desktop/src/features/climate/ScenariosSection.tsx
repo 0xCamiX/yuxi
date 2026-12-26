@@ -1,11 +1,12 @@
-// The scenarios the simulation runs: the three generated from the climate
-// plus any the advisor adds. Every value can be corrected with what was seen
+// The scenarios the simulation runs: the three generated from the climate, the
+// average of the day and the night when the advisor includes it, plus any they
+// add. Every value can be corrected with what was seen
 // on the visit; one scenario is the design one.
 
 import { PlusIcon, Trash2Icon } from 'lucide-react'
 import { Button } from '@yuxi/ui/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@yuxi/ui/components/ui/table'
-import { EmptyState, IconButton, Notice, NumberField, Pill, QuantityField, Section, TextField, Tip } from '@yuxi/ui/components/fields'
+import { EmptyState, IconButton, Notice, NumberField, Pill, QuantityField, Section, SwitchField, TextField, Tip } from '@yuxi/ui/components/fields'
 import { useT } from '@yuxi/ui/i18n'
 import { compassPoint } from '@yuxi/ui/lib/format'
 import type { Project, Scenario } from '@yuxi/ui/lib/types'
@@ -13,7 +14,27 @@ import { useUnits } from '@yuxi/ui/lib/units'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { generatedScenarioName, scenarioName } from './scenario-label'
 
-export function ScenariosSection({ scenarios, change, onAdd }: { scenarios: Scenario[]; change: (mutate: (draft: Project) => void) => void; onAdd: () => void }) {
+/** Includes the average of the day and the night. The core adds and removes that scenario, from the climate it keeps. */
+function DayNightSwitch({ scenarios, busy, onChange }: { scenarios: Scenario[]; busy: boolean; onChange: (include: boolean) => void }) {
+  const t = useT('climate')
+  const f = useUnits()
+  const included = scenarios.find((s) => s.kind === 'day_night')
+  const peak = scenarios.find((s) => s.kind === 'mean_wind')
+  const temperatures = peak && { peak: f.temp(peak.outdoorTempC), average: f.temp(included?.outdoorTempC ?? peak.dailyMeanTempC) }
+  return (
+    <div className="border-b px-4 py-3" data-testid="scenarios-day-night">
+      <SwitchField checked={!!included} disabled={busy || (!peak && !included)} onChange={onChange} label={t('dayNight')} description={temperatures ? t(included ? 'dayNightOn' : 'dayNightOff', temperatures) : t('dayNightNoClimate')} />
+    </div>
+  )
+}
+
+export function ScenariosSection({ scenarios, busy, change, onAdd, onDayNight }: {
+  scenarios: Scenario[]
+  busy: boolean
+  change: (mutate: (draft: Project) => void) => void
+  onAdd: () => void
+  onDayNight: (include: boolean) => void
+}) {
   const t = useT('climate')
   const te = useT('enums')
   const f = useUnits()
@@ -39,6 +60,7 @@ export function ScenariosSection({ scenarios, change, onAdd }: { scenarios: Scen
         </Tip>
       }
     >
+      {scenarios.length > 0 && <DayNightSwitch scenarios={scenarios} busy={busy} onChange={onDayNight} />}
       {scenarios.length === 0 ? (
         <EmptyState title={t('scenariosEmptyTitle')} description={t('scenariosEmpty')} className="py-8" />
       ) : (

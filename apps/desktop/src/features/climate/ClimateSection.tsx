@@ -15,7 +15,7 @@ import { ReasonTip } from '@/features/workspace/ReasonTip'
 import { MonthlyTable } from './MonthlyTable'
 import { capitalize } from './scenario-label'
 
-export type ClimateTask = 'download' | 'city' | 'scenarios'
+export type ClimateTask = 'download' | 'city' | 'scenarios' | 'day-night'
 
 const HOTTEST = 0
 /** About 2 km: beyond this the downloaded series belongs to another place. */

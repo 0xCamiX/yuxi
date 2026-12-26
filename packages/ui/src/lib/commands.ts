@@ -88,6 +88,8 @@ export interface Commands {
   climate_use_city: { args: { projectId: string; city: string }; result: ProjectBundle }
   /** Regenerates the default scenarios for a month (null = hottest), keeping custom ones and opening states. */
   scenarios_generate: { args: { projectId: string; month: number | null }; result: ProjectBundle }
+  /** Includes the average of the day and the night among the scenarios, or takes it out. */
+  scenarios_day_night: { args: { projectId: string; include: boolean }; result: ProjectBundle }
 
   // --- Simulation and recommendation ---------------------------------------
   simulate: { args: { projectId: string }; result: Simulation }

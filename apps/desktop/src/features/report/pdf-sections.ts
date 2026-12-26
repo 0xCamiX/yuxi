@@ -2,6 +2,7 @@
 // results, the calculation basis, the warnings and the versions. The proposal
 // and the quote are in ./pdf-proposal.ts.
 
+import { peakAndAverage } from '@yuxi/ui/features/simulation/peak-and-average'
 import { compassPoint, formatDate, wallAzimuth } from '@yuxi/ui/lib/format'
 import { WALLS } from '@yuxi/ui/lib/geometry'
 import type { ReportData, Scenario, SimResult } from '@yuxi/ui/lib/types'
@@ -188,6 +189,7 @@ export function climateSection(ctx: ReportContext) {
     ]),
     { 1: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
   )
+  if (peakAndAverage(d.project.scenarios)) sheet.paragraph(t('pdfClimatePeakNote'), { size: 8.5, color: MUTED })
   if (!design) return
   const partly = d.model.openings.filter((o) => (design.openingStates[o.id] ?? 1) < 1)
   if (partly.length > 0) {
