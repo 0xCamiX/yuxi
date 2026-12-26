@@ -13,6 +13,13 @@ It is the `@yuxi/share` workspace of the repository (`npm install` at the root i
 
 A link can be replaced (same address, new revision), expire, ask for a PIN (5 wrong attempts lock it for 15 minutes) and be revoked (its files are deleted).
 
+## The guide for clients
+
+`/guia` and `/guide` (`src/pages/guia.astro`, `src/pages/guide.astro`, `src/guide/`) explain in plain language how Yuxi calculates and what each figure of a study means. The summary of every shared link leads to it. It is a static page without scripts, the same for every project, so it holds nothing of a client.
+
+- `texts.ts` holds the words in both languages. The example is the sample project of the core with the first alternative it recommends: `npm run e2e:share` fails when the engine gives other figures.
+- The pictures are the 3D view of a shared link of that same project. Take them again when the figures of the example or the look of the view change.
+
 ## The site visit form
 
 `/visita` (`src/pages/visita.astro`, `src/visit/`) is a static page with no server behind it. The advisor fills it on the phone, at the building, and it hands over a `.yuxi` archive for the Import button of the desktop app.

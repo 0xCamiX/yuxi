@@ -87,6 +87,8 @@ try {
   await core('coating_save', { coating: { ...catalog.coatings[0], pricePerM2: 18000, includesLabor: true, laborPricePerM2: 6500 } })
   const recommendation = await core('recommend', { projectId })
   const [first, second] = recommendation.alternatives.map((a) => a.proposal)
+  // The example of the guide for clients is this same project as it comes, with that first alternative.
+  const sampleToday = (await core('simulate', { projectId })).current.find((r) => r.scenarioId === 'mean-wind')
   const project = (await core('project_get', { id: projectId })).project
   project.client = { name: 'Textiles del Valle', contact: 'Marta Ruiz', phone: '+57 300 555 0101', email: 'marta@textiles.example' }
   project.proposals = [
@@ -199,6 +201,37 @@ try {
   await page.keyboard.up('Control')
   check(withCtrl === 0, 'with Ctrl held the wheel zooms the 3D view and the page stays where it is')
   await page.evaluate(() => window.scrollTo(0, 0))
+
+  // The guide for clients opens beside the study, in its language, and its example is what the engine gives today.
+  const [guide] = await Promise.all([context.waitForEvent('page'), id('share-guide').click()])
+  await guide.waitForLoadState('load')
+  const num = (value, digits = 1) => value.toLocaleString('es-CO', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  const words = async (part) => (await part.innerText()).replaceAll('\u00a0', ' ')
+  const guideText = await words(guide.locator('body'))
+  check(new URL(guide.url()).pathname === '/guia' && (await guide.locator('html').getAttribute('lang')) === 'es' && !page.isClosed(), 'the figures of the summary lead to the guide, in a tab of its own')
+  const [best] = recommendation.alternatives
+  const example = await words(guide.locator('[data-testid="guide-example"]'))
+  const rows = recommendation.current.map((a, i) => [`${num(a.ach)} → ${num(best.results[i].ach)}`, `${num(a.indoorTempC)} → ${num(best.results[i].indoorTempC)} °C`]).flat()
+  const wrong = rows.filter((figure) => !example.includes(figure))
+  check(wrong.length === 0 && example.includes(`${best.quantity} extractores`) && example.includes(`${num(best.inlets.louverAreaM2)} m²`), `the example of the guide has the figures of the engine${wrong.length > 0 ? `; it lacks ${wrong.join(', ')}` : ''}`)
+  const design = recommendation.current.find((a) => a.isDesign)
+  const airMissing = Math.round((recommendation.requiredFlowM3h - design.flowM3h) / 100) * 100
+  const { roof } = sampleToday
+  check([`${num(recommendation.volumeM3, 0)} m³`, `${num(recommendation.requiredFlowM3h, 0)} m³/h`, `${num(airMissing, 0)} m³/h hoy`, `${num(roof.outerSurfaceTempC, 0)} °C y ${num(roof.innerSurfaceTempC, 0)} °C hoy`, `unos ${num(roof.heatKw, 0)} kW`].every((figure) => guideText.includes(figure)), 'and so do the volume, the flows and the roof it explains')
+  const shotGuide = async (name, target) => {
+    await target.scrollIntoViewIfNeeded()
+    await guide.waitForTimeout(400)
+    await guide.screenshot({ path: join(output, `${String(++shots).padStart(2, '0')}-${name}.png`) })
+  }
+  await shotGuide('guide-top', guide.locator('[data-testid="guide-title"]'))
+  const pictures = guide.locator('[data-testid="guide-example"] img')
+  await shotGuide('guide-example', pictures.last())
+  check((await pictures.evaluateAll((all) => all.every((img) => img.complete && img.naturalWidth > 0))) && (await pictures.count()) === 2, 'its pictures of the sample building load')
+  check(await guide.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the guide fits a phone without sliding sideways')
+  await guide.locator('[data-testid="guide-other-language"]').click()
+  check((await guide.locator('[data-testid="guide-title"]').innerText()) === 'How to read your ventilation study' && new URL(guide.url()).pathname === '/guide', 'and it can be read in English')
+  await guide.close()
+
   check((await id('share-proposal').innerText()).includes('Pintura térmica') && (await id('share-proposal').innerText()).includes('Cali'), 'it lists what is proposed, with the field test of the paint')
   check((await id('share-options').locator('tbody tr').count()) === 3, 'the options are compared with the building today')
   check(/\$\s?[\d.]+/.test(await id('share-quote').innerText()), 'the quote shows prices because the advisor included them')

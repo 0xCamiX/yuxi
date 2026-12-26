@@ -20,6 +20,7 @@ const share: typeof en = {
   pageBoxRoofFoot: "justo debajo: {temp}",
   pageBoxRoofFootBoth: "justo debajo: {from} → {to}",
   pageFromTo: "{from} → {to}",
+  pageGuide: "Qué significan estas cifras y cómo se calculan",
   pageSceneTitle: "El aire y el calor, en 3D",
   pageSceneHint: "Los puntos siguen el aire: azul es fresco, rojo es caliente. El techo toma su color de su temperatura; quítelo con el botón de la casa para ver el aire por dentro.",
   pageSceneLoading: "Cargando la vista 3D…",

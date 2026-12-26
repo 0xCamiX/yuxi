@@ -20,6 +20,7 @@ const share = {
   pageBoxRoofFoot: "right below it: {temp}",
   pageBoxRoofFootBoth: "right below it: {from} → {to}",
   pageFromTo: "{from} → {to}",
+  pageGuide: "What these figures mean and how they are calculated",
   pageSceneTitle: "The air and the heat, in 3D",
   pageSceneHint: "The dots follow the air: blue is fresh, red is hot. The roof takes its colour from its temperature; lift it with the house button to see the air inside.",
   pageSceneLoading: "Loading the 3D view…",

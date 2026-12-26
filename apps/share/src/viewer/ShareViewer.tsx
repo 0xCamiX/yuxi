@@ -4,7 +4,7 @@
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
-import { CircleHelpIcon, FileDownIcon } from 'lucide-react'
+import { BookOpenIcon, CircleHelpIcon, FileDownIcon } from 'lucide-react'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@yuxi/ui/components/ui/table'
 import { TooltipProvider } from '@yuxi/ui/components/ui/tooltip'
 import { listenOnWindow, ViewportHostProvider, type ViewportHost } from '@yuxi/ui/components/viewport'
@@ -17,6 +17,7 @@ import { installedFanUnits } from '@yuxi/ui/lib/installed-fans'
 import { SHARE_FILES, type BuildingModel, type Locale, type Proposal, type ReportData, type ReportPhase, type ReportPhases, type ShareSnapshot, type SharedOption, type SimResult, type StageItem } from '@yuxi/ui/lib/types'
 import { METRIC, useUnits } from '@yuxi/ui/lib/units'
 import { usePreferences } from '@yuxi/ui/stores/preferences'
+import { GUIDE_PATH } from '../guide/path'
 import type { Variant } from './Scene'
 import { SceneHelp } from './SceneHelp'
 
@@ -333,6 +334,11 @@ export default function ShareViewer({ token }: { token: string }) {
                   foot={proposed ? t('pageBoxRoofFootBoth', { from: f.temp(today.roof.innerSurfaceTempC, 0), to: f.temp(proposed.roof.innerSurfaceTempC, 0) }) : t('pageBoxRoofFoot', { temp: f.temp(today.roof.innerSurfaceTempC, 0) })}
                 />
               </div>
+              {/* In a tab of its own: the study stays open behind it. */}
+              <a href={GUIDE_PATH[locale]} target="_blank" rel="noopener" className="flex items-center gap-2 self-start py-1 text-sm font-medium text-primary hover:underline" data-testid="share-guide">
+                <BookOpenIcon className="size-4 shrink-0" aria-hidden />
+                {t('pageGuide')}
+              </a>
             </section>
           )}
 
