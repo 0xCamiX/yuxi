@@ -1,0 +1,210 @@
+---
+// The guide for clients: what Yuxi does with a building and how to read a
+// study. A static page with no script, the same for every project: nothing of
+// a client is in it, so it needs no link of its own.
+import '../styles.css'
+import type { Locale } from '@yuxi/ui/lib/types'
+import { GUIDE_PATH } from './path.ts'
+import { guide, type GuideTexts } from './texts.ts'
+import WarehouseSection from './WarehouseSection.astro'
+import proposalEn from './proposal-en.webp'
+import proposalEs from './proposal-es.webp'
+import todayEn from './today-en.webp'
+import todayEs from './today-es.webp'
+
+interface Props {
+  locale: Locale
+}
+const { locale } = Astro.props
+/** A figure and its unit never part at the end of a line. */
+const t: GuideTexts = JSON.parse(JSON.stringify(guide[locale]).replace(/(\d) (?=°C|kW|km\/h|kg|m[²³])/g, '$1\u00a0'))
+const other: Locale = locale === 'es' ? 'en' : 'es'
+const pictures = locale === 'es' ? { today: todayEs, proposal: proposalEs } : { today: todayEn, proposal: proposalEn }
+const sections = [t.path, t.air, t.engine, t.power, t.example, t.report, t.view, t.trust, t.glossary]
+
+const section = 'flex scroll-mt-6 flex-col gap-4'
+const heading = 'text-xl font-semibold'
+const text = 'text-[0.9375rem] leading-relaxed text-muted-foreground'
+const list = 'flex list-disc flex-col gap-2 pl-5 text-[0.9375rem] leading-relaxed text-muted-foreground marker:text-primary'
+const cell = 'px-4 py-3 align-top'
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{`${t.title} · Yuxi`}</title>
+    <meta name="description" content={t.description} />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content={t.title} />
+    <meta property="og:description" content={t.description} />
+    <link rel="alternate" hreflang={other} href={GUIDE_PATH[other]} />
+  </head>
+  <body class="min-h-screen bg-background text-foreground antialiased">
+    <header class="bg-primary text-primary-foreground">
+      <div class="mx-auto flex max-w-3xl flex-col gap-4 px-4 pt-4 pb-8">
+        <div class="flex items-center justify-between gap-3 text-sm">
+          <span class="font-medium opacity-90">{t.kicker}</span>
+          <a href={GUIDE_PATH[other]} lang={other} class="rounded-md bg-black/20 px-2 py-1 text-xs font-medium" data-testid="guide-other-language">{t.otherLanguage}</a>
+        </div>
+        <h1 class="text-2xl leading-tight font-semibold text-balance sm:text-3xl" data-testid="guide-title">{t.title}</h1>
+        <p class="text-[0.9375rem] leading-relaxed opacity-95">{t.lead}</p>
+      </div>
+    </header>
+
+    <main class="mx-auto flex max-w-3xl flex-col gap-12 px-4 py-8">
+      <nav aria-label={t.contents} class="flex flex-col gap-2 rounded-xl border bg-card p-4">
+        <p class="text-xs font-medium tracking-wide text-muted-foreground uppercase">{t.contents}</p>
+        <ul class="grid gap-x-6 text-sm sm:grid-cols-2">
+          {sections.map((s) => (
+            <li>
+              <a href={`#${s.id}`} class="block py-1.5 font-medium text-primary hover:underline">{s.title}</a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <section id={t.path.id} class={section}>
+        <h2 class={heading}>{t.path.title}</h2>
+        <p class={text}>{t.path.lead}</p>
+        <ol class="grid gap-2 sm:grid-cols-5">
+          {t.path.steps.map(([name, what], i) => (
+            <li class:list={['flex items-start gap-3 rounded-xl border p-3 sm:flex-col sm:gap-2', i === t.path.steps.length - 1 ? 'border-primary bg-primary/10' : 'bg-card']}>
+              <span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{i + 1}</span>
+              <span class="flex flex-col gap-0.5">
+                <span class="text-sm leading-snug font-semibold">{name}</span>
+                <span class="text-sm leading-snug text-muted-foreground">{what}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p class={text}>{t.path.again}</p>
+        <p class={text}>{t.path.photos}</p>
+      </section>
+
+      <section id={t.air.id} class={section}>
+        <h2 class={heading}>{t.air.title}</h2>
+        <p class={text}>{t.air.lead}</p>
+        <div class="grid items-center gap-5 rounded-xl border bg-card p-4 sm:grid-cols-2">
+          <WarehouseSection label={t.air.drawing} />
+          <ol class="flex flex-col gap-3">
+            {t.air.parts.map(([name, what], i) => (
+              <li class="flex items-start gap-3 text-sm leading-snug">
+                <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background">{i + 1}</span>
+                <span><span class="font-semibold">{name}.</span> <span class="text-muted-foreground">{what}</span></span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <p class={text}>{t.air.roof}</p>
+      </section>
+
+      <section id={t.engine.id} class={section}>
+        <h2 class={heading}>{t.engine.title}</h2>
+        <p class={text}>{t.engine.lead}</p>
+        <ol class="flex list-decimal flex-col gap-2 pl-5 text-[0.9375rem] leading-relaxed text-muted-foreground marker:font-semibold marker:text-primary">
+          {t.engine.steps.map(([name, what]) => <li><strong class="font-semibold text-foreground">{name}</strong> {what}</li>)}
+        </ol>
+        <p class={text}>{t.engine.method}</p>
+      </section>
+
+      <section id={t.power.id} class={section}>
+        <h2 class={heading}>{t.power.title}</h2>
+        <p class={text}>{t.power.lead}</p>
+        <ul class={list}>
+          {t.power.points.map(([name, what]) => <li><strong class="font-semibold text-foreground">{name}</strong> {what}</li>)}
+        </ul>
+      </section>
+
+      <section id={t.example.id} class={section} data-testid="guide-example">
+        <h2 class={heading}>{t.example.title}</h2>
+        <p class={text}>{t.example.lead}</p>
+        <div class="overflow-hidden rounded-xl border">
+          <table class="w-full text-sm">
+            <thead class="bg-muted text-left text-muted-foreground">
+              <tr>{t.example.headers.map((name, i) => <th scope="col" class:list={['px-3 py-2.5 align-bottom font-medium sm:px-4', i > 0 && 'text-right']}>{name}</th>)}</tr>
+            </thead>
+            <tbody>
+              {t.example.rows.map(([climate, ...values]) => (
+                <tr class="border-t">
+                  <th scope="row" class="px-3 py-3 text-left font-medium sm:px-4">{climate}</th>
+                  {values.map((value) => <td class="px-3 py-3 text-right tabular-nums sm:px-4">{value}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class={text}>{t.example.calm}</p>
+        {([[t.example.today, pictures.today], [t.example.proposal, pictures.proposal]] as const).map(([[name, what], picture]) => (
+          <figure class="flex flex-col gap-2">
+            <img src={picture.src} width={picture.width} height={picture.height} alt={`${name}. ${what}`} loading="lazy" decoding="async" class="h-auto w-full rounded-xl border" />
+            <figcaption class="text-sm leading-snug text-muted-foreground"><strong class="font-semibold text-foreground">{name}.</strong> {what}</figcaption>
+          </figure>
+        ))}
+        <p class="text-sm leading-snug text-muted-foreground">{t.example.scale}</p>
+      </section>
+
+      <section id={t.report.id} class={section} data-testid="guide-figures">
+        <h2 class={heading}>{t.report.title}</h2>
+        <p class={text}>{t.report.lead}</p>
+        <div class="overflow-hidden rounded-xl border">
+          <table class="w-full table-fixed text-sm">
+            <thead class="bg-muted text-left text-muted-foreground">
+              <tr>
+                <th scope="col" class="w-3/5 px-4 py-2.5 font-medium">{t.report.headers[0]}</th>
+                <th scope="col" class="px-4 py-2.5 font-medium">{t.report.headers[1]}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {t.report.rows.map(([name, meaning, example]) => (
+                <tr class="border-t">
+                  <th scope="row" class={`${cell} text-left font-normal`}>
+                    <span class="block font-semibold">{name}</span>
+                    <span class="block leading-snug text-muted-foreground">{meaning}</span>
+                  </th>
+                  <td class={`${cell} leading-snug tabular-nums`}>{example}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id={t.view.id} class={section}>
+        <h2 class={heading}>{t.view.title}</h2>
+        <p class={text}>{t.view.lead}</p>
+        <ul class={list}>
+          {t.view.steps.map(([name, what]) => <li><strong class="font-semibold text-foreground">{name}</strong> {what}</li>)}
+        </ul>
+        <p class={text}>{t.view.privacy}</p>
+      </section>
+
+      <section id={t.trust.id} class={section}>
+        <h2 class={heading}>{t.trust.title}</h2>
+        <p class={text}>{t.trust.lead}</p>
+        <div class="grid gap-6 sm:grid-cols-2">
+          {([[t.trust.behind, t.trust.behindPoints], [t.trust.limits, t.trust.limitPoints]] as const).map(([name, points]) => (
+            <div class="flex flex-col gap-2.5">
+              <h3 class="text-base font-semibold">{name}</h3>
+              <ul class={list}>{points.map((point) => <li>{point}</li>)}</ul>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section id={t.glossary.id} class={section}>
+        <h2 class={heading}>{t.glossary.title}</h2>
+        <dl class="grid gap-x-6 gap-y-3 text-sm leading-snug sm:grid-cols-2">
+          {t.glossary.words.map(([word, meaning]) => (
+            <div>
+              <dt class="font-semibold">{word}</dt>
+              <dd class="text-muted-foreground">{meaning}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </main>
+  </body>
+</html>

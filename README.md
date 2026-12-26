@@ -60,6 +60,10 @@ Bridge flags: `--data DIR` (default `.yuxi-dev`), `--port N`, `--static DIR` (se
 6. Catalog: load prices, and measured curves when available. Until then curves are provisional and every result says so.
 7. To see the whole flow without photos or a key: Projects → "Sample project".
 
+## Guide for clients
+
+`https://<address of the shared links>/guia` (`/guide` in English) explains to a client how Yuxi calculates, what each figure of the study means and how far to trust it, with a worked example. Every shared link leads to it from its summary.
+
 ## Site visit form
 
 `https://<address of the shared links>/visita` is a form for the phone with everything Yuxi asks about a building: location (from the phone's GPS), use, measurements, roof, walls, openings, heat sources in watts, installed fans, thermal pictures with their point and temperature, photos to take, client authorization and notes. It works without signal and keeps the answers on the phone. At the end it makes a `.yuxi` file that opens with Projects → Import, with the 3D model already built; what was not measured arrives as a question to confirm. It also prints the list, blank or filled. The client report shows the thermal pictures with their point and temperature, the hottest first; the notes of the visit stay with the advisor.
